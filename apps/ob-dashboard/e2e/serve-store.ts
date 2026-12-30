@@ -55,13 +55,44 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
   });
 }
 
+// Only the known foreign-key joins propagate the outer workspace predicate.
+const register = 'from "initiative_release" inner join "initiative" on "initiative_release"."initiative_key" = "initiative"."key"';
+const scopedJoins = new Set([
+  'from "initiative" inner join "initiative_release" on "initiative_release"."initiative_key" = "initiative"."key"',
+  'from "initiative" inner join "initiative_release" on "initiative"."key" = "initiative_release"."initiative_key"',
+  'from "initiative_release" inner join "initiative" on "initiative"."key" = "initiative_release"."initiative_key"',
+  'from "initiative_release" inner join "initiative" on "initiative_release"."initiative_key" = "initiative"."key"',
+  'from "initiative_release" left join "package_snapshot" on "package_snapshot"."release_id" = "initiative_release"."id"',
+  'from "measure_signature" inner join "signin_person" on "signin_person"."id" = "measure_signature"."person_id" inner join "project_role" on "project_role"."id" = "measure_signature"."assignment_id"',
+  'from "overlap_check" left join "overlap_match" on "overlap_check"."id" = "overlap_match"."check_id"',
+  'from "pack_revision" left join "pack_review" on "pack_review"."revision_id" = "pack_revision"."id"',
+  'from "package_snapshot" inner join "initiative_release" on "package_snapshot"."release_id" = "initiative_release"."id"',
+  'from "package_snapshot" left join "item" on "item"."id" = "package_snapshot"."doc_item_id" left join "snapshot_item" on ("snapshot_item"."snapshot_id" = "package_snapshot"."id" and "snapshot_item"."source" in (?, ?))',
+  'from "planning_detail" inner join "item" on "item"."id" = "planning_detail"."item_id"',
+  'from "project_role" inner join "initiative_release" on "initiative_release"."initiative_key" = "project_role"."initiative_key"',
+  'from "staff_record" inner join "initiative_release" on "staff_record"."release_id" = "initiative_release"."id"',
+]);
+
+// The latest revision and its parent each bind the release and area.
+const deadlineFilter = ' where ("check_deadline"."release_id" = ? and "check_deadline"."area" = ?)';
+const deadlines = 'select "check_deadline"."check_id", "check_deadline"."revision", "check_deadline"."due_on" ' +
+  'from "check_deadline" inner join (select "check_id", max("revision") as "latest_revision" from "check_deadline"' +
+  deadlineFilter + ' group by "check_deadline"."check_id") "latest" on ("check_deadline"."check_id" = "latest"."check_id" ' +
+  'and "check_deadline"."revision" = "latest_revision")' + deadlineFilter;
+
 function testPredicate(table: string, sql: string, params: unknown[], db: Store["sqlite"]) {
   if (!scopedTables.has(table) || /\b(?:not|union|except|intersect)\b/i.test(sql)) return false;
-  const parts = sql.split("?");
   if (table === "event") return testJournal(db, sql, params);
+  if (sql === deadlines) return typeof params[0] === "string" && /^TEST-\d+\/R\d+$/.test(params[0]) &&
+    params[0] === params[2] && params[1] === params[3];
+  if (/\bselect\b/i.test(sql.replace(/^select /, ""))) return false;
   if (table === "held_input") {
-    if (!sql.includes('or substr("held_input"."target", 1, length(?)) = ?))')) return false;
-    const index = parts.findIndex(part => part.endsWith('"held_input"."target" = '));
+    const targetFilter = ' and ("held_input"."target" = ? or substr("held_input"."target", 1, length(?)) = ?))';
+    const read = 'select 1 from "held_input" where ("held_input"."state" = ?' + targetFilter + ' limit ?';
+    const expiry = 'update "held_input" set "body" = ?, "state" = ?, "decided_by" = ?, "decided_at" = ?' +
+      ' where ("held_input"."state" = ? and "held_input"."expires_at" <= ?' + targetFilter + ' returning "id", "target", "kind"';
+    if (sql !== read && sql !== expiry) return false;
+    const index = sql === read ? 1 : 6;
     const target = params[index];
     return typeof target === "string" && /:TEST-\d+\/R\d+/.test(target) &&
       params[index + 1] === target + ":" && params[index + 2] === target + ":";
@@ -69,8 +100,10 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
 
   // Accept only positive conjuncts in the outer WHERE. Scope in a projection,
   // a subquery or one alternative of an OR does not constrain the result.
-  const start = sql.lastIndexOf(" where ");
+  const start = sql.indexOf(" where ");
   if (start < 0) return false;
+  const from = sql.slice(sql.indexOf("from "), start);
+  if (!scopedJoins.has(from) && !new RegExp('^from "' + table + '"(?: "[a-zA-Z_]+")?$').test(from)) return false;
   const where = sql.slice(start + 7).split(/ order by | group by | limit /)[0]!;
   const clause = where.startsWith("(") && where.endsWith(")") ? where.slice(1, -1) : where;
   let index = sql.slice(0, start).split("?").length - 1;
@@ -84,8 +117,7 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
     if (!values.length) continue;
     const [, source, field] = match;
     if (source === "initiative" && field === "workspace") {
-      scoped = table === "initiative_release" && values.length === 1 && values[0] === "test" &&
-        sql.includes('inner join "initiative" on "initiative_release"."initiative_key" = "initiative"."key"');
+      scoped = from === register && values.length === 1 && values[0] === "test";
     } else if (["initiative", "initiative_key", "release_id", "snapshot_id"].includes(field!) ||
       (source === "initiative" && field === "key") ||
       (field === "id" && (source === "initiative_release" || source === "package_snapshot"))) {
@@ -206,6 +238,11 @@ export async function serveStore(store: Store, port: number, domain: string) {
             const live = await store.q.select({ workspace: i.workspace }).from(i)
               .where(sql`not (${eq(i.workspace, "test")})`).limit(1);
             if (live[0]?.workspace !== "live") throw new Error("Missing Live control");
+            const fixture = store.sqlite?.query<{ key: string }, []>("select key from initiative where workspace = 'test' limit 1").get();
+            if (!fixture) throw new Error("Missing Test initiative");
+            const nested = await store.q.select({ workspace: i.workspace }).from(i)
+              .where(sql`exists (select 1 from ${i} where ${eq(i.key, fixture.key)} limit 1)`);
+            if (!nested.some(row => row.workspace === "live")) throw new Error("Missing nested Live control");
             const e = store.t.event;
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
