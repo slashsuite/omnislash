@@ -1643,8 +1643,6 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         error: flag(ctx, "error") ?? null,
       }),
     );
-    const threadId = flag(ctx, "t3-thread");
-    if (outcome === "launched" && threadId) await groupBuild(apiBuildReads(ctx.client), id, threadId);
     if (ctx.mode === "json") print(JSON.stringify({ id, outcome }, null, 2));
     else print(`stamped #${id} ${outcome}`);
     return;

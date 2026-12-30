@@ -61,8 +61,8 @@ interface Binding {
 /** The same decision gates a write and a preview. Proof always names a thread, never just a row. */
 function ownershipSkip(team: TeamView, binding: Binding): string | null {
   const { threadId, membership } = binding;
-  if (!binding.active || !threadId) return "inactive";
   if (!binding.here) return "other host";
+  if (!binding.active || !threadId) return "inactive";
   if (membership?.reason) return membership.reason;
   if (membership && (membership.team !== team.name || !membership.members.every(id => team.members.includes(id)))) return "unknown membership";
   return null;

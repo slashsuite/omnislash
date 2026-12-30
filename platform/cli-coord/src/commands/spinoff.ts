@@ -7488,8 +7488,6 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       error: flag(ctx, "error") ?? null,
       decision: decisionOptsOf(ctx),
     });
-    const threadId = flag(ctx, "t3-thread");
-    if (outcome === "launched" && threadId && !isHop() && !ctx.remote) await groupBuild(storeBuildReads(store), id, threadId);
     if (ctx.mode === "json") print(JSON.stringify({ id, outcome }, null, 2));
     else print(`stamped #${id} ${outcome}`);
     return;
