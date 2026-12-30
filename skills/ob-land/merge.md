@@ -9,6 +9,8 @@ A chart or `docs(skill)` PR, or a spike's report PR, merges on its own list in S
 local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
 passed.
 
+**Build rows.** Apply the [acceptance check](../ob-acceptance-review/SKILL.md#verify-before-handoff-and-merge) immediately before the pinned merge, including outage recovery.
+
 **Planned files against merged files.** Compare the PR's files (`gh pr diff <pr> --name-only`) with the
 `files` on both sealed sheets of the ticket's last `go` check. `ob spinoff gateable` and `ob spinoff show` print that
 comparison against the branch diff as a `files:` line, with `(read why: under half the planned files touched)` when under half were touched. When under half the planned files were touched, or the

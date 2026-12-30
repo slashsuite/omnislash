@@ -1,5 +1,7 @@
 ## Drill down before you dispatch
 
+**Carry owner intent into the brief.** For a Muse handover [verify approval](../ob-design-review/SKILL.md#check-the-handover) first. For direct requests use the owner's current instructions. Resolve conflicting or changed decisions with the owner. Keep the private ticket and its Decisions as the delivery record. Link the approved source and review when present. Before Measure twice, put the redacted goal, exclusions and observable expectations directly in the ticket. Map each in-scope outcome to a numbered `## Done when` checkbox and a reproducible check, including relevant failure states. For screens name the approved states, viewport and visible differences to check. Name sibling tickets for deferred outcomes and separate rollout-only checks from builder criteria. Readers must be able to judge intent without opening private files.
+
 **Choose PR boundaries by behaviour and ownership.** Keep one project-local change with its tests and docs when they verify and roll back together. Split unrelated behaviours that can be verified and reverted independently. Give shared root config, tooling, contracts, migrations, dependency updates and bulk formatting their own PRs.
 
 - Keep an 800-line React date picker, its tests and usage docs together. Reverting the picker removes all three.

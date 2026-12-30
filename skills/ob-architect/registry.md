@@ -22,6 +22,7 @@ tracks EVERY session's work no matter which repo you're in. So **always** regist
   a build's `ob spinoff handoff` / `/ob-spinoff-handoff` sends a readying note to the team's sentinel, which tells you of each land and send-back; spike answers come directly to you (Spikes). Do not run a watcher for it. `ob spinoff watch` reads sqlite only and would hold a whole turn. The note
   is a SNAPSHOT: T3 delivers it when your turn ends, which can be after the land. So confirm with
   `ob spinoff gateable` / `ob spinoff show <row>` and `gh pr list`; the sentinel gates and merges the PR the builder opened, except a spike's report PR, which you merge yourself only after owner acceptance (Spikes).
+  On a ticketed sentinel result, reconcile the private ticket with the reviewed, landed and deployed revisions and smoke evidence as applicable. Keep a pending rollout visible until verified or explicitly handed over. Before the next related dispatch, carry a confirmed miss into the relevant brief or proof step. Link existing follow-ups, avoid duplicates and keep unrelated flakes separate. Recheck any changed brief before dispatch.
   A build row stuck at `building` long after merge needs `ob spinoff reconcile`. Spikes stay `building` until closed on the owner's word (Spikes).
 
 The repo's own tracker (your planning maps / GitHub issues) stays the **source of truth for the tickets**;
