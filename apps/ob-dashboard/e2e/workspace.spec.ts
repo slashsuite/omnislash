@@ -17,6 +17,8 @@ async function isolated(api: APIRequestContext, path: string) {
 
 test.beforeAll(() => {
   seed("jasper");
+  seed("conditions", "live");
+  seed("conditions", "test");
   seed("schedules", "full");
 });
 
@@ -73,6 +75,10 @@ test("server rendering and hydration keep Test reads isolated", async ({ page, c
     expect(server.shared).toBeGreaterThan(0);
     if (path.includes("unavailable")) expect(server.test).toBe(0);
     if (path === "/projects/test/") expect(server.test).toBeGreaterThan(0);
+    if (path === "/projects/test/my-work") {
+      expect(server.references).toBeGreaterThan(0);
+      expect(server.trackers).toBeGreaterThan(0);
+    }
     await openPage(page, path);
     await expect(radio(page, true)).toBeChecked();
     await expect(page.getByRole("button", { name: /Pause|Run now|Delete/ })).toHaveCount(0);
@@ -82,6 +88,12 @@ test("server rendering and hydration keep Test reads isolated", async ({ page, c
       await expect(page.getByRole("heading", { name: /unavailable in Test/ })).toBeVisible();
     }
   }
+  await reset(page.request);
+  await page.request.get("/projects/my-work");
+  const live = await counts(page.request);
+  expect(live.tables).toEqual(expect.arrayContaining(["project", "event"]));
+  expect(live.references).toBe(0);
+  expect(live.trackers).toBe(0);
 });
 
 test("a denied Test visit never loads a child record", async ({ page, context }) => {
@@ -184,6 +196,9 @@ test("a delayed Live lookup cannot restore a stale header after Test navigation"
   await finished.promise;
   await expect(radio(page, true)).toBeChecked();
   await expect(page.getByText(/^online|offline/)).toHaveCount(0);
+  const releases = page.getByRole("table", { name: "Active releases" });
+  await expect(releases).toBeVisible();
+  await expect(releases.getByText("Loading…", { exact: true })).toHaveCount(0);
   await isolated(page.request, "delayed lookup");
 });
 
@@ -194,7 +209,7 @@ test("invalid release keys fail closed before loading Live services", async ({ p
     const res = await page.request.get("/projects/releases/" + key + "/R1");
     expect(res.status()).toBe(404);
     await isolated(page.request, key);
-    expect((await counts(page.request)).test).toBe(0);
+    expect(await counts(page.request)).toMatchObject({ test: 0, functions: 0 });
   }
 });
 
