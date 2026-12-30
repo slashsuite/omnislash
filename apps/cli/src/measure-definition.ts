@@ -146,7 +146,7 @@ async function assignment(
   return company ? { assignment_id: row.id, staff_id: company.id } : null;
 }
 export async function measureRecord(s: Store, id: string, directory: StaffDirectory) {
-  const { measureRevision: r, measureSignature: v, signinPerson: p, projectRole: a } = s.t;
+  const { measureRevision: r, measureSignature: v, signinPerson: p, projectRole: a, initiativeRelease: i } = s.t;
   const { frozen } = await scopingEdit(s, id);
   // Frozen packages have their own evidence. Never substitute a live definition.
   const [row] = frozen ? [] : await s.q.select().from(r).where(eq(r.release_id, id)).orderBy(desc(r.revision)).limit(1);
@@ -156,7 +156,8 @@ export async function measureRecord(s: Store, id: string, directory: StaffDirect
         .select({ signature: v, name: p.name, role: a.role })
         .from(v)
         .innerJoin(p, eq(p.id, v.person_id))
-        .innerJoin(a, eq(a.id, v.assignment_id))
+        .innerJoin(i, eq(i.id, v.release_id))
+        .innerJoin(a, and(eq(a.id, v.assignment_id), eq(a.initiative_key, i.initiative_key)))
         .where(and(eq(v.release_id, id), eq(v.revision, revision), isNull(a.ended_at)))
     : [];
   async function signed(role: "pm" | "business_owner") {
