@@ -3,6 +3,8 @@ name: ob-skeptical-review
 description: "Adversarial pass on a builder's diff. The readers presume every changed line is wrong (buggy, stupid or overbuilt) and clear a line only when they can show it is right. Triggers: skeptical review, adversarial review, council, overkill, overboard, YAGNI on this diff, spinoff self-review. Check the finished work against the ticket, including omissions."
 ---
 
+**Reviewer · evidence** · Follow [team and communication rules](../ob-cli/team.md).
+
 # Skeptical review
 
 Review the worktree against the merge base of HEAD and the checked target SHA.
@@ -85,7 +87,7 @@ fixed: <file:line>
 rebutted: <what the answer rests on, in the finding's own terms>
 ```
 
-Fix `wrong` with a regression test where possible or show the handling line, input or probe. Cut or justify `stupid` and `overboard` with requirements, precedent or an earlier request without identifying another reader. Verify `unproven` yourself and explain any dismissal. Prefer the smallest correct fix and record trade-offs. A reader must explicitly accept each fix or rebuttal in the next round. A PR reply alone closes nothing. Rejection, silence or an unjustified leftover blocks landing. Never repeat a round to improve a score. Ask the owner about unsupported scores rather than expanding scope.
+Fix `wrong` with a regression test where possible or show the handling line, input or probe. Cut or justify `stupid` and `overboard` with requirements, precedent or an earlier request without identifying another reader. Verify `unproven` yourself and explain any dismissal. Prefer the smallest correct fix and record trade-offs. A reader must explicitly accept each fix or rebuttal in the next round. A PR reply alone closes nothing. Rejection, silence or an unjustified leftover blocks landing. Never repeat a round to improve a score. Ask the lead about unsupported scores rather than expanding scope.
 
 Each subagent returns a short list, nothing else. **On a rebuttal brief it answers the prior findings first**,
 one line each, before any new finding and before the score:

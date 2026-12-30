@@ -158,31 +158,31 @@ All routes are served under the prefix `/api/ob`.
 - `dashboard-tokens`: Every credential OmniSlash depends on, with whether it is present, a Check now button, a write-only box to paste a new value, how to refresh it, and the WhatsApp pairing QR. How to reach it: `/tokens`. Source: `apps/ob-dashboard/src/routes/tokens.tsx`.
 
 ## Agent skills
-- `skill-ob-architect`: Primes a thread as its team's architect, which plans, dispatches every build with `ob spinoff`, and gates and merges the pull requests. How to reach it: the `ob-architect` skill. Source: `skills/ob-architect/SKILL.md`.
-- `skill-ob-ask-one-by-one`: Puts every question or decision to the owner through the question tool, one question at a time. How to reach it: the `ob-ask-one-by-one` skill. Source: `skills/ob-ask-one-by-one/SKILL.md`.
-- `skill-ob-babysit-pr`: Watches a pull request after its builder hands it off, until it is gated and merged. How to reach it: the `ob-babysit-pr` skill. Source: `skills/ob-babysit-pr/SKILL.md`.
-- `skill-ob-cli`: Loads the live `ob` command surface, grouped by section, and the conventions for running it. How to reach it: the `ob-cli` skill. Source: `skills/ob-cli/SKILL.md`.
-- `skill-ob-going-to-bed`: Works the whole buildable queue overnight without the owner, logging each key decision for the morning. How to reach it: the `ob-going-to-bed` skill. Source: `skills/ob-going-to-bed/SKILL.md`.
-- `skill-ob-good-morning`: Gathers what each architect shipped and left for the owner, shows a short digest, and walks every open item one question at a time. How to reach it: the `ob-good-morning` skill. Source: `skills/ob-good-morning/SKILL.md`.
-- `skill-ob-good-night`: Ends the working day: stops builders after a checkpoint, tells every role thread to stop, pauses their watchdogs, and locks work until 07:00 with `ob night start`, a lock every machine and agent reads. How to reach it: the `ob-good-night` skill. Source: `skills/ob-good-night/SKILL.md`.
-- `skill-ob-land`: Lands a ticket through its GitHub pull request: the builder rebases, gates, pushes and opens it; another role gates and merges it. How to reach it: the `ob-land` skill. Source: `skills/ob-land/SKILL.md`.
-- `skill-ob-leaving-pr-comments`: Leaves a GitHub comment on the owner's behalf only after the owner confirms the exact text. How to reach it: the `ob-leaving-pr-comments` skill. Source: `skills/ob-leaving-pr-comments/SKILL.md`.
-- `skill-ob-live-proof-local-tracker`: Runs a real end-to-end proof of an `ob` command without writing to the live tracker. How to reach it: the `ob-live-proof-local-tracker` skill. Source: `skills/ob-live-proof-local-tracker/SKILL.md`.
-- `skill-ob-morning-planning`: Writes the day report and retro for each recent day that has none (a night the agents kept working), then runs good morning so its findings are asked with the rest. How to reach it: the `ob-morning-planning` skill. Source: `skills/ob-morning-planning/SKILL.md`.
-- `skill-ob-muse`: Primes a thread as a team's muse, which explores the owner's thinking and hands the architect a design once confirmed. How to reach it: the `ob-muse` skill. Source: `skills/ob-muse/SKILL.md`.
-- `skill-ob-new-project`: Scaffolds a new project on the standard stack, creates its private GitHub repo after confirmation, and registers it in a team with `ob project add --team`. How to reach it: the `ob-new-project` skill. Source: `skills/ob-new-project/SKILL.md`.
-- `skill-ob-new-ticket-implement`: Creates a ticket, a git worktree for it, and hands it to `ob spinoff` in one step, or carves follow-up work off a ticket the same way. How to reach it: the `ob-new-ticket-implement` skill. Source: `skills/ob-new-ticket-implement/SKILL.md`.
-- `skill-ob-project-create`: Creates a Projects project and answers its Intake questions from the discussion, asking only what is not settled. How to reach it: the `ob-project-create` skill. Source: `skills/ob-project-create/SKILL.md`.
-- `skill-ob-refine`: Runs the learning loop for the current session on demand, filing durable facts to memory and reusable procedures as skill tickets. How to reach it: the `ob-refine` skill. Source: `skills/ob-refine/SKILL.md`.
-- `skill-ob-resolving-merge-conflicts`: Resolves an in-progress git merge or rebase conflict. How to reach it: the `ob-resolving-merge-conflicts` skill. Source: `skills/ob-resolving-merge-conflicts/SKILL.md`.
-- `skill-ob-sentinel`: Primes a thread as a team's sentinel, which gates, merges and deploys every pull request of the team's repos. How to reach it: the `ob-sentinel` skill. Source: `skills/ob-sentinel/SKILL.md`.
-- `skill-ob-skeptical-review`: Runs an adversarial review of a diff, where readers presume every changed line is wrong until shown right. How to reach it: the `ob-skeptical-review` skill. Source: `skills/ob-skeptical-review/SKILL.md`.
-- `skill-ob-spinoff`: The procedure a dispatched builder follows: build in its worktree, pass the gate, commit with a `State:` line, open its pull request and hand off. How to reach it: the `ob-spinoff` skill. Source: `skills/ob-spinoff/SKILL.md`.
-- `skill-ob-spinoff-handoff`: Hands an interactive build to the architect to gate, on the owner's word. How to reach it: the `ob-spinoff-handoff` skill. Source: `skills/ob-spinoff-handoff/SKILL.md`.
-- `skill-ob-ui-testing`: How to write, configure and fix UI tests (Playwright, Storybook, DOM tests) and what belongs in each layer. How to reach it: the `ob-ui-testing` skill. Source: `skills/ob-ui-testing/SKILL.md`.
-- `skill-ob-usage-review`: The daily Claude token review: reads `ob usage day --compare`, names at most three levers, and turns each adopted one into a rule or ticket. How to reach it: the `ob-usage-review` skill. Source: `skills/ob-usage-review/SKILL.md`.
-- `skill-ob-ux-hill-climb`: Scores a site's UI against rival sites on eight metrics in light and dark, and re-scores until every cell beats the best rival. How to reach it: the `ob-ux-hill-climb` skill. Source: `skills/ob-ux-hill-climb/SKILL.md`.
-- `skill-ob-wire-ob-architect-into-a-repo`: Sets up another repo so the `ob` planning workflow and its architect work in it. How to reach it: the `ob-wire-ob-architect-into-a-repo` skill. Source: `skills/ob-wire-ob-architect-into-a-repo/SKILL.md`.
+- `skill-ob-acceptance-review`: Checks the finished change against the approved outcomes and verifies the reviewed revision through merge. How to reach it: the `ob-acceptance-review` skill. Source: `skills/ob-acceptance-review/SKILL.md`.
+- `skill-ob-architect`: Plan, review readiness and dispatch, including new requests and child tickets. How to reach it: the `ob-architect` skill. Source: `skills/ob-architect/SKILL.md`.
+- `skill-ob-ask-one-by-one`: Puts every question to the lead through the question tool, one at a time. How to reach it: the `ob-ask-one-by-one` skill. Source: `skills/ob-ask-one-by-one/SKILL.md`.
+- `skill-ob-babysit-pr`: Tracks checks and review activity on an open PR, with `pr-wait` for manual use. How to reach it: the `ob-babysit-pr` skill. Source: `skills/ob-babysit-pr/SKILL.md`.
+- `skill-ob-brief-review`: Checks the drilled ticket blind before dispatch. How to reach it: the `ob-brief-review` skill. Source: `skills/ob-brief-review/SKILL.md`.
+- `skill-ob-cli`: Jasper carries records, decisions and evidence between stages. Includes isolated tracker proofs. How to reach it: the `ob-cli` skill. Source: `skills/ob-cli/SKILL.md`.
+- `skill-ob-design-review`: Checks a design independently before your approval and verifies the handover. How to reach it: the `ob-design-review` skill. Source: `skills/ob-design-review/SKILL.md`.
+- `skill-ob-going-to-bed`: Works the buildable queue unattended overnight, logging every call. How to reach it: the `ob-going-to-bed` skill. Source: `skills/ob-going-to-bed/SKILL.md`.
+- `skill-ob-good-morning`: Morning catch-up: one digest across every architect, then each open item asked and routed back. How to reach it: the `ob-good-morning` skill. Source: `skills/ob-good-morning/SKILL.md`.
+- `skill-ob-good-night`: Stops every thread and locks work until 07:00. How to reach it: the `ob-good-night` skill. Source: `skills/ob-good-night/SKILL.md`.
+- `skill-ob-land`: Verify and land changes, including conflict resolution. How to reach it: the `ob-land` skill. Source: `skills/ob-land/SKILL.md`.
+- `skill-ob-leaving-pr-comments`: Leaves a GitHub comment on the lead's behalf, only after they confirm the exact text. How to reach it: the `ob-leaving-pr-comments` skill. Source: `skills/ob-leaving-pr-comments/SKILL.md`.
+- `skill-ob-morning-planning`: Plan the day, including catch-up, unanswered questions and usage review. How to reach it: the `ob-morning-planning` skill. Source: `skills/ob-morning-planning/SKILL.md`.
+- `skill-ob-muse`: Explore an idea with you and pass on the approved design. How to reach it: the `ob-muse` skill. Source: `skills/ob-muse/SKILL.md`.
+- `skill-ob-new-project`: Scaffold a project or connect an existing repository to its team. How to reach it: the `ob-new-project` skill. Source: `skills/ob-new-project/SKILL.md`.
+- `skill-ob-project-create`: Creates a Projects project and answers its Intake questions from the discussion. How to reach it: the `ob-project-create` skill. Source: `skills/ob-project-create/SKILL.md`.
+- `skill-ob-refine`: Files the session's durable facts and reusable procedures on demand. How to reach it: the `ob-refine` skill. Source: `skills/ob-refine/SKILL.md`.
+- `skill-ob-sentinel`: Verify the reviewed revision and delivery, merge ordinary work and close it. How to reach it: the `ob-sentinel` skill. Source: `skills/ob-sentinel/SKILL.md`.
+- `skill-ob-skeptical-review`: Read-only reader legs that presume every changed line is wrong until shown right. How to reach it: the `ob-skeptical-review` skill. Source: `skills/ob-skeptical-review/SKILL.md`.
+- `skill-ob-spinoff-handoff`: Approve a needs-human build or request manual handoff. How to reach it: the `ob-spinoff-handoff` skill. Source: `skills/ob-spinoff-handoff/SKILL.md`.
+- `skill-ob-spinoff`: Builder implementation, testing, unattended job contracts and handoff. How to reach it: the `ob-spinoff` skill. Source: `skills/ob-spinoff/SKILL.md`.
+- `skill-ob-ui-testing`: How UI tests are written, configured and run in every repo, with evals. How to reach it: the `ob-ui-testing` skill. Source: `skills/ob-ui-testing/SKILL.md`.
+- `skill-ob-usage-review`: Review token use and record proposed or applied changes. How to reach it: the `ob-usage-review` skill. Source: `skills/ob-usage-review/SKILL.md`.
+- `skill-ob-ux-hill-climb`: Scores a site's UI against rivals and re-scores until it wins every cell. How to reach it: the `ob-ux-hill-climb` skill. Source: `skills/ob-ux-hill-climb/SKILL.md`.
+- `skill-ob-visuals`: Draws flows, sequences, architecture, data charts and screen mock-ups on demand. How to reach it: the `ob-visuals` skill. Source: `skills/ob-visuals/SKILL.md`.
 
 ## Planned
 - `parallel-conflict-checks`: checks for conflicts between builders working in parallel.

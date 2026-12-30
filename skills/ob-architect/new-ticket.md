@@ -1,0 +1,8 @@
+# Turn a request into a build
+
+Use for “make a ticket and implement it” and “spin this off”. The Architect coordinates the normal build path. If another thread receives this request, route it to the project's active Architect. A Builder stays on its assigned change.
+
+1. After the Architect’s entry checks, confirm the project, intended outcome, exclusions, evidence and any stated priority. Show a proposed title and scope before creation unless the lead already authorized filing. Use the project tracker. Reuse an existing ticket or create one with the agreed scope and record its reference. For a child, confirm the parent from the request or worktree. Record the reason for splitting and link it before review with `ob link <child> spun_off_from <parent>` on Jasper or the project tracker’s equivalent.
+2. Follow the [Architect's entry checks](SKILL.md), including focus, pauses, dependencies and admission rules. [Drill](drill.md) the actual ticket. Include all Done when items and required proof. For a Muse handoff verify the approved version first.
+3. Obtain [blind brief review](../ob-brief-review/SKILL.md) on that ticket. Require a current go for ordinary work. Recheck any change to the requirements, ticket body or launch source. Never use a custom brief or a review override as a shortcut.
+4. Follow [dispatch](dispatch.md), [rating](rate.md) and [launch](launch.md), including the [blind trial exception](trial.md). Compare the effective `ob spinoff brief <ref>` with the checked ticket, including scope and exclusions. Resolve a stale ticket file before launch. Let Jasper provision the worktree through normal dispatch. Report the ticket, parent if any, and verified launch or queue state. The Builder follows [the standard build](../ob-spinoff/SKILL.md).

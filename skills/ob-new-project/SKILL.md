@@ -1,11 +1,13 @@
 ---
 name: ob-new-project
-description: Scaffold a new project on the OmniSlash standard stack (Bun, TanStack Start, Cloudflare, Drizzle, Tailwind, Oxlint, Vitest, Playwright), create its private GitHub repo once the human confirms, register it with `ob project add`, and hand off to wire-ob-architect-into-a-repo. Use when asked to start a new project, new repo or new app through the architect. Not for a Projects PRJ request (ob-project-create); ask when the request could mean either.
+description: Scaffold a new project on the OmniSlash standard stack (Bun, TanStack Start, Cloudflare, Drizzle, Tailwind, Oxlint, Vitest, Playwright), create its private GitHub repo once the lead confirms, register it with `ob project add`, and connect the Architect. Also use to register or wire an existing repository without scaffolding. Use when asked to start a new project, new repo or new app through the architect. Not for a Projects PRJ request (ob-project-create); ask when the request could mean either.
 ---
 
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+Follow [team and communication rules](../ob-cli/team.md).
 
 # New project on the standard stack
+
+**Existing repository:** go directly to [connect an existing repository](existing-repo.md) from step 0. Skip scaffolding and GitHub creation. For a Projects intake request use [Projects intake](../ob-project-create/SKILL.md).
 
 [`STANDARD-STACK.md`](STANDARD-STACK.md) (`<your OmniSlash checkout>/skills/ob-new-project/STANDARD-STACK.md`)
 is the standard. [`template/`](template/) holds the files that implement it. Read the standard
@@ -57,7 +59,7 @@ Then:
 6. **Format once:** `bun run format`.
 7. **`.gitignore`:** append `test-results/` and `playwright-report/` (C3 already covers
    `.wrangler`, `.dev.vars*`, `dist`).
-8. **`AGENTS.md`:** write it to `ob-wire-ob-architect-into-a-repo` step 1's sections. The gate section
+8. **`AGENTS.md`:** write it to [repository setup](existing-repo.md) step 1's sections. The gate section
    links the standard's gate. The tracker is `ob`, and landing is branch, then PR, then the squash-merge via `ob-land` (never by the builder). Also create
    `repos/<name>/AGENTS.md` in your OmniSlash checkout with a "Browser test runs take the `cpu:browser` lease"
    section: every local browser run is `ob lease run cpu:browser -- <command>`, naming this repo's `test:e2e` and any Storybook
@@ -79,7 +81,7 @@ Done when: the human has seen it.
 
 This publishes to an external service, so it waits for the human to confirm the name.
 
-**Pick the owner first: your GitHub account or organisation.** A new product of a suite you keep in
+**Pick the lead first: your GitHub account or organisation.** A new product of a suite you keep in
 its own organisation is created in that organisation. Every other new project is created under your
 own account. Existing repos stay where they are until a move is planned. Set it once:
 
@@ -96,7 +98,7 @@ Done when: `gh repo view "$OWNER/<name>" --json visibility` reads `PRIVATE`, or 
 
 ## 5. Register with ob
 
-Register it in the team settled in step 1. Leave out `--remote` if the owner declined step 4. For a new team, first run `ob t3 team add <team> --icon <emoji> --display-name <Name>`.
+Register it in the team settled in step 1. Leave out `--remote` if the lead declined step 4. For a new team, first run `ob t3 team add <team> --icon <emoji> --display-name <Name>`.
 
 ```bash
 ob project add <name> --kind <kind> --team <team> [--remote "git@github.com:$OWNER/<name>.git"]
@@ -106,9 +108,8 @@ Done when: `ob project list` shows the row, and `ob t3 team show <team>` lists t
 
 ## 6. Hand off
 
-Load `ob-wire-ob-architect-into-a-repo` and follow it from step 2 (`AGENTS.md` exists). Its standard
-check should file nothing for a repo built here. Run `ob t3 team home <team>` (it makes the home, or adds the project to the member list of a home that exists): `ob` looks for checkouts in `~/dev/<team>` only when the team's home is in it. The first deploy is its own ticket, using
-`deploy-a-worker-on-a-subdomain-of-a-live-zone`. That ticket adds the D1 binding, applies the
+Load [repository setup](existing-repo.md) and follow it from step 2 (`AGENTS.md` exists). Its standard
+check should file nothing for a repo built here. Run `ob t3 team home <team>` (it makes the home, or adds the project to the member list of a home that exists): `ob` looks for checkouts in `~/dev/<team>` only when the team's home is in it. The first deploy is its own ticket following the project's deployment rules. That ticket adds the D1 binding, applies the
 migrations, seeds the smoke accounts and stores their credentials (see "Deploy order" in the
 standard).
 

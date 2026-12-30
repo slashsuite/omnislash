@@ -5,7 +5,7 @@ repo created through the OmniSlash architect. One standard stack for every new p
 OmniSlash apps are not migrated to it.
 
 This file is the single source of truth. `ob-new-project`, `ob-architect` and
-`ob-wire-ob-architect-into-a-repo` link here. The files that implement it live next to it in
+[existing repository setup](existing-repo.md) link here. The files that implement it live next to it in
 [`template/`](template/), and `ob-new-project` copies them into the new repo.
 
 ## Tools
@@ -57,7 +57,7 @@ would be stale within a week.
 the same engines behind `vp lint` / `vp fmt` / `vp test`, but adopting it means swapping the whole
 toolchain. That is a separate call. Oxfmt is still 0.x. Type-aware Oxlint needs TypeScript 7+.
 
-**Any other tool** (an auth library, a UI kit, a state manager): ask the owner before adding it.
+**Any other tool** (an auth library, a UI kit, a state manager): ask the lead before adding it.
 
 ## A repo that is not a web app
 

@@ -3,7 +3,7 @@ name: ob-ux-hill-climb
 description: UI hill climbing. Score our site's UI against one or more rival sites on eight metrics, in light and dark, with the table at the end, then keep re-scoring until every cell beats the best rival. Use to compare sites, hill climb the UX or UI, or re-score after fixes. UI only; backend and planning climbs are separate skills.
 ---
 
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+Follow [team and communication rules](../ob-cli/team.md).
 
 # UX hill climb
 
@@ -37,7 +37,7 @@ A **climb** compares our site against rivals until ours wins every cell. The cal
 
 ### 1. Inputs
 
-Fix our site, at least one rival, and the pages to compare (default: home, pricing, docs, where they exist). Find our site's `ob` project in `ob project list`. If our site has no `ob` project, stop and ask the owner; tickets never go on another project instead. Make the kit directory, with `shots/` and `rounds/` inside. A later leg reads its re-score ticket for the earlier kit paths.
+Fix our site, at least one rival, and the pages to compare (default: home, pricing, docs, where they exist). Find our site's `ob` project in `ob project list`. If our site has no `ob` project, stop and ask the lead; tickets never go on another project instead. Make the kit directory, with `shots/` and `rounds/` inside. A later leg reads its re-score ticket for the earlier kit paths.
 
 Done when the kit exists (with `shots/` and `rounds/`), the project is known, and you know whether this is a first leg (stage 2) or a re-score (stage 1).
 
@@ -62,7 +62,7 @@ Stage: a first leg runs stage 2. A re-score starts at stage 1.
 
 Fill the round 1 template in `briefs.md` once per leg into `brief-round1.md` in the kit, and reuse that file for every stage of the leg. The brief is blind: which site is ours is not disclosed, the sites appear in random order, and it carries no earlier score, target, ticket, PR or repo name. Readers run from a copy of `shots/` under a neutral name (`cp -r <kit>/shots $TMPDIR/uxr-$RANDOM`), because the kit path names our site. That keeps the briefs, `rounds/` and the report out of the working directory; a reader can still open any path by name, so the brief names no path outside it.
 
-Run each reader the leg has not yet run, independently, on the same brief, in the background. Each reader uses only the first entry of its route, on purpose: a fallback model would score differently, so its scores could not be compared with earlier legs. A reader that fails is reported failed, never retried on a later entry. Confirm the two models are distinct even across aliases. Tell the owner on any route check failure. The read-only driver uses its own effort policy, so require routes without effort overrides. Use the [driver’s supported model IDs](../ob-skeptical-review/reader-configuration.md) and verify identities before launch. Run this preflight before every round, stage or owed-review recovery. Set `K` to the absolute kit directory. For a legacy kit with results but no pin, first recover both ordered IDs from its original evidence and save them in `readers.txt`, one per line. Stop if uncertain.
+Run each reader the leg has not yet run, independently, on the same brief, in the background. Each reader uses only the first entry of its route, on purpose: a fallback model would score differently, so its scores could not be compared with earlier legs. A reader that fails is reported failed, never retried on a later entry. Confirm the two models are distinct even across aliases. Tell the lead on any route check failure. The read-only driver uses its own effort policy, so require routes without effort overrides. Use the [driver’s supported model IDs](../ob-skeptical-review/reader-configuration.md) and verify identities before launch. Run this preflight before every round, stage or owed-review recovery. Set `K` to the absolute kit directory. For a legacy kit with results but no pin, first recover both ordered IDs from its original evidence and save them in `readers.txt`, one per line. Stop if uncertain.
 
 ```bash
 routes=$(ob models show --json) || exit 1
@@ -140,7 +140,7 @@ Done when the stage's cells are scored, the bar check has run, and you know whic
 
 The climb ends when the result is a stage 2 result with both readers and every cell of ours is either strictly above the best rival in the same theme and the same run, or frozen. A stage 1 result never ends it, and neither does a `provisional` one.
 
-A **frozen** cell is not looped on and gets no fix ticket. Stage 1 leaves frozen cells out of the bar check, so a leg can reach stage 2. Log frozen cells for the owner with `ob note <re-score ticket>` and in the report.
+A **frozen** cell is not looped on and gets no fix ticket. Stage 1 leaves frozen cells out of the bar check, so a leg can reach stage 2. Log frozen cells for the lead with `ob note <re-score ticket>` and in the report.
 
 Say which test ended it, or that it did not end.
 

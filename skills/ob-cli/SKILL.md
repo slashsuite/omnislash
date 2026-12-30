@@ -1,11 +1,15 @@
 ---
 name: ob-cli
-description: Loads the live `ob` command surface, the current OmniSlash CLI commands grouped by section, plus the conventions for running them. Use when you need to know what `ob` can do, find the right subcommand or flags, run an `ob` read, create or close, or check an `ob` command's semantics after the surface changed. Front-loads `ob`, "`ob` commands", "ob --help", "what can `ob` do", "run ob". No static snapshot: it loads the commands fresh each run so it can never go stale.
+description: Use Jasper for commands, status, routing and isolated local tracker proofs. Loads the live `ob` command surface, the current OmniSlash CLI commands grouped by section, plus the conventions for running them. Use when you need to know what `ob` can do, find the right subcommand or flags, run an `ob` read, create or close, or check an `ob` command's semantics after the surface changed. Front-loads `ob`, "`ob` commands", "ob --help", "what can `ob` do", "run ob". No static snapshot: it loads the commands fresh each run so it can never go stale.
 ---
 
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+**Jasper** · Follow [team and communication rules](team.md).
 
-# ob-cli: load the current `ob` command surface
+# Jasper CLI
+
+Check `type -a jasper ob` before use. Verify the selected launcher belongs to OmniSlash, especially on systems with a JPEG 2000 utility named jasper. Use `ob` when in doubt. Both command names share the live index below. Keep configuration keys, role IDs and skill names unchanged.
+
+Before an end-to-end proof involving real tracking or launch commands against disposable data, load [isolated local proof](live-proof.md).
 
 `ob` (the OmniSlash CLI, `apps/cli`) is a large, fast-moving surface. The docs
 requirement is that EVERY CLI change updates `ob --help` and
@@ -66,7 +70,7 @@ must run, use the `ob-spinoff` skill instead.
   (`list`, `show`, `status`, `next`, `search`) answers most questions before
   anything that writes.
 - **The command is only done when the docs match:** if this session changes
-  the CLI, both `ob --help` (the HELP string in `apps/cli/src/cli.ts`, every
+  the CLI, both `ob --help` (the help registry in `apps/cli/src/help.ts`, every
   HANDLERS command must appear) and the CLI docs (`apps/cli/docs/`) must change in the
   same commit.
 

@@ -84,13 +84,13 @@ describe("formatReadyReport (471)", () => {
   test("needs-human says landable: yes and the architect land line", () => {
     const text = formatReadyReport(row, "State: needs-human — look", false);
     expect(text).toContain("landable: yes");
-    expect(text).toContain("next:      the sentinel gates and merges the PR (the handoff is the human yes)");
+    expect(text).toContain("next:      the sentinel gates and merges the PR");
   });
 
   test("ready says the same wake lines", () => {
     const text = formatReadyReport(row, "State: ready — gated", false);
     expect(text).toContain("landable: yes");
-    expect(text).toContain("next:      the sentinel gates and merges the PR (the handoff is the human yes)");
+    expect(text).toContain("next:      the sentinel gates and merges the PR");
   });
 
   test("blocked / missing State are not landable", () => {
@@ -143,7 +143,7 @@ describe("ob spinoff ready refuses a dirty worktree (471)", () => {
       expect(r.code).toBe(0);
       expect(r.out).toContain("471 handed off");
       expect(r.out).toContain("landable: yes");
-      expect(r.out).toContain("next:      the sentinel gates and merges the PR (the handoff is the human yes)");
+      expect(r.out).toContain("next:      the sentinel gates and merges the PR");
       expect(r.out).toContain("State: needs-human");
     expect(r.out).toContain("🙋 needs you: look");
     } finally {
@@ -161,9 +161,9 @@ describe("docs (471)", () => {
     expect(README).toContain("spinoff ready");
     expect(help).toContain("dirty worktrees");
     expect(README).toContain("Refuses if the worktree is dirty");
-    expect(README).toContain("gate and merge the PR (the handoff is the human yes)");
+    expect(README).toContain("the sentinel gates and merges the PR");
     expect(help).toContain("needs-human");
     expect(README).toContain("needs-human");
-    expect(README).toContain("amends 442");
+    expect(README).toContain("requires explicit approval for that revision");
   });
 });

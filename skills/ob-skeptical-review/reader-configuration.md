@@ -1,4 +1,4 @@
-**The owner picks the readers, their models and how many run per complexity range.** The owner sets them on the dashboard's **Models** page (`/models`) or with
+**The lead picks the readers, their models and how many run per complexity range.** The lead sets them on the dashboard's **Models** page (`/models`) or with
 `ob review readers set|rm|range`; both update the shared server setting. A local profile or reader override can change the effective selection. On the machine running the review, read `ob review readers --json` for the active `tiers` intervals and their legs. These intervals are independent of `builder_ranges`.
 `ob review readers --complexity <n> -q` prints the legs a row scored n can run, one per line; `ob review run` (How to
 run) starts the first and, only when round 1 calls for it, adds one more reader from the same list (never a model `ob review readers --complexity <n> -q` does not print for the range). Which readers run, on which model, and on which ranges is configuration, never this skill: run what `ob review readers` prints, and do not assume a reader or a range from memory. Unsupported providers are refused by the driver.
@@ -11,7 +11,7 @@ How the readers run:
 
 `deepseek` and `luna` are retired: they are no longer part of the review setup. A models profile, `review_readers`, or a leg named on the command line that names either (or a model id that does) is refused with a clear message, and no leg runs them.
 
-A reader the owner left on is run (choosing is the owner's).
+A reader the lead left on is run (choosing is the lead's).
 
 Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall time, model, diff size, exit, tokens where the tool leaves them) to `review-legs.jsonl` beside the models file, and `ob models legs` prints the trend per model per day. Run the leg from your rebased worktree so the diff size is right.
 

@@ -1,10 +1,3 @@
----
-name: ob-live-proof-local-tracker
-description: Run a REAL end-to-end ob proof (a real close, a real T3/daemon seam, the real launcher) without writing a single row to the live tracker. Use when an acceptance criterion says "live-proven against the running T3/daemon/API", when a fake seam cannot show the failure at all, or before any ob command whose side effects would otherwise land on the human's tracker. Moves the store and the seam; says plainly which half it cannot make real (the daemon, the launch).
----
-
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
-
 # Live-proof an ob change without touching the live tracker
 
 A live proof needs the REAL seam (T3 on `127.0.0.1:3773`, the launcher, the git checkouts) and NOT the
@@ -211,7 +204,7 @@ leg C (the negative): on the LIVE tracker (no overrides): items matching the pro
 
 ## Rule 7: leave no live thread behind
 
-A proof that starts a role run (`ob role start`, `ob send`, a handoff that starts a run) opens a real T3 thread on the real model, seeded with the scratch brief and `/ob-<role>`. Left open, that thread works the made-up brief as if it were real, and can reach the owner with it.
+A proof that starts a role run (`ob role start`, `ob send`, a handoff that starts a run) opens a real T3 thread on the real model, seeded with the scratch brief and `/ob-<role>`. Left open, that thread works the made-up brief as if it were real, and can reach the lead with it.
 
 - Name the proof team so it reads as a test: `<ticket>-proof`, for example `app12-proof`.
 - As soon as the proof has its result or stops, end every run it started with `ob role end <team> <role>` against the scratch store, then confirm with `t3_thread_list` (`titleContains` the team) that each thread reads `settled: true`.

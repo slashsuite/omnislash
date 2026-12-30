@@ -1,10 +1,3 @@
----
-name: ob-wire-ob-architect-into-a-repo
-description: Register a repository with ob, verify its shared project rules and team home, and start its architect in T3 Code.
----
-
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticketâ€™s own URL. Preserve literal commands and code.
-
 # Wire the ob architect into a repo
 
 Use the team home and T3 Code role runs. Keep public project conventions in the checkout and private tracker, dispatch and landing instructions in the configured project rules.
@@ -13,16 +6,16 @@ Use the team home and T3 Code role runs. Keep public project conventions in the 
 
 ### 0. Register the project and its team
 
-Steps 1, 2, 4 and 6 need the project in `ob` and in its team. The name is the repo's checkout basename. If `ob project list` does not show the repo, ask the owner
+Steps 1, 2, 4 and 6 need the project in `ob` and in its team. The name is the repo's checkout basename. If `ob project list` does not show the repo, ask the lead
 for its kind and team, one question at a time, with the kinds and teams `ob project list` and `ob t3 team list` already show as the options (and an icon and a display name for a new team). Register it on their answers:
 `ob project add <name> --kind <kind> --team <team>` (for a new team, first run
 `ob t3 team add <team> --icon <emoji> --display-name <Name>`), with `--remote <url>` when the repo has one, then `ob t3 team home <team>`.
 Every project is in a team (`ob t3 team show <team>` lists it; `ob t3 team move <project> <team>` moves it, then run
 `ob t3 team home <team>` for both teams).
 
-Match the repo in `ob project list` by its remote or checkout basename, not only by name. If the repo is already listed and ob-new-project did not register it in this session, ask the owner to confirm its team, and move it only on their answer.
+Match the repo in `ob project list` by its remote or checkout basename, not only by name. If the repo is already listed and ob-new-project did not register it in this session, ask the lead to confirm its team, and move it only on their answer.
 
-Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it under the team the owner named or confirmed.
+Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it under the team the lead named or confirmed.
 
 ### 1. Write `AGENTS.md`: the repo's conventions
 
@@ -62,7 +55,7 @@ Check `ob skills doctor --json` for the role skills and resolve missing links. V
 
 A registered team home takes precedence. Otherwise ob uses the current checkout outside a team home, or a member checkout from inside a team home. For a deliberate fallback, run from the intended member checkout and verify it belongs to the team.
 
-Confirm the actual launch path and its default model in `ob t3 projects`. If registration or the default is missing, ask the owner through the question tool to add it in T3 Code. Recheck the selected path and model before starting. From the verified member checkout run:
+Confirm the actual launch path and its default model in `ob t3 projects`. If registration or the default is missing, ask the lead through the question tool to add it in T3 Code. Recheck the selected path and model before starting. From the verified member checkout run:
 
 ```bash
 ob role start <team> architect
@@ -73,7 +66,7 @@ That opens the architect run in a new T3 thread, titled `<icon> <display name> Â
 `/ob-architect` and the start brief. It records the thread on `architect-<team>`. **Never hand-title the thread.**
 `ob` routes by the run's thread id, not the title. Re-running while the run is open must print
 `run <id> is open, thread <id>; nothing launched`. `ob role status <team>` shows the open runs. The sentinel run
-starts by itself when the first handoff arrives; the muse is a run-and-close skill: the owner
+starts by itself when the first handoff arrives; the muse is a run-and-close skill: the lead
 starts `/ob-muse` in a fresh thread for one exploration. To make an existing thread the architect's run,
 run `ob t3 architect <team> --thread <threadId>` in place of `ob role start`.
 

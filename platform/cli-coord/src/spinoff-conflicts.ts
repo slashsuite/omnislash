@@ -408,8 +408,8 @@ export function yieldMessage(c: BranchConflict, winner: ConflictSide, loser: Con
 export function resumeMessage(loserRef: string, winnerRefs: string[]): string {
   return [
     `ob role tick (OS-259): ${winnerRefs.join(", ")} has landed or stopped, so ${loserRef} goes on.`,
-    "Set your status back to working. Follow ob-land step 3 against the refreshed PR target or intended base. Rebase only for a proven conflict, resolve it with ob-resolving-merge-conflicts and validate the new head. Diagnose unknown results before proceeding. Keep valid evidence on a clean unchanged head.",
-    "If the rebase conflicts and you cannot resolve it with confidence, stamp needs-human and ask.",
+    "Set your status back to working. Follow ob-land step 3 against the refreshed PR target or intended base. Rebase only for a proven conflict, follow the conflict procedure in ob-land/conflicts.md and validate the new head. Diagnose unknown results before proceeding. Keep valid evidence on a clean unchanged head.",
+    "If the rebase conflicts and you cannot resolve it with confidence, stop, record the blocker and ask the architect. Do not use needs-human for incomplete work.",
   ].join("\n\n");
 }
 

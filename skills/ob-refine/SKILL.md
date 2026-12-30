@@ -9,7 +9,7 @@ description: >
 argument-hint: "[what to focus on]"
 ---
 
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+Follow [team and communication rules](../ob-cli/team.md).
 
 # ob-refine
 
@@ -31,14 +31,11 @@ the architect can land. Run this step now over the whole session when requested.
    `skill: <what it does>`. The `--body` **is** the SKILL.md: frontmatter with the
    `agent_created: true` marker, a kebab `name` starting with `ob-` (own
    skills carry the prefix, upstream ones keep theirs), and a trigger `description`, then
-   the numbered procedure. `--tag skill` groups it with the other skill tickets. No `--issue` and **no spinoff**: a skill reaches the repo only when the
-   architect lands the ticket.
+   the numbered procedure. `--tag skill` groups it with the other skill tickets. No `--issue` and **no spinoff**: the Architect decides how to publish the proposal.
 
 ## Rules (locked)
 
-- **Git `skills/` stays pinned.** Never write a SKILL.md into the repo checkout.
-  The only path into `skills/` is a ticket the architect lands. No silent skills on
-  main.
+- **File proposals only.** Refine never edits the checkout. The Architect coordinates publication and [skill review](../ob-architect/skill-review.md). A direct prose change may follow [ticketless planning](../ob-land/planning.md). A proposal already tracked stays linked to its ticket.
 - **No spinoff, no second model.** This skill files; it does not dispatch work and
   does not fork another model to second-guess the session.
 - **File the delta.** Read `ob memory show` and scan `ob list` for what this

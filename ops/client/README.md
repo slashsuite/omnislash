@@ -9,11 +9,12 @@ PATH and an existing rules directory outside the checkout.
 ```bash
 bun install --frozen-lockfile
 bash ops/client/install.sh "$HOME/.local/bin" "$HOME/project rules"
+"$HOME/.local/bin/jasper" --help
 "$HOME/.local/bin/ob" --help
 ```
 
-The installer creates the bin directory if needed and writes only its `ob`
-launcher. It records absolute paths and runs Bun from the caller's PATH.
+The installer creates the bin directory if needed and writes its managed `ob`
+launcher and a relative `jasper` link to it. Check `type -a jasper` first. Some systems also provide a JPEG 2000 utility with that name. PATH order decides which runs. Keep unrelated programs intact and use an absolute path if needed. It records absolute paths and runs Bun from the caller's PATH.
 Put each project's rules in `<rules directory>/<project>/AGENTS.md`.
 Check them with `ob project rules <project>`. A nonempty `OB_REPOS_DIR`
 overrides the installed directory for that call. Neither the home pointer nor
@@ -32,9 +33,9 @@ repository or plugin is required.
   its installer with the same two arguments. It replaces a launcher marked
   `# Managed by OmniSlash ops/client/install.sh` on line two by atomic rename.
   Rerun from the previous checkout with the previous arguments to roll back.
-- To uninstall, verify the path is a regular file with that marker and no
+- To uninstall, first remove the `jasper` link only after verifying that it points to this managed `ob` launcher. Then verify the path is a regular file with that marker and no
   symlink, then remove just that file and restore any saved launcher.
-  Check `type -a ob` again. Leave the checkout, rules and settings intact.
+  Check `type -a ob jasper` again. Leave the checkout, rules and settings intact.
 
 ## Verification
 

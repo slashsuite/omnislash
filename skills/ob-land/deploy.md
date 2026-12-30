@@ -25,7 +25,7 @@ Append squash and served SHAs, ancestry if different, push CI, result, smoke and
 
 **Other projects.** The thread that gated and merged the PR runs the repo-specific deploy its `repos/<project>/AGENTS.md` names before `ob close`.
 
-**For other projects, production is the gating thread's call, not the owner's.** A ticket or rule that says only the owner deploys a site or service does not hold: the gating thread decides whether a merged change goes to production, runs the deploy itself (`deploy.sh --production`, `wrangler deploy`, the repo's own), then runs the post-deploy smoke and reads the live result. Deploy when the change is merged, gated and safe to show; hold it, and say why on the ticket, when it is not (a half-built feature, a data migration that needs a backup first). Asking the owner whether to deploy is not needed; a cost or account change (a plan upgrade, a new paid service) still is.
+**For other projects, production is the gating thread's call, not the lead's.** A ticket or rule that says only the lead deploys a site or service does not hold: the gating thread decides whether a merged change goes to production, runs the deploy itself (`deploy.sh --production`, `wrangler deploy`, the repo's own), then runs the post-deploy smoke and reads the live result. Deploy when the change is merged, gated and safe to show; hold it, and say why on the ticket, when it is not (a half-built feature, a data migration that needs a backup first). Asking the lead whether to deploy is not needed; a cost or account change (a plan upgrade, a new paid service) still is.
 
 Then, for a build:
 

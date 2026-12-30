@@ -12,7 +12,7 @@ Only for a build awaiting the gating seat's stamp after the human said land, [ve
 ```
 # only when the row is NOT already handed-off and the human has said land:
 ob spinoff handoff <n> --no-note --tier-fit <rating> --tier-fit-why "<reason>" [--report <file>]   # not for a spike's report PR; the CI guard applies: stamp only once the PR head's CI is green
-# a needs-human build is refused without --owner-yes: add it only after the owner's yes to this build
+# a needs-human build is refused without --owner-yes: add it only after the lead's yes to this build
 # then, handed off by you or by the builder:
 ob spinoff phase <n> gating        # not for a spike's report PR; the gate has started: the row leaves "Waiting for the sentinel"
 ```

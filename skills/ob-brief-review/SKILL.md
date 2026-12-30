@@ -3,6 +3,8 @@ name: ob-brief-review
 description: "Run the architect’s blind Measure twice check on a drilled build ticket before dispatch."
 ---
 
+**Reviewer · readiness** · Follow [team and communication rules](../ob-cli/team.md).
+
 # Measure twice
 
 **`ob spinoff` enforces this.** `ob spinoff <ref>` and `ob spinoff queue <ref>` normally refuse a new build dispatch, leaving no row, with no `## Drilled` section, no `## Done when` item or no `go` recorded for the ticket's current body. Editing the body, `ob note` included, needs a new check. A re-dispatch or sendback of a ticket with a live row (queued, launching, building or handed-off) is not gated; for failed or landed rows only, the CLI can reuse a go on the unchanged body. Still recheck moved sources or main under Drill down. See the documented `--no-check` exception below and the separate Spikes procedure in [the architect guide](../ob-architect/SKILL.md). A ref that resolves to no ob item is refused first, row or no row.
@@ -46,7 +48,7 @@ After drilling and before dispatch, score the ticket. Have the reviewer score th
 
 **A low score is yours to answer.** If you are not confident, more planning or more investigation is needed. A hard limit on the confidence is not practical, but dispatching anything below 70% is inadvisable. The score measures readiness, not difficulty: a hard ticket scores high once it is planned, and its difficulty shows in the complexity score and any split, so "it is a hard ticket" answers nothing. Every criterion you score under 2 carries a line in your sealed scores: why it is low, what would raise it. Then, by what is missing:
 
-- **Findable by reading or asking:** drill down more (the extra read in [Drill down](../ob-architect/drill.md)), or ask the owner if the call is theirs. Rescore.
-- **Only knowable by trying:** a spike under [Spikes](../ob-architect/SKILL.md#spikes). Record findings on this ticket. Rescore only after owner acceptance.
+- **Findable by reading or asking:** drill down more (the extra read in [Drill down](../ob-architect/drill.md)), or ask the lead if the call is theirs. Rescore.
+- **Only knowable by trying:** a spike under [Spikes](../ob-architect/SKILL.md#spikes). Record findings on this ticket. Rescore only after lead acceptance.
 - **Mixed scope:** split by behaviour and ownership, then score each piece.
 - **Still under 70 after that:** dispatch only with a stated reason on the trail (`ob spinoff <ref> --no-check '<why>'`): what was tried and why waiting would not help. An empty reason is refused.

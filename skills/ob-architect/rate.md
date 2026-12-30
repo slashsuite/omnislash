@@ -6,7 +6,7 @@ Use the active ob Models profile. Score the work and pass `--complexity <score>`
 
 Decompose by behaviour and ownership under [Drill down](drill.md). Each independently reversible piece gets its own ticket, files, Done when checks and build row. Follow the one-builder and scoped admission rules.
 
-Use the supported score scale from `ob spinoff --help`. Pick the score by difficulty before looking at model costs. Document the reason in `--note` and tell the owner. Use these anchors along the scale, independent of configured range boundaries.
+Use the supported score scale from `ob spinoff --help`. Pick the score by difficulty before looking at model costs. Document the reason in `--note` and tell the lead. Use these anchors along the scale, independent of configured range boundaries.
 
 - Straightforward work follows an existing pattern with all decisions made. Name the exact files, edits and gate command. Decide or split any open design choice first.
 - Familiar functionality needs some structure but has a foreseeable implementation and proof. Examples include a bug fix, component, test suite or bounded refactor.
@@ -18,7 +18,7 @@ Line counts, PR age, queue priority, usage targets and a desire for a different 
 
 Before each new launch or retry, read `ob models show --json` on the dispatch machine. Require a successful read without `server_error`. Find the one `builder_ranges[]` entry whose inclusive `from` and `to` contain the score. Stop on missing, empty or ambiguous configuration. Never infer a range from a tier alias, historical mix or prior run.
 
-Run `ob spinoff <ref> --complexity <score> --note '<why>'` with the applicable dispatch flags. Omit `--model` and `--effort` unless the owner explicitly requests a per-launch override. Configured effort, including high effort or an unset provider default, is already authorized. Never add a skill-level approval threshold, preflight every fallback's default, or copy a profile value into a flag. Respect CLI refusals. Use a requested approval flag only with the owner's actual instruction, never invent a quote.
+Run `ob spinoff <ref> --complexity <score> --note '<why>'` with the applicable dispatch flags. Omit `--model` and `--effort` unless the lead explicitly requests a per-launch override. Configured effort, including high effort or an unset provider default, is already authorized. Never add a skill-level approval threshold, preflight every fallback's default, or copy a profile value into a flag. Respect CLI refusals. Use a requested approval flag only with the lead's actual instruction, never invent a quote.
 
 Verify the actual provider, model and effort with `ob spinoff show <ref>` and the launched T3 thread. Compare the observed selection to the matching chain and effort, allowing for recorded route moves, per-model settings and explicit overrides. Report the score, reason and actual selection. An unset configured effort requests the provider default. If actual effort is not exposed, say it is unobserved. A configured fallback may differ from the first entry. Investigate unexplained differences without silently editing a live thread or changing the profile. Builders keep their assigned thread across compaction.
 
