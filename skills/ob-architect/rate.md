@@ -15,7 +15,7 @@ changes one for everyone (the dashboard's Models page edits, splits and merges t
 
 No score means 5. `--tier` is an alias for one release (simple=2, medium=5, complex=8): it prints `ob: --tier is now --complexity; simple=2 medium=5 complex=8`, and passing both is refused.
 
-**Scores 4-10 use the configured effort.** send no `--effort` unless the owner explicitly asks for a higher level (below).
+**Scores 4-10 use the configured effort subject to the owner cap.** The approval rule below applies to absolute levels, including profile settings. Before dispatch or retry, if effective effort would be `high`, `xhigh` or `max` without an explicit owner request, hold and ask the owner. Never silently lower it or edit the profile. Omit `--effort` unless the owner requests an override.
 
 **No builder runs on OpenCode Go**. A machine whose `models.jsonc` names
 `opencode:opencode-go/...` for a builder range is reported to the owner, who sets the range with `ob models set`.
@@ -53,7 +53,7 @@ The reference is Anthropic's tutorial, [Choosing the right effort level in Claud
 [model and effort post](https://claude.com/blog/claude-model-and-effort-level-in-claude-code)). **Start at the configured effort
 (send no `--effort`) and move one level, with the reason in `--note`.** `ob spinoff show <n>` prints what the launch ran at.
 
-- **Respect the profile for scores 4-10.** A dispatch at 4 or more sends no `--effort`.
+- **Respect the profile for scores 4-10.** Apply the owner cap above before launch, including on retries.
 - **`high`, `xhigh` or `max` at 4 or more only when the owner explicitly asks for it.** No architect, builder or reviewer raises a 4-10 build above its default on its own judgment, not for hard work and not after a failed build. Quote the owner's ask with `--opus-high '<their ask>'` when the model is Opus (it is refused without it), and in `--note` on any other model. The raises below apply to the 1-3 range; a 4-10 build that falls short gets a better brief, and a raise only on the owner's yes.
 - **Up one level (1-3 only)** when the work takes many turns and double-checking, or nobody can quickly check the result (migrations, leases, live infra, security). For that kind of work, score it 4 or more instead of raising the effort.
 - **Down one level** only for a task type already run at the default with no drop in quality. `low` on the 1-3 range needs that evidence first: the docs warn it skips checks.

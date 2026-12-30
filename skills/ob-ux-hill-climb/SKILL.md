@@ -110,7 +110,9 @@ Done when every reader the stage needs has an answer in `rounds/r1-<reader>.txt`
 
 ### 4. Score: round 2, then the bar
 
-Round 2 applies only with two or more readers that ran. Fill the round 2 template into `brief-round2-s<stage>.md`: each reader sees all the round 1 answers, unattributed and in random order, and may move its scores. Run every reader of the stage as step 3 does, from a copy of `shots/`, into `rounds/r2-s<stage>-<reader>.txt`. A later stage writes new files and overwrites none.
+Round 2 applies only with two or more readers that ran. Fill the round 2 template into `brief-round2-s<stage>.md`: each reader sees all the round 1 answers, unattributed and in random order, and may move its scores. On the initial round 2 run every reader of the stage as step 3 does, from a copy of `shots/`, into `rounds/r2-s<stage>-<reader>.txt`. A later stage writes new files and overwrites none.
+
+**Recovery.** Check the pin first. Retry only missing answers in their original rounds. Keep all successful answers, failed attempt logs and the existing stage brief. If recovering round 1 makes round 2 possible for the first time, start it normally. For an already started round 2, skip template generation and the full run. Use the saved round 2 brief unchanged for only the missing readers, with fresh attempt paths. Stop on a missing brief or changed round 1 inputs to that brief. After recovery resume at the bar using the successful answers.
 
 Then, and only then, compare with the bar. Brief stays blind; the comparison happens after the readers have answered.
 
