@@ -35,6 +35,8 @@ Done when you hold the list of missing days, which may be empty.
 
 ## 2. Write each missing day's report
 
+Before assembling any section, filter out `inbox` tickets and uncertain entries using tag metadata, including closed tickets, titles, notes and related rows. Never include them in shipped work, counts, usage details or retro findings.
+
 For each missing day, oldest first, follow `skills/ob-good-night` step 6 (The day report) for that day, with these changes, and nothing else from good night:
 
 - **The window** is that day, 00:00 to 24:00 local time. Usage: `ob usage day --since <day>T00:00 --until <next day>T00:00`. Shipped: `ob list --status done --updated-after <day>`, keeping only items whose `updated` date is that day; `gh pr list --state merged --search "merged:<day>"`.
@@ -81,7 +83,7 @@ For each team in `ob t3 team list` (its projects from `ob t3 team show <team>`),
 5. **Each ticket's children:** run good morning step 1b on every ticket from item 1. A ticket that is shipped goes in the plan as shipped, loses the `focus:<user>` tag if it has it (another user's focus tag stays: name it in the plan), and gets a close line. An open ticket that has children, all of them shipped, gets a line: close it, or name what is left. An open child of one of `<user>`'s focus tickets that has no focus tag is listed under its parent, for the lead to take in or leave out. The close lines that good morning step 0.2 collected go in too.
 6. **Across teams:** each ticket that waits on another team's ticket (a `blocks` link), and each repo that two teams' work touches.
 
-Then offer the new tickets once: each item of `ob list --open --tag morning:<today>` that has no `Focus asked` note, whatever its project, and the same for the `morning:` tags of the 7 days before. Ask through the question tool, one ticket at a time, "Put it in today's focus?": Yes, No or Later. On Yes, `ob tag <ref> focus:<user>`. On Later, `ob tag <ref> needs-owner` so good morning asks again. Then `ob note <ref> "Focus asked <YYYY-MM-DD>: <answer>"`. A focus ticket of a project that no team owns goes in a last block, "outside any team": record and show it, and tell the lead that no architect picks it up.
+Read the Dropped list on today's focus item, including after a resume. Skip those tickets in focus offers and automatic additions for this pass unless the lead explicitly reverses the decision. Then offer the new tickets once: each item of `ob list --open --tag morning:<today>` that has no `Focus asked` note, whatever its project, and the same for the `morning:` tags of the 7 days before. Ask through the question tool, one ticket at a time, "Put it in today's focus?": Yes, No or Later. On Yes, `ob tag <ref> focus:<user>`. On Later, `ob tag <ref> needs-owner` so good morning asks again. Then `ob note <ref> "Focus asked <YYYY-MM-DD>: <answer>"`. A focus ticket of a project that no team owns goes in a last block, "outside any team": record and show it, and tell the lead that no architect picks it up.
 
 Write the plan as one block per team, with six lines: shipped since its cutoff, building now, next in order, waiting on the lead, across teams (item 6, or "none"), and to close (the close lines, or "none"). Name tickets by name and ref. Show all the blocks to the lead in one message. When the plan needs a decision (the order across teams, a ticket into or out of the focus, a child to take in), ask it through the question tool, one question at a time, with "Later" as an option. Apply each answer:
 
