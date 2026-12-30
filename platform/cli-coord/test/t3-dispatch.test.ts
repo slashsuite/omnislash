@@ -170,7 +170,7 @@ function fakeT3(
         const filtered = threads
           .filter((t) => (o.settled === false ? !t.settled : true))
           .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true));
-        return { projectId: o.projectId ?? PROJECT_ID, threads: filtered.map((t) => ({ threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
+        return { projectId: o.projectId ?? PROJECT_ID, threads: filtered.map((t) => ({ group: t.group ?? null, threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
       },
       read: async (threadId): Promise<T3ThreadRead> => {
         calls.read++;

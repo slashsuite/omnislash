@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import type { Project } from "../project.ts";
@@ -31,14 +32,25 @@ export function teamGroup(team: Pick<Team, "name" | "display_name" | "icon">): T
 
 type Member = Pick<Project, "id" | "name" | "team_name">;
 
+function checkoutPath(path: string) {
+  if (!isAbsolute(path)) return null;
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 /** Collect all matches first. Giving an exact slug priority can hide a conflicting checkout alias. */
 export function buildMembership(repo: string, itemProject: string | null, projects: Member[], checkouts: Record<string, string>) {
   const direct = isAbsolute(repo) ? basename(repo) : repo;
   const aliases = new Set([direct]);
-  const path = isAbsolute(repo) ? repo : checkouts[repo] ?? checkouts[basename(repo)];
-  if (path && isAbsolute(path)) {
+  const configured = checkouts[direct];
+  const path = isAbsolute(repo) ? checkoutPath(repo) : configured ? checkoutPath(configured) : null;
+  const mismatch = configured !== undefined && (!path || checkoutPath(configured) !== path);
+  if (path) {
     for (const [slug, dir] of Object.entries(checkouts)) {
-      if (isAbsolute(dir) && resolve(dir) === resolve(path)) aliases.add(slug);
+      if (checkoutPath(dir) === path) aliases.add(slug);
     }
   }
   const repos = projects.filter(p => aliases.has(p.id) || aliases.has(p.name));
@@ -46,7 +58,7 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   const matches = [...repos, ...items];
   const teams = new Set(matches.map(p => p.team_name));
   const reason = repos.length > 1 || items.length > 1 ? "ambiguous membership"
-    : aliases.size !== 1 || repos[0]?.id !== direct || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
+    : mismatch || aliases.size !== 1 || repos[0]?.id !== direct || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
     : teams.size !== 1 ? "conflicting membership" : null;
   return { teams, members: matches.map(p => p.id), team: reason ? null : repos[0]!.team_name, reason };
 }
@@ -90,6 +102,7 @@ async function proposedGroup(seam: T3Seam, team: TeamView, signal: AbortSignal) 
     const page = await seam.list({ allProjects: true, cursor, limit: 100 });
     const existing = page.threads.find(t => t.group?.id === proposed.id);
     if (existing?.group) return existing.group;
+    if (page.threads.some(t => t.group === undefined)) throw new Error("missing group metadata");
     if (page.nextCursor === null && (page.total ?? 0) <= cursor + page.threads.length) return proposed;
     if (page.nextCursor === null || page.nextCursor <= cursor || !page.threads.length) throw new Error("incomplete group list");
     cursor = page.nextCursor;

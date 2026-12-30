@@ -1,4 +1,6 @@
 import { expect, jest, test } from "bun:test";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { freshDb, freshDbPath, registerTestProject, runCli } from "./helpers.ts";
 import { installFakeT3 } from "./fake-t3.ts";
@@ -32,6 +34,15 @@ test("both project identities must resolve uniquely and still belong to the same
   expect(reason("app", "web")).toBeNull();
   expect(reason("app", "Website")).toBe("unknown membership");
   expect(reason("/src/app", "web")).toBeNull();
+  expect(reason("/else/app", "app", { app: "/src/app" })).toBe("unknown membership");
+  const root = mkdtempSync(join(tmpdir(), "checkout-"));
+  try {
+    const alias = join(root, "alias");
+    symlinkSync(root, alias, "dir");
+    expect(reason("app", "app", { app: root, trees: alias })).toBe("ambiguous membership");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
   expect(reason("trees", "app")).toBe("conflicting membership");
   expect(reason("app", null)).toBe("unknown membership");
   expect(reason("loose", "app")).toBe("unknown membership");
@@ -114,6 +125,14 @@ test("independent clients converge across projects, preserve existing metadata a
     expect(thread.group).toMatchObject({ id: "manual" });
     a.seam.list = list;
     thread.group = null;
+    a.seam.list = async opts => {
+      const page = await list(opts);
+      for (const entry of page.threads) delete entry.group;
+      return page;
+    };
+    await first.bind();
+    expect(thread.group).toBeNull();
+    a.seam.list = list;
     delete thread.group;
     await first.bind();
     expect(thread.group).toBeUndefined();
