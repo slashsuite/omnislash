@@ -50,6 +50,7 @@
       "devDependencies": {
         "@antithesishq/bombadil": "0.8.1",
         "@playwright/test": "catalog:",
+        "@slashsuite/smokeslash": "0.1.1",
         "@storybook/react-vite": "catalog:",
         "@tailwindcss/vite": "catalog:",
         "@tanstack/router-cli": "catalog:",
@@ -647,6 +648,8 @@
     "@sentry/server-utils": ["@sentry/server-utils@11.29.0", "", { "dependencies": { "@opentelemetry/api": "^1.9.1", "@sentry/conventions": "^0.38.0", "@sentry/core": "11.29.0" } }, "sha512-U3n1AVS54s8a4OFXkK8A6XOxXQhm2OXRkxexTiKgZsWjkqUa/h0TFzxrRAC9smhVHYIqDCx5Oc7PYZWiQy3ROA=="],
 
     "@sindresorhus/is": ["@sindresorhus/is@7.2.0", "", {}, "sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw=="],
+
+    "@slashsuite/smokeslash": ["@slashsuite/smokeslash@0.1.1", "", { "peerDependencies": { "@slashsuite/ui-react": "^0.19.0", "drizzle-orm": "^0.45.4", "react": "^19.3.1", "react-dom": "^19.3.1" }, "optionalPeers": ["@slashsuite/ui-react", "drizzle-orm", "react", "react-dom"], "bin": { "smokeslash": "index.js" } }, "sha512-744coSw0XL7NAfTDFWz/+dET4Q6E7sX1Kh++pTqpt/Ma8wYmzCe8ui4mp4t/dKfRrLk3Dos3pDQSQ16wH8Ol0Q=="],
 
     "@slashsuite/themes": ["@slashsuite/themes@0.7.1", "", { "peerDependencies": { "tailwindcss": "^4" } }, "sha512-z7iVYVfDEEseD54XTEBNE/FUWDtFIqZEb+aTeQOpBpjr7YSaLAupMqmdJVy10/5DumfQwhTp+qHZirHMgEqGNQ=="],
 

@@ -54,6 +54,55 @@ parallel review or landing. PR checks and reviews reflect recorded phases.
 A human request alone does not indicate owner approval. Completed today uses the
 local close date and excludes tickets that lost the tag.
 
+## Local SmokeSlash check
+
+Use a Linux checkout with Node, Bun and the browser lease available. From the
+repository root, run `bun install --frozen-lockfile`. If Chromium is missing,
+install the matching browser in the default cache with
+`(cd apps/ob-dashboard && ob lease run cpu:browser -- bunx playwright install chromium)`.
+The launcher copies build inputs to a private directory and excludes local dotenv files.
+
+Run the following command from the repository root. It builds the dashboard
+and runs the checks every time.
+
+```sh
+ob lease run cpu:browser -- bunx moon run ob-dashboard:smokeslash
+```
+
+SmokeSlash 0.1.1 evaluates six required application checks. Each Chromium
+viewport (`desktop` and `phone`) runs these checks in fresh browser contexts.
+
+- `focus` opens Today’s Focus as the synthetic planner and verifies the seeded
+  goal and section counts of 15, 3, 2 and 2.
+- `queue` follows the Queue link from Focus and finds a seeded ticket.
+- `wrong-viewer` confirms a different signed-in account sees the unavailable
+  message and no plan in the server response or hydrated page.
+
+Keep the terminal summary as evidence. Success means six passes, zero missing
+and exit 0. Append ` -- --without-focus` to the Moon command to clear the plan
+for the Focus checks. Expect two `baseline_mismatch` failures, four passes and
+exit 1. Remove the flag to restore the fixture. For `isolation_violation`, check
+the viewer binding and both copies of the page. For missing results or
+`check_execution_error`, check the build, browser install and local environment,
+then run again. The command suppresses child output, traces, screenshots and
+video. Never supply an origin or production credentials.
+
+Each run gives Playwright a private home, temporary directory and loopback port
+pair. The fixture starts a new server, seeds SQLite with UTC data and uses
+`example.test` sessions. It inherits no service configuration. The browser
+blocks other origins and service workers. The fixture refuses OAuth and these
+read-only journeys send no messages. Playwright stops its server and browsers,
+then the launcher removes the temporary directory on success or failure.
+After a hard kill, confirm the processes belonging to that run have stopped
+before removing only its `dashboard-smokeslash-*` directory under the system
+temporary directory. The run leaves the checkout’s `dist` directory untouched.
+
+This local check requires no hosted changes. It leaves the default Playwright
+suite, deployed Jasper smoke and rollout checks unchanged. Full SmokeSlash
+release verification requires six canonical isolation adapters, which these
+application checks do not cover. To roll back, revert the opt-in task, its
+tests, the development dependency and lockfile change, and these docs together.
+
 ## Manual Jasper smoke test
 
 On the dashboard host, run as the service user with the deployment store settings,
