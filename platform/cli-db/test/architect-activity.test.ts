@@ -1,10 +1,13 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { describe, expect, setSystemTime, test } from "bun:test";
+import { eq, sql } from "drizzle-orm";
 import {
-  architectActivity, automationRestriction, recordArchitectWork, reportArchitectIdle, updateArchitectPolicy,
+  MAX_ARCHITECT_REVISION, architectActivity, automationRestriction, recordArchitectWork, reportArchitectIdle, updateArchitectPolicy,
 } from "../../../apps/cli/src/architect-activity.ts";
 import { recordStaleBuilder, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
+import { closeItem, reopenItem } from "../../../apps/cli/src/workflow.ts";
+import { closeAndLand } from "../../../apps/cli/src/close.ts";
+import { addLink, addTags, editItem, getItem } from "../../../apps/cli/src/items.ts";
 import { DEFAULT_KEY } from "../../../apps/cli/src/refs.ts";
 import { linkIssue } from "../../../apps/cli/src/tracker-link.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
@@ -69,12 +72,14 @@ function beforeWrite(s: Store, change: () => Promise<unknown>): Store {
 
 // Intercept the actual joined read on the transaction connection. The other writer
 // commits immediately before or after the statement, while the alert is uncommitted.
-function aroundSnapshot(s: Store, when: "before" | "after", change: () => Promise<unknown>): Store {
+function aroundSnapshot(s: Store, when: "before" | "after", change: () => Promise<unknown>,
+  read: "notice" | "discovery" | "release" = "notice"): Store {
   return { ...s, txn: (what, body) => s.txn(what, async tx => {
     const q = Object.create(tx.q);
     q.select = (fields: Parameters<Store["q"]["select"]>[0]) => {
       const builder = tx.q.select(fields);
-      if (!fields?.notice) return builder;
+      const match = read === "notice" ? fields?.notice : read === "release" ? fields?.remaining : fields?.assigned && !fields.remaining;
+      if (!match) return builder;
       const from = builder.from.bind(builder);
       return { from(table: Store["t"]["spinoff"]) {
         const query = from(table);
@@ -88,8 +93,21 @@ function aroundSnapshot(s: Store, when: "before" | "after", change: () => Promis
         return query;
       } };
     };
-    return body({ ...tx, q });
+    return body({ ...aroundSnapshot(tx, when, change, read), q });
   }) };
+}
+
+// Wait for actual contention on this transaction, without relying on a timing delay.
+async function waitForBlockedWriter(tx: Store) {
+  const deadline = performance.now() + 3000;
+  while (performance.now() < deadline) {
+    const [row] = await tx.q.select({
+      waiting: sql<boolean>`exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))`,
+    }).from(tx.t.team).limit(1);
+    if (row?.waiting) return;
+    await Bun.sleep(5);
+  }
+  throw new Error("The second writer did not wait for the first");
 }
 
 async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M[]) => void | Promise<void>,
@@ -155,6 +173,262 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       await close();
       await pg?.drop();
     }
+  }
+
+  test("closing the last prerequisite records work even while another build runs", () => fixture(async (a, b) => {
+    await seedLaunch(a);
+    await addLink(a, "44", "blocks", "43");
+    await reportArchitectIdle(b, "alpha", 0);
+    setSystemTime(new Date(start));
+    try {
+      const decision = { extra: { close_occurrence: "forged", keep: true } };
+      await closeItem(a, "44", decision);
+      const messages = await listRoleMessages(b, "alpha", "architect");
+      expect(messages).toHaveLength(1);
+      expect(await readArchitectMessage(b, "alpha", messages[0]!.id)).toMatchObject({
+        projectId: "first", itemId: "43", intent: "work", read_at: null, scopeState: "valid",
+      });
+      expect(await architectActivity(b, "alpha")).toEqual({ revision: 1, idleRevision: 0, idle: false });
+      expect(await reportArchitectIdle(b, "alpha", 0)).toBe("conflict");
+      await closeItem(a, "44", decision);
+      await editItem(a, "43", { title: "edited" });
+      await tickFindings(a, "alpha");
+      expect(await b.q.select().from(b.t.architectEvent)).toHaveLength(1);
+      await reopenItem(a, "44");
+      await closeItem(a, "44", decision);
+      const events = await b.q.select().from(b.t.architectEvent);
+      const closes = (await b.q.select().from(b.t.event).where(eq(b.t.event.item_id, "44")))
+        .map(row => JSON.parse(row.payload!)).filter(p => p.to === "done");
+      expect(closes).toHaveLength(2);
+      for (const p of closes) {
+        expect(p.keep).toBe(true);
+        expect(p.close_occurrence).toMatch(/^[a-f0-9-]{36}$/);
+        expect(events).toContainEqual({ team: "alpha", source: "dependency-release", transition: p.close_occurrence + ":43" });
+      }
+      expect(events).toHaveLength(2);
+      expect(new Set((await listRoleMessages(b, "alpha", "architect")).map(m => m.client_key)).size).toBe(2);
+      expect((await architectActivity(b, "alpha")).revision).toBe(2);
+    } finally { setSystemTime(); }
+  }), spawnBudget(3));
+
+  test("only the dependent team sees eligible tasks, including ready tasks in cycles", () => fixture(async (a, b) => {
+    await seedProjects(a);
+    const { q, t } = a;
+    await q.update(t.item).set({ title: "secret title", ref: "APP-90", body: "secret body", project_id: "foreign" })
+      .where(eq(t.item.id, "44"));
+    await q.update(t.item).set({ status: "ready", queue_rank: 99 }).where(eq(t.item.id, "43"));
+    await q.update(t.project).set({ status: "paused" }).where(eq(t.project.id, "third"));
+    await q.insert(t.project).values({ id: "solo", name: "Solo", kind: "side", created_at: start });
+    const excluded = [
+      { id: "closed", status: "done" }, { id: "stamped", closed_at: start }, { id: "busy", status: "in_progress" },
+      { id: "blocked", status: "blocked" }, { id: "inbox", triage: 1 }, { id: "other", type: "decision" },
+      { id: "held", project_id: "third" }, { id: "alone", project_id: "solo" }, { id: "none", project_id: null },
+      { id: "waiting" }, { id: "review" }, { id: "building" }, { id: "more" }, { id: "legacy", ref: "APP-20" },
+    ];
+    await q.insert(t.item).values([...excluded, { id: "unrelated" }].map(row => ({
+      title: row.id, type: "task", status: "open", project_id: "first", created_at: start, updated_at: start, ...row,
+    })));
+    await addTags(a, "waiting", ["needs-owner"]);
+    await addTags(a, "review", ["for-owner"]);
+    await q.insert(t.spinoff).values([{ ...launch, item_id: "building" }, { ...launch, item_id: null, ticket_ref: "APP-20" }]);
+    for (const target of ["42", "43", "44", ...excluded.map(r => r.id)]) await addLink(a, "44", "blocks", target);
+    await addLink(a, "42", "blocks", "44");
+    await addLink(a, "42", "blocks", "42");
+    await addLink(a, "unrelated", "blocks", "more");
+    await addLink(a, "unrelated", "related", "42");
+    await addLink(a, "44", "related", "unrelated");
+    await addLink(a, "stamped", "blocks", "42");
+    await addLink(a, "closed", "blocks", "43");
+    await closeItem(a, "44", { note: "secret note", actor: "secret actor" });
+    const messages = await listRoleMessages(b, "alpha", "architect");
+    expect(messages.map(m => m.ref).sort((x, y) => (x ?? "").localeCompare(y ?? ""))).toEqual(["42", "43"]);
+    expect(JSON.stringify(messages)).not.toMatch(/secret|foreign|APP-90/);
+    expect(await listRoleMessages(b, "beta", "architect")).toEqual([]);
+    expect(await architectActivity(b, "beta")).toEqual(empty);
+    expect((await architectActivity(b, "alpha")).revision).toBe(2);
+    expect(await b.q.select().from(t.architectEvent)).toHaveLength(2);
+    expect((await getItem(b, "42"))?.updated_at).toBe(start);
+  }), spawnBudget(3));
+
+  test("holds use the dependent scope and restart overrides both kinds of exception", () => fixture(async (a, b) => {
+    await seedProjects(a);
+    for (const id of ["42", "43"]) await addLink(a, "44", "blocks", id);
+    const window = { start: "2000-01-01T00:00:00Z", end: "2100-01-01T00:00:00Z" };
+    for (const [exceptions, restartLocked, expected] of [
+      [[whole], false, []], [[ticket], false, ["42"]], [[{ projectId: "first" }], false, ["42", "42", "43"]],
+      [[ticket, { projectId: "first" }], true, ["42", "42", "43"]],
+    ] as const) {
+      await updateArchitectPolicy(b, "alpha", { hold: { ...window, exceptions }, restartLocked });
+      await closeItem(a, "44");
+      expect((await listRoleMessages(b, "alpha", "architect")).map(m => m.ref).sort((x, y) => (x ?? "").localeCompare(y ?? ""))).toEqual([...expected]);
+      expect(await b.q.select().from(b.t.architectEvent)).toHaveLength(expected.length);
+      expect((await architectActivity(b, "alpha")).revision).toBe(expected.length);
+      await reopenItem(a, "44");
+    }
+  }), spawnBudget(3));
+
+  test("already finished legacy sources cannot manufacture releases or close identities", () => fixture(async (a, b) => {
+    await seedProjects(a);
+    await addLink(a, "44", "blocks", "42");
+    for (const [status, closed_at] of [["merged", null], ["open", start], ["blocked", start], ["done", null]] as const) {
+      await a.q.update(a.t.item).set({ status, closed_at }).where(eq(a.t.item.id, "44"));
+      await closeItem(a, "44", { extra: { close_occurrence: "forged" } });
+    }
+    await a.q.update(a.t.item).set({ type: "roadmap", status: "archived", closed_at: null }).where(eq(a.t.item.id, "44"));
+    await expect(closeItem(a, "44")).rejects.toThrow("not valid");
+    const decisions = await b.q.select().from(b.t.event);
+    expect(decisions).toHaveLength(3);
+    expect(JSON.stringify(decisions)).not.toContain("close_occurrence");
+    expect(await b.q.select().from(b.t.architectEvent)).toEqual([]);
+    expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+  }), spawnBudget(3));
+
+  test("failure after the first release rolls back both messages, the decision and the blocked close", () => fixture(async (a, b) => {
+    await seedProjects(a);
+    await a.q.update(a.t.item).set({ status: "blocked", block_reason: "wait", triage: 1 }).where(eq(a.t.item.id, "44"));
+    for (const id of ["42", "43"]) await addLink(a, "44", "blocks", id);
+    await a.q.insert(a.t.architectActivity).values({ team: "alpha", revision: MAX_ARCHITECT_REVISION - 1 });
+    await expect(closeAndLand(a, "44")).rejects.toThrow("Work revision exhausted");
+    expect(await getItem(b, "44")).toMatchObject({ status: "blocked", block_reason: "wait", triage: 1, closed_at: null });
+    expect(await b.q.select().from(b.t.event)).toEqual([]);
+    expect(await b.q.select().from(b.t.architectEvent)).toEqual([]);
+    expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+    expect((await architectActivity(b, "alpha")).revision).toBe(MAX_ARCHITECT_REVISION - 1);
+  }), spawnBudget(3));
+
+  if (kind === "postgres") {
+    for (const first of ["43", "44"]) {
+      test(`two closes serialize with ${first} first while an unrelated build remains live`, () => fixture(async (a, b) => {
+        await seedLaunch(a);
+        await a.q.insert(a.t.item).values({ id: "45", type: "task", title: "later", project_id: "first",
+          status: "open", created_at: start, updated_at: start });
+        for (const id of ["43", "44"]) await addLink(a, id, "blocks", "45");
+        const second = first === "43" ? "44" : "43";
+        const { pending } = await a.txn("hold the first close", async tx => {
+          await closeItem(tx, first);
+          expect(await tx.q.select().from(tx.t.architectEvent)).toEqual([]);
+          const pending = closeItem(b, second);
+          await waitForBlockedWriter(tx);
+          return { pending };
+        });
+        await pending;
+        const [move] = await a.q.select().from(a.t.event).where(eq(a.t.event.item_id, second));
+        expect(await a.q.select().from(a.t.architectEvent)).toEqual([
+          { team: "alpha", source: "dependency-release", transition: JSON.parse(move!.payload!).close_occurrence + ":45" },
+        ]);
+        expect(await listRoleMessages(a, "alpha", "architect")).toHaveLength(1);
+        expect((await architectActivity(a, "alpha")).revision).toBe(1);
+      }), spawnBudget(3));
+    }
+
+    for (const graph of ["reciprocal", "overlap"]) {
+      test(`simultaneous ${graph} closes complete without deadlock`, () => fixture(async (a, b) => {
+        await seedProjects(a);
+        if (graph === "reciprocal") {
+          await addLink(a, "42", "blocks", "43");
+          await addLink(a, "43", "blocks", "42");
+        } else {
+          await a.q.insert(a.t.item).values({ id: "45", type: "task", title: "other team", project_id: "foreign",
+            status: "open", created_at: start, updated_at: start });
+          for (const [source, target] of [["42", "44"], ["43", "45"], ["42", "45"], ["43", "44"]] as const) {
+            await addLink(a, source, "blocks", target);
+          }
+        }
+        let arrived = 0;
+        let resume!: () => void;
+        const both = new Promise<void>(resolve => { resume = resolve; });
+        const race = (s: Store, id: string) => closeItem(aroundSnapshot(s, "after", async () => {
+          if (++arrived === 2) resume();
+          await both;
+        }, "discovery"), id);
+        await Promise.all([race(a, "42"), race(b, "43")]);
+        expect(arrived).toBe(2);
+        expect((await getItem(a, "42"))?.status).toBe("done");
+        expect((await getItem(a, "43"))?.status).toBe("done");
+        expect((await architectActivity(a, "alpha")).revision).toBe(1);
+        expect((await architectActivity(a, "beta")).revision).toBe(graph === "overlap" ? 1 : 0);
+      }), spawnBudget(3));
+    }
+
+    for (const when of ["before", "after"] as const) {
+      for (const change of ["blocker", "reopen", "target", "owner", "launch"] as const) {
+        test(`${change} committed ${when} the release snapshot`, () => fixture(async (a, b) => {
+          await seedProjects(a);
+          if (change === "reopen") await closeItem(a, "43");
+          if (change !== "target") await addLink(a, "44", "blocks", "42");
+          if (change === "reopen") await addLink(a, "43", "blocks", "42");
+          let reads = 0;
+          const racing = aroundSnapshot(a, when, async () => {
+            if (++reads > 1) return;
+            switch (change) {
+              case "blocker": return addLink(b, "43", "blocks", "42");
+              case "reopen": return reopenItem(b, "43");
+              case "target": return addLink(b, "44", "blocks", "42");
+              case "owner": {
+                // Isolate the tag insert. addTags also touches the locked item.
+                const [tag] = await b.q.insert(b.t.tag).values({ name: "needs-owner" }).returning();
+                return b.q.insert(b.t.itemTag).values({ itemId: "42", tagId: tag!.id });
+              }
+              case "launch": return b.q.insert(b.t.spinoff).values(launch);
+            }
+          }, "release");
+          await closeItem(racing, "44");
+          const expanded = change === "target";
+          expect(reads).toBe(expanded && when === "before" ? 2 : 1);
+          const count = Number(expanded ? when === "before" : when === "after");
+          expect(await listRoleMessages(b, "alpha", "architect")).toHaveLength(count);
+          expect(await b.q.select().from(b.t.architectEvent)).toHaveLength(count);
+          expect(await b.q.select().from(b.t.event).where(eq(b.t.event.item_id, "44"))).toHaveLength(1);
+        }), spawnBudget(3));
+      }
+
+      for (const transfer of ["team", "project"]) {
+        test(`${transfer} transfer ${when} the release snapshot`, () => fixture(async (a, b) => {
+          await seedProjects(a);
+          await addLink(a, "44", "blocks", "42");
+          const move = async () => transfer === "team"
+            ? b.q.update(b.t.project).set({ team_name: "beta" }).where(eq(b.t.project.id, "first"))
+            : b.q.update(b.t.item).set({ project_id: "foreign" }).where(eq(b.t.item.id, "42"));
+          if (when === "before") {
+            let attempts = 0;
+            await closeItem(aroundSnapshot(a, "after", async () => {
+              if (++attempts === 1) await move();
+            }, "discovery"), "44");
+            expect(attempts).toBe(2);
+          } else {
+            const { pending } = await a.txn("close before transfer", async tx => {
+              await closeItem(tx, "44");
+              const pending = move();
+              await waitForBlockedWriter(tx);
+              return { pending };
+            });
+            await pending;
+          }
+          expect(await b.q.select().from(b.t.roleMessage)).toMatchObject([{
+            team: when === "before" ? "beta" : "alpha", project_id: when === "before" && transfer === "project" ? "foreign" : "first",
+            item_id: "42",
+          }]);
+          expect(await b.q.select().from(b.t.event)).toHaveLength(1);
+          expect(await b.q.select().from(b.t.architectEvent)).toHaveLength(1);
+        }), spawnBudget(3));
+      }
+    }
+
+    test("repeated edge drift aborts the entire close after three attempts", () => fixture(async (a, b) => {
+      await seedProjects(a);
+      await addLink(a, "44", "blocks", "42");
+      let attempts = 0;
+      const racing = aroundSnapshot(a, "before", async () => {
+        if (++attempts % 2) await b.q.delete(b.t.itemLink).where(eq(b.t.itemLink.fromItem, "44"));
+        else await addLink(b, "44", "blocks", "42");
+      }, "release");
+      await expect(closeAndLand(racing, "44")).rejects.toThrow("Retry the close");
+      expect(attempts).toBe(3);
+      expect(await getItem(b, "44")).toMatchObject({ status: "open", closed_at: null });
+      for (const table of [b.t.event, b.t.architectActivity, b.t.architectEvent, b.t.roleMessage]) {
+        expect(await b.q.select().from(table)).toEqual([]);
+      }
+    }), spawnBudget(3));
   }
 
   test("a stale heartbeat writes once, invalidates idle and rearms only on another stale beat",
