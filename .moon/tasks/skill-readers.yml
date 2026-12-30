@@ -6,9 +6,14 @@ inheritedBy:
 tasks:
   test-main:
     command: 'bun ../../scripts/skill-test-groups.ts main'
+    # JUnit destinations may be outside the workspace. They cannot be restored
+    # by Moon, so only report runs need a unique fingerprint.
+    checks:
+      - check: fingerprint
+        script: bun -e 'if (process.env.OB_TEST_REPORT_DIR) console.log(crypto.randomUUID())'
+        hash: stdout
     inputs:
       - '/scripts/skill-test-groups.ts'
-      - '$OB_TEST_REPORT_DIR'
   test-skills:
     extends: test-main
     command: 'bun ../../scripts/skill-test-groups.ts skills'

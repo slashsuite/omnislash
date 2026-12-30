@@ -57,7 +57,6 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: bun scripts/check-refs.ts --body
-      # PRs can reuse main's results but never publish a partial gate.
       - uses: actions/cache/save@v6
         if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
         with:

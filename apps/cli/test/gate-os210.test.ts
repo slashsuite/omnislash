@@ -59,13 +59,13 @@ describe("gate.json", () => {
   const gateCommand = "bun apps/cli/src/index.ts gate run";
   const auditCommand = "bun run audit";
 
-  test("CI uses the local gate and adds only install and pull request metadata checks", () => {
+  test("CI runs the local gate after cache setup and install", () => {
     const steps = parseGateFile(local);
     expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows", "refs", "knip"]);
     expect(steps.some((s) => /\baudit\b/.test(s.run))).toBe(false);
     expect(gate.if).toBeUndefined();
     expect(gate.steps.flatMap((s) => s.run ?? [])).toEqual([
-      expect.stringContaining("prefix=moon-v2-"),
+      "echo \"prefix=moon-v2-${{ runner.os }}-${{ runner.arch }}-$ImageOS-$ImageVersion-${{ hashFiles('.bun-version', 'bun.lock', '.moon/**/*.yml', '**/moon.yml', '.github/workflows/ci.yml') }}-\" >> \"$GITHUB_OUTPUT\"",
       "bun install --frozen-lockfile",
       gateCommand,
       'bun scripts/check-refs.ts --title "$PR_TITLE"',
