@@ -4,11 +4,15 @@ import { eq } from "drizzle-orm";
 import {
   architectActivity, automationRestriction, recordArchitectWork, reportArchitectIdle, updateArchitectPolicy,
 } from "../../../apps/cli/src/architect-activity.ts";
+import { recordStaleBuilder, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
+import { DEFAULT_KEY } from "../../../apps/cli/src/refs.ts";
+import { linkIssue } from "../../../apps/cli/src/tracker-link.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
 import { applyMigrations, readMigrations } from "../../../apps/cli/src/db.ts";
 import { readMigrations as pgChain, runMigrations } from "../../../apps/cli/src/db/pg/migrate.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import {
-  deferArchitectMessage, listRoleMessages, readArchitectMessage, recordArchitectMessage, sendRoleMessage,
+  deferArchitectMessage, listRoleMessages, markRoleMessagesRead, readArchitectMessage, recordArchitectMessage, sendRoleMessage,
 } from "../../../apps/cli/src/inbox.ts";
 import { freshDbPath, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
@@ -32,6 +36,60 @@ async function seedProjects({ q, t }: Pick<Store, "q" | "t">) {
     id, title: id, type: "task", status: "open", project_id: id === "44" ? "second" : "first",
     created_at: start, updated_at: start,
   })));
+}
+
+const ref = "APP-12";
+const hint = { ref, stamp: `building@${start}` };
+const legacyTick = {
+  team: "alpha", role: "architect", kind: "message", from: "tick", ref, body: "older text",
+  clientKey: tickClientKey("alpha", { ...hint, kind: "stale-builder" }),
+} as const;
+const launch = {
+  ticket_ref: ref, item_id: ticket.itemId, repo: ticket.projectId, branch: "branch", worktree: "/tmp/fake",
+  mode: "interactive", brief: "test", status: "launched", launcher: "t3", agent_id: "quiet", request_at: start, launched_at: start,
+};
+const register = (s: Store, at: string) => s.q.insert(s.t.agent).values({
+  id: "quiet", ticket: ref, status: "working", started_at: start, heartbeat_at: at, ttl_s: 3600,
+});
+const pause = (s: Store) => sendRoleMessage(s, { ...legacyTick, role: "sentinel", clientKey: "conflict:1:2:loser:1" });
+const alert = (s: Store) => recordStaleBuilder(s, "alpha", hint);
+async function seedLaunch(s: Store) {
+  await seedProjects(s);
+  await s.q.insert(s.t.itemRef).values({ ref, item_id: ticket.itemId, created_at: start });
+  await s.q.insert(s.t.spinoff).values(launch);
+}
+
+// Commit on the other connection between directory capture and the write transaction.
+function beforeWrite(s: Store, change: () => Promise<unknown>): Store {
+  return { ...s, txn: async (what, body) => {
+    await change();
+    return s.txn(what, body);
+  } };
+}
+
+// Intercept the actual joined read on the transaction connection. The other writer
+// commits immediately before or after the statement, while the alert is uncommitted.
+function aroundSnapshot(s: Store, when: "before" | "after", change: () => Promise<unknown>): Store {
+  return { ...s, txn: (what, body) => s.txn(what, async tx => {
+    const q = Object.create(tx.q);
+    q.select = (fields: Parameters<Store["q"]["select"]>[0]) => {
+      const builder = tx.q.select(fields);
+      if (!fields?.notice) return builder;
+      const from = builder.from.bind(builder);
+      return { from(table: Store["t"]["spinoff"]) {
+        const query = from(table);
+        const execute = query.execute.bind(query);
+        Object.assign(query, { execute: async () => {
+          if (when === "before") await change();
+          const result = await execute();
+          if (when === "after") await change();
+          return result;
+        } });
+        return query;
+      } };
+    };
+    return body({ ...tx, q });
+  }) };
 }
 
 async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M[]) => void | Promise<void>,
@@ -97,6 +155,214 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       await close();
       await pg?.drop();
     }
+  }
+
+  test("a stale heartbeat writes once, invalidates idle and rearms only on another stale beat",
+    () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      await register(a, start);
+      expect(await reportArchitectIdle(a, "alpha", 0)).toBe("accepted");
+      const abort: Store = { ...a, txn: (what, body) => a.txn(what, async tx => {
+        await body(tx);
+        expect(await listRoleMessages(tx, "alpha", "architect")).toHaveLength(1);
+        throw new Error("abort alert");
+      }) };
+      await expect(alert(abort)).rejects.toThrow("abort alert");
+      expect(await b.q.select().from(b.t.architectEvent)).toEqual([]);
+      expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+      expect((await architectActivity(b, "alpha")).idle).toBe(true);
+      const ids = await Promise.all([alert(a), alert(b)]);
+      expect(ids.filter(id => id !== null)).toHaveLength(1);
+      const [message] = await listRoleMessages(b, "alpha", "architect");
+      expect(await readArchitectMessage(b, "alpha", message!.id)).toMatchObject({
+        ...ticket, scopeState: "valid", intent: "work", read_at: null, client_key: legacyTick.clientKey, ref,
+      });
+      expect(ids).toContain(message!.id);
+      expect(await b.q.select().from(b.t.architectEvent)).toEqual([{ team: "alpha", source: "stale-builder", transition: `1@${start}` }]);
+      expect(await architectActivity(a, "alpha")).toEqual({ revision: 1, idleRevision: 0, idle: false });
+      expect(await reportArchitectIdle(b, "alpha", 0)).toBe("conflict");
+      expect(await reportArchitectIdle(b, "alpha", 1)).toBe("accepted");
+      await a.q.update(a.t.item).set({ title: "Edited" });
+      const later = (await tickFindings(a, "alpha", new Date("2030-01-01T00:00:00Z")))[0]!;
+      expect(later.body).not.toEqual(message!.body);
+      expect(await recordStaleBuilder(b, "alpha", later)).toBeNull();
+      expect((await architectActivity(a, "alpha")).idle).toBe(true);
+      const old = await sendRoleMessage(a, legacyTick);
+      expect(old.created).toBe(false);
+      expect(old.message.id).toBe(message!.id);
+      const fresh = new Date().toISOString();
+      await a.q.update(a.t.agent).set({ heartbeat_at: fresh });
+      expect(await alert(b)).toBeNull();
+      expect(await recordStaleBuilder(b, "alpha", { ref, stamp: `building@${fresh}` })).toBeNull();
+      await a.q.update(a.t.agent).set({ heartbeat_at: end });
+      expect(await alert(b)).toBeNull();
+      const next = () => recordStaleBuilder(b, "alpha", { ref, stamp: `building@${end}` });
+      expect(await next()).toBeNumber();
+      expect(await next()).toBeNull();
+      expect(await architectActivity(b, "alpha")).toEqual({ revision: 2, idleRevision: 1, idle: false });
+      expect(await listRoleMessages(b, "alpha", "architect")).toHaveLength(2);
+    }), spawnBudget(3));
+
+  test("read legacy mail stays ordinary and unrelated key conflicts fail",
+    () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      const old = await sendRoleMessage(a, legacyTick);
+      await markRoleMessagesRead(a, "alpha", "architect", [old.message.id], "first");
+      expect(await alert(b)).toBeNull();
+      expect(await readArchitectMessage(a, "alpha", old.message.id)).toMatchObject({
+        scopeState: "legacy", intent: null, read_by: "first", body: legacyTick.body,
+      });
+      await a.q.update(a.t.roleMessage).set({ ref: "unrelated" });
+      await expect(alert(b)).rejects.toThrow("Message key conflict");
+      expect(await architectActivity(a, "alpha")).toEqual(empty);
+      expect(await a.q.select().from(a.t.architectEvent)).toEqual([]);
+    }), spawnBudget(3));
+
+  test("stale observations refuse transfer, ambiguous rows, lost identity, checkout drift and open yields",
+    () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      const { q, t } = b;
+      expect(await alert(beforeWrite(a, () => setConfig(b, "repo_checkouts", '{"first":"/elsewhere"}')))).toBeNull();
+      await q.update(t.itemRef).set({ item_id: "43" });
+      expect(await alert(a)).toBeNull();
+      await q.update(t.itemRef).set({ item_id: "42" });
+      await q.update(t.item).set({ project_id: "second" }).where(eq(t.item.id, "42"));
+      expect(await alert(a)).toBeNull();
+      await q.update(t.item).set({ project_id: "first" }).where(eq(t.item.id, "42"));
+      await q.update(t.project).set({ team_name: "beta" }).where(eq(t.project.id, "first"));
+      expect(await alert(a)).toBeNull();
+      await q.update(t.project).set({ team_name: "alpha" }).where(eq(t.project.id, "first"));
+      await q.update(t.project).set({ name: "first" }).where(eq(t.project.id, "second"));
+      expect(await alert(a)).toBeNull();
+      await q.update(t.project).set({ name: "other" }).where(eq(t.project.id, "second"));
+      await q.insert(t.spinoff).values({ ...launch, branch: "duplicate" });
+      expect(await alert(a)).toBeNull();
+      await q.delete(t.spinoff).where(eq(t.spinoff.branch, "duplicate"));
+      await pause(b);
+      expect(await alert(a)).toBeNull();
+      await sendRoleMessage(b, { ...legacyTick, role: "sentinel", clientKey: "resume:1:2:1" });
+      expect(await alert(beforeWrite(a, async () => { await q.delete(t.spinoff); }))).toBeNull();
+      await q.insert(t.spinoff).values(launch);
+      await q.delete(t.item).where(eq(t.item.id, "42"));
+      expect(await alert(a)).toBeNull();
+      expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+      expect(await q.select().from(t.architectActivity)).toEqual([]);
+    }), spawnBudget(3));
+
+  test("issue and ticket path claims resolve independently of the recorded ID", () => fixture(async (a, b) => {
+    await seedLaunch(a);
+    const { q, t } = a;
+    await setConfig(a, "wayfinder_repo", "sample/repo");
+    const issue = { repo: "Sample/Repo", number: 12 };
+    const submit = (ref: string) => recordStaleBuilder(b, "alpha", { ...hint, ref });
+    await q.update(t.spinoff).set({ ticket_ref: "#12" });
+    await linkIssue(a, "42", issue);
+    await linkIssue(a, "43", issue);
+    expect(await submit("#12")).toBeNull();
+    await q.delete(t.linearRef).where(eq(t.linearRef.item_id, "43"));
+    expect(await submit("#12")).toBeNumber();
+    await q.update(t.spinoff).set({ ticket_ref: "43", launched_at: end });
+    await q.update(t.item).set({ body: "wayfinder/tickets/43-task.md" }).where(eq(t.item.id, "42"));
+    expect(await recordStaleBuilder(b, "alpha", { ref: "43", stamp: `building@${end}` })).toBeNumber();
+    expect((await architectActivity(a, "alpha")).revision).toBe(2);
+  }), spawnBudget(3));
+
+  test("legacy, waiting, inactive and restricted rows keep ordinary mail, exceptions allow work unless restart is locked",
+    () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      const { q, t } = a;
+      const window = { start: "2020-01-01T00:00:00Z", end: "2099-01-01T00:00:00Z" };
+      let n = 0;
+      async function check(intent: "work" | null) {
+        const at = new Date(Date.parse(start) + ++n).toISOString();
+        await q.update(t.spinoff).set({ launched_at: at });
+        const id = await recordStaleBuilder(b, "alpha", { ref, stamp: `building@${at}` });
+        expect(id).toBeNumber();
+        expect(await readArchitectMessage(a, "alpha", id!)).toMatchObject({
+          intent, scopeState: intent ? "valid" : "legacy", body: expect.stringContaining("no builder has checked in"),
+        });
+      }
+      await q.update(t.spinoff).set({ repo: "Display first" });
+      await check(null);
+      await q.update(t.spinoff).set({ repo: "first", item_id: null });
+      await check(null);
+      await q.update(t.spinoff).set({ item_id: "42", verdict: "needs-human" });
+      await check(null);
+      await q.update(t.spinoff).set({ verdict: null });
+      await q.delete(t.itemRef);
+      await check(null);
+      await q.insert(t.itemRef).values({ ref, item_id: "42", created_at: start });
+      await q.update(t.project).set({ status: "paused" });
+      await check(null);
+      await q.update(t.project).set({ status: "active" });
+      await updateArchitectPolicy(a, "alpha", { hold: { ...window, exceptions: [whole] } });
+      await check(null);
+      await updateArchitectPolicy(a, "alpha", { hold: { ...window, exceptions: [ticket] }, restartLocked: true });
+      await check(null);
+      expect(await architectActivity(b, "alpha")).toEqual(empty);
+      await updateArchitectPolicy(a, "alpha", { restartLocked: false });
+      await check("work");
+      await updateArchitectPolicy(a, "alpha", { hold: { ...window, exceptions: [{ projectId: "first" }] } });
+      await check("work");
+      expect((await architectActivity(b, "alpha")).revision).toBe(2);
+    }), spawnBudget(3));
+
+  for (const change of ["register", "pause"] as const) for (const when of ["before", "after"] as const) {
+    test(`${change} committed ${when} the stale observation`, () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      const write = () => change === "register" ? Promise.resolve(register(b, new Date().toISOString())) : pause(b);
+      // SQLite's BEGIN IMMEDIATE admits the other connection only outside this transaction.
+      const id = kind === "postgres" ? await alert(aroundSnapshot(a, when, write))
+        : await alert(when === "before" ? beforeWrite(a, write) : a);
+      if (kind === "sqlite" && when === "after") await write();
+      if (when === "before") expect(id).toBeNull();
+      else expect(id).toBeNumber();
+      expect(await alert(b)).toBeNull();
+      const count = when === "before" ? 0 : 1;
+      expect(await listRoleMessages(a, "alpha", "architect")).toHaveLength(count);
+      expect(await a.q.select().from(a.t.architectEvent)).toHaveLength(count);
+      expect((await architectActivity(a, "alpha")).revision).toBe(count);
+    }), spawnBudget(3));
+  }
+
+  if (kind === "postgres") for (const change of ["project", "alias", "mapping", "issue", "tracker", "path", "number"]) {
+    test(`a resume cannot combine with outdated ${change} evidence`, () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      await pause(b);
+      const issue = { repo: "sample/repo", number: 12 };
+      const original = change === "issue" || change === "tracker" ? "#12"
+        : change === "path" || change === "number" ? "42" : ref;
+      await b.q.update(b.t.spinoff).set({ ticket_ref: original });
+      if (change === "alias") await b.q.delete(b.t.itemRef);
+      if (change === "issue") await setConfig(b, "wayfinder_repo", issue.repo);
+      if (change === "tracker") await linkIssue(b, "43", issue);
+      const racing = aroundSnapshot(a, "before", async () => {
+        if (change === "issue") await linkIssue(b, "43", issue);
+        if (change === "tracker") await setConfig(b, "wayfinder_repo", issue.repo);
+        if (change === "path") await b.q.update(b.t.item).set({ body: "wayfinder/tickets/42-task.md" }).where(eq(b.t.item.id, "43"));
+        if (change === "number") await b.q.insert(b.t.itemRef).values({ ref: `${DEFAULT_KEY}-42`, item_id: "43", created_at: start });
+        if (change === "project") await b.q.update(b.t.project).set({ name: "first" }).where(eq(b.t.project.id, "second"));
+        if (change === "alias") await b.q.insert(b.t.itemRef).values({ ref, item_id: "43", created_at: start });
+        if (change === "mapping") await setConfig(b, "repo_checkouts", '{"first":"/new"}');
+        await sendRoleMessage(b, { ...legacyTick, role: "sentinel", clientKey: "resume:1:2:1" });
+      });
+      expect(await recordStaleBuilder(racing, "alpha", { ...hint, ref: original })).toBeNull();
+      expect(await listRoleMessages(b, "alpha", "sentinel")).toHaveLength(2);
+      expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+      expect(await b.q.select().from(b.t.architectActivity)).toEqual([]);
+    }), spawnBudget(3));
+  }
+
+  if (kind === "postgres") for (const role of ["architect", "sentinel"] as const) {
+    test(`a concurrent ${role} insertion wins the stale key without a revision`, () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      const racing = aroundSnapshot(a, "after", () => sendRoleMessage(b, { ...legacyTick, role }));
+      if (role === "architect") expect(await alert(racing)).toBeNull();
+      else await expect(alert(racing)).rejects.toThrow("Message key conflict");
+      expect(await b.q.select().from(b.t.architectEvent)).toEqual([]);
+      expect(await b.q.select().from(b.t.architectActivity)).toEqual([]);
+      expect(await listRoleMessages(b, "alpha", role)).toMatchObject([{ from_actor: "tick", body: legacyTick.body }]);
+    }), spawnBudget(3));
   }
 
   test("idle before work is invalidated, idle after unseen work conflicts, and retries survive restart",

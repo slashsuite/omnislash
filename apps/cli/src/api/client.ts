@@ -172,6 +172,8 @@ type SpinoffsQuery,
   type RoleRunUpdateRequest,
   type RoleBriefResponse,
   type RoleTickResponse,
+  type StaleBuilderRequest,
+  type StaleBuilderResponse,
   type RoleNoteRequest,
   type RoleActivityResponse,
   type RoleIdleRequest,
@@ -1418,6 +1420,10 @@ export class ApiClient {
 	}
 
 	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
+
+	staleBuilder(name: string, body: StaleBuilderRequest): Promise<StaleBuilderResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/tick/stale-builder`, body);
+	}
 
 	/** `usage`: the dispatch gate's lines as read on this machine, sent as `?usage=critical|pace` (none: no line applies). */
 	roleTick(name: string, usage?: DispatchUsage): Promise<RoleTickResponse> {

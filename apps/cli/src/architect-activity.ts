@@ -58,6 +58,16 @@ export async function architectScopeMatches(store: Store, team: string, scope: S
   return rows.length > 0;
 }
 
+/** Serialize a producer's policy decision with idle reports and policy replacement, even on first use. */
+export async function lockArchitectActivity(tx: Store, team: string) {
+  const a = tx.t.architectActivity;
+  await tx.q.insert(a).values({ team: teamId(team) }).onConflictDoNothing();
+  if (tx.kind === "postgres") {
+    const read = tx.q.select({ team: a.team }).from(a).where(eq(a.team, team));
+    await (read as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
+  }
+}
+
 /** Omit a field to preserve it. Only explicit false releases a restart lock. */
 export async function updateArchitectPolicy(store: Store, team: string, patch: {
   hold?: Hold | null; restartLocked?: boolean;

@@ -100,6 +100,7 @@ export interface TickBackend {
   checkouts(): Promise<Record<string, string>>;
   /** `usage` is the dispatch gate's lines as read on this machine, where T3's usage cache is. */
   findings(team: string, usage: DispatchUsage): Promise<TickFinding[]>;
+  staleBuilder(team: string, hint: Pick<TickFinding, "ref" | "stamp">): Promise<number | null>;
   /** OS-48: the branch conflict check's rows, checkouts and notes; absent, the tick checks no branches. */
   conflicts: () => Promise<ConflictSource>;
   /** OS-311: the scheduled jobs; absent, the tick claims none. */
@@ -394,6 +395,11 @@ async function tickTeam(
   }
   const findings = (await backend.findings(team, dispatchUsage())).filter((f) => !(f.kind === "stale-builder" && paused.has(f.ref)));
   for (const f of [...findings, ...contextFindings]) {
+    if (f.kind === "stale-builder") {
+      const id = await backend.staleBuilder(team, { ref: f.ref, stamp: f.stamp });
+      if (id !== null) result.written.push({ id, kind: f.kind, ref: f.ref });
+      continue;
+    }
     const { message, created } = await backend.inbox.send({
       team,
       role: TICK_ROLE,

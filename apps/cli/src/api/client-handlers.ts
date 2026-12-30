@@ -858,6 +858,7 @@ function apiTickBackend(ctx: ApiCtx): import("../commands/role-tick.ts").TickBac
 		inbox: apiInboxBackend(ctx),
 		teams: () => apiTeamBackend(ctx).list(),
 		checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
+		staleBuilder: async (team, hint) => (await client.staleBuilder(team, hint)).id,
 		findings: async (team, usage) => (await client.roleTick(team, usage)).findings,
 		conflicts: async () => (await import("./spinoff-client.ts")).apiConflictSource(ctx),
 		// The night lock is the user's, so it is read from home whichever server the tick's team is on.
