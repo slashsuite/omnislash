@@ -10,7 +10,7 @@ CREATE TABLE `signin_identity` (
 	CONSTRAINT "signin_identity_issuer" CHECK(trim("signin_identity"."issuer") <> '' AND "signin_identity"."issuer" <> 'accounts.google.com'),
 	CONSTRAINT "signin_identity_subject" CHECK(trim("signin_identity"."subject") <> '' AND "signin_identity"."subject" <> 'jasper-smoke'),
 	CONSTRAINT "signin_identity_email" CHECK(trim("signin_identity"."verified_email") <> ''),
-	CONSTRAINT "signin_identity_text" CHECK(typeof("signin_identity"."issuer") = 'text' AND typeof("signin_identity"."subject") = 'text')
+	CONSTRAINT "signin_identity_text" CHECK(("signin_identity"."issuer" IS NULL OR (typeof("signin_identity"."issuer") = 'text' AND instr("signin_identity"."issuer", char(0)) = 0)) AND ("signin_identity"."subject" IS NULL OR (typeof("signin_identity"."subject") = 'text' AND instr("signin_identity"."subject", char(0)) = 0)) AND ("signin_identity"."verified_email" IS NULL OR (typeof("signin_identity"."verified_email") = 'text' AND instr("signin_identity"."verified_email", char(0)) = 0)) AND ("signin_identity"."verified_at" IS NULL OR (typeof("signin_identity"."verified_at") = 'text' AND instr("signin_identity"."verified_at", char(0)) = 0)) AND ("signin_identity"."revoked_at" IS NULL OR (typeof("signin_identity"."revoked_at") = 'text' AND instr("signin_identity"."revoked_at", char(0)) = 0)))
 ) WITHOUT ROWID;
 --> statement-breakpoint
 CREATE INDEX `signin_identity_person` ON `signin_identity` (`person_id`);--> statement-breakpoint

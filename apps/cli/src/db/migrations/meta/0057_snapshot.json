@@ -9618,7 +9618,7 @@
         },
         "signin_identity_text": {
           "name": "signin_identity_text",
-          "value": "typeof(\"signin_identity\".\"issuer\") = 'text' AND typeof(\"signin_identity\".\"subject\") = 'text'"
+          "value": "(\"signin_identity\".\"issuer\" IS NULL OR (typeof(\"signin_identity\".\"issuer\") = 'text' AND instr(\"signin_identity\".\"issuer\", char(0)) = 0)) AND (\"signin_identity\".\"subject\" IS NULL OR (typeof(\"signin_identity\".\"subject\") = 'text' AND instr(\"signin_identity\".\"subject\", char(0)) = 0)) AND (\"signin_identity\".\"verified_email\" IS NULL OR (typeof(\"signin_identity\".\"verified_email\") = 'text' AND instr(\"signin_identity\".\"verified_email\", char(0)) = 0)) AND (\"signin_identity\".\"verified_at\" IS NULL OR (typeof(\"signin_identity\".\"verified_at\") = 'text' AND instr(\"signin_identity\".\"verified_at\", char(0)) = 0)) AND (\"signin_identity\".\"revoked_at\" IS NULL OR (typeof(\"signin_identity\".\"revoked_at\") = 'text' AND instr(\"signin_identity\".\"revoked_at\", char(0)) = 0))"
         }
       }
     },

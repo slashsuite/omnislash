@@ -1320,7 +1320,12 @@ export const signinIdentity = sqliteTable("signin_identity", {
 	check("signin_identity_issuer", sql`trim(${t.issuer}) <> '' AND ${t.issuer} <> 'accounts.google.com'`),
 	check("signin_identity_subject", sql`trim(${t.subject}) <> '' AND ${t.subject} <> 'jasper-smoke'`),
 	check("signin_identity_email", sql`trim(${t.verified_email}) <> ''`),
-	check("signin_identity_text", sql`typeof(${t.issuer}) = 'text' AND typeof(${t.subject}) = 'text'`),
+	// PostgreSQL text cannot store blobs or embedded NULs. Reject them before a claim is permanent.
+	check("signin_identity_text", sql.join(
+		[t.issuer, t.subject, t.verified_email, t.verified_at, t.revoked_at].map(column =>
+			sql`(${column} IS NULL OR (typeof(${column}) = 'text' AND instr(${column}, char(0)) = 0))`),
+		sql` AND `,
+	)),
 ]);
 
 export const cliApproval = sqliteTable("cli_approval", {

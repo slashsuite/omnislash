@@ -83,6 +83,14 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
         await expect(a.q.insert(t).values({ ...row, ...invalid }).execute()).rejects.toThrow();
       }
 
+      if (a.sqlite) {
+        for (const column of ["issuer", "subject", "verified_email", "verified_at", "revoked_at"]) {
+          expect(() => a.sqlite!.run(`INSERT INTO signin_identity VALUES (?, ?, ?, ?, ?, ?)`,
+            ["issuer", "subject", "person_id", "verified_email", "verified_at", "revoked_at"].map(key =>
+              key === column ? "A\0B" : key === "person_id" ? id : "valid"))).toThrow(/signin_identity_text/);
+        }
+      }
+
       b.sqlite?.exec("PRAGMA busy_timeout = 0");
       const claim = () => b.q.insert(b.t.signinIdentity).values({ ...row, person_id: other }).execute();
       const { loser } = await a.txn("claim subject", async tx => {
