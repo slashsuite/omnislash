@@ -1,6 +1,6 @@
 ---
 name: ob-usage-review
-description: The daily Claude token review. Reads `ob usage day --compare`, names at most three levers that would cut the most dollars, asks the owner about each, and turns each adopted lever into a rule or a ticket the same day. Use when the owner asks what they can do better with their tokens, why usage is high, for the token or usage review, or when a scheduled daily review fires.
+description: The daily Claude token review. Reads `ob usage day --compare`, names at most three levers that would cut the most dollars, asks the owner about each, and turns each adopted lever into a verified Models profile change, a rule or a ticket the same day. Use when the owner asks what they can do better with their tokens, why usage is high, for the token or usage review, or when a scheduled daily review fires.
 ---
 
 **Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.

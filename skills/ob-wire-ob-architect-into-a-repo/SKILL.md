@@ -56,13 +56,13 @@ Done when: every section of the standard is either matched or ticketed, and you 
 
 ### 5. Verify access
 
-Check `ob skills doctor --json` for the role skills and resolve missing links. Verify the checkout with `git status` and confirm the team home and member paths in `ob t3 projects`.
+Check `ob skills doctor --json` for the role skills and resolve missing links. Verify the member checkout with `git status`. Compare the team home and member paths with `ob t3 projects`. If the home is missing, run `ob t3 team home <team>` and recheck `ob t3 projects`.
 
 ### 6. Start the repo's architect run
 
-Use T3 Code. Project registration in ob does not register a checkout in T3.
+A registered team home takes precedence. Otherwise ob uses the current checkout outside a team home, or a member checkout from inside a team home. For a deliberate fallback, run from the intended member checkout and verify it belongs to the team.
 
-If `ob t3 projects` does not list the repo checkout, ask the owner through the question tool to add it in T3 Code with a default model. On their answer, check that `ob t3 projects` lists the checkout with a default model; if not, ask again. Then, in the repo checkout:
+Confirm the actual launch path and its default model in `ob t3 projects`. If registration or the default is missing, ask the owner through the question tool to add it in T3 Code. Recheck the selected path and model before starting. From the verified member checkout run:
 
 ```bash
 ob role start <team> architect
