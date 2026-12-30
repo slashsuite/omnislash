@@ -1,6 +1,6 @@
 import { createItem } from "../src/items.ts";
 import { freezeSnapshot } from "../src/package-snapshot.ts";
-import { moveRelease } from "../src/releases.ts";
+import { createInitiative, moveRelease } from "../src/releases.ts";
 import { refusePlan } from "../src/scoped-gate.ts";
 import { eq } from "drizzle-orm";
 import { expect } from "bun:test";
@@ -8,6 +8,31 @@ import type { Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { createRequest } from "../src/release-intake.ts";
 import { measureRecord, writeMeasure, type MeasureInput } from "../src/measure-definition.ts";
+
+// Capture the actual result before measureRecord checks each signer's current assignment.
+function observeSignatures(s: Store) {
+  const reads: number[][] = [];
+  const q = Object.create(s.q) as Store["q"];
+  q.select = new Proxy(s.q.select, {
+    apply(select, _, args) {
+      const builder = Reflect.apply(select, s.q, args);
+      const from = builder.from.bind(builder);
+      builder.from = (table: unknown) => {
+        const query = from(table);
+        if (table !== s.t.measureSignature) return query;
+        const execute = query.execute.bind(query);
+        query.execute = async () => {
+          const rows: { signature: { assignment_id: number } }[] = await execute();
+          reads.push(rows.map(({ signature }) => signature.assignment_id).sort((a, b) => a - b));
+          return rows;
+        };
+        return query;
+      };
+      return builder;
+    },
+  });
+  return { store: { ...s, q }, reads };
+}
 
 export async function measureStory(s: Store, check?: (pass: boolean) => Promise<void>) {
   const { q, t } = s;
@@ -142,6 +167,28 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   const attempts = await Promise.allSettled([sign("sign_pm", 3), sign("sign_pm", 3)]);
   expect(attempts.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   await sign("sign_owner", 3, data);
+  // Callback consumers expect a single initiative. Only the store wrappers add a second one.
+  if (!check) {
+    const current = await q.select().from(t.measureSignature).where(eq(t.measureSignature.revision, 3));
+    expect(current).toHaveLength(2);
+    const other = await createInitiative(s, { title: "Returns", business: "Shipping", workspace: "live" });
+    const [foreignOwner] = await q.insert(t.projectRole).values({
+      initiative_key: other.key,
+      role: "business_owner",
+      email: "data_owner@example.test",
+      assigned_by: "CEO",
+      assigned_at: at,
+    }).returning({ id: t.projectRole.id });
+    await q.insert(t.measureSignature).values({
+      release_id: releaseId, revision: 3, assignment_id: foreignOwner!.id, person_id: data.personId, signed_at: at,
+    });
+    const observed = observeSignatures(s);
+    expect(await measureRecord(observed.store, releaseId, directory)).toMatchObject({
+      revision: 3, pm: { name: "pm" }, owner: { name: "data_owner" },
+    });
+    expect(observed.reads).toEqual([current.map((row) => row.assignment_id).sort((a, b) => a - b)]);
+  }
+
   const doc = await createItem(s, { type: "reference", title: "Package" });
   const freeze = () => freezeSnapshot(s, { directory }, pm, { releaseId, doc, docVersion: 1 });
   async function refuse(snapshotId: string) {
