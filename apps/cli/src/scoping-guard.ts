@@ -11,18 +11,39 @@ function registerJournalMatch(db: NonNullable<Store["sqlite"]>) {
       try { return JSON.parse(raw)?.[key] === value ? 1 : 0; }
       catch { return 0; }
     });
+  db.function("scoping_release", { deterministic: true, directOnly: true }, (raw: string) => {
+    try {
+      const release = JSON.parse(raw)?.release;
+      return typeof release === "string" && !release.includes("\0") ? release : null;
+    } catch { return null; }
+  });
   registered.add(db);
+}
+
+function postgresField(s: Store, key: string) {
+  const { payload } = s.t.event;
+  // JSON.parse accepts escaped NUL and unpaired surrogates that PostgreSQL cannot decode.
+  // None can be part of a record key. Substitute only for matching, retaining the original payload.
+  const escapes = String.raw`\\u(0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
+  const safe = sql`regexp_replace(${payload}, ${escapes}, ${String.raw`\\ufffd`}, 'g')`;
+  return sql`(case when pg_input_is_valid(${payload}, 'json') then ${safe}::json end -> ${key}::text)`;
+}
+
+export function eventRelease(s: Store) {
+  if (s.kind === "postgres") {
+    const field = postgresField(s, "release");
+    return sql`case when json_typeof(${field}) = 'string' then ${field} #>> '{}' end`;
+  }
+  registerJournalMatch(s.sqlite!);
+  const { payload } = s.t.event;
+  return sql`case when instr(${payload}, char(0)) = 0 then scoping_release(${payload}) end`;
 }
 
 // Journal payloads are nullable text. Guard parsing inside CASE, independent of predicate order.
 export function eventField(s: Store, key: "release" | "snapshot" | "checkId", value: string | number) {
   const { payload } = s.t.event;
   if (s.kind === "postgres") {
-    // JSON.parse accepts escaped NUL and unpaired surrogates that PostgreSQL cannot decode.
-    // None can be part of a record key. Substitute only for matching, retaining the original payload.
-    const escapes = String.raw`\\u(0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
-    const safe = sql`regexp_replace(${payload}, ${escapes}, ${String.raw`\\ufffd`}, 'g')`;
-    const field = sql`(case when pg_input_is_valid(${payload}, 'json') then ${safe}::json end -> ${key}::text)`;
+    const field = postgresField(s, key);
     if (typeof value === "string") return sql`json_typeof(${field}) = 'string' and ${field} #>> '{}' = ${value}`;
     return sql`case when json_typeof(${field}) = 'number' and pg_input_is_valid(${field}::text, 'float8')
       then ${field}::text::float8 = ${value} end`;

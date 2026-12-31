@@ -158,8 +158,7 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   const overlap = { release: id, checkId, fingerprint };
   await add("release.refused", ["{", null, { ...refused, release: live + "/R1" },
     { ...refused, release: sibling.id }, { ...refused, snapshot: snapshot + "0" }, { ...refused, snapshot: 1 }]);
-  await add("scoping.overlap", ["{", null, { ...overlap, release: live + "/R1", checkId: checkId + 1 },
-    { ...overlap, checkId: String(checkId) }, { ...overlap, checkId: true }]);
+  await add("scoping.overlap", ["{", null, { ...overlap, release: live + "/R1", checkId: checkId + 99 }]);
 
   if (s.kind === "sqlite") await add("scoping.overlap", [JSON.stringify(overlap) + "\0junk"]);
   const { store, reads } = traceReads(s);
@@ -198,7 +197,84 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   expect(control.reads[0]!.rows).toMatchObject([{ id: live + "/R1" }]);
   expect(control.reads.find(read => read.sql.includes('from "popia_item"'))!.rows)
     .toEqual([{ key: "POP-1", discovery: 1, decision: null }]);
+  const liveId = live + "/R1";
+  const liveSibling = await openRelease(s, live);
+  const other = await createInitiative(s, { workspace: "live", title: "Another", business: "Other" });
+  const otherRelease = await openRelease(s, other.key);
+  const liveScope = await readScopingOverlap(s, live, "R1", ts);
+  const [liveCheck] = await s.q.insert(s.t.overlapCheck).values({
+    release_id: liveId, stage: "scoping", recorded_by: proof!.actor!, checked_on: liveScope.today, due_on: liveScope.today,
+  }).returning();
+  const liveData = { release: liveId, checkId: liveCheck!.id, fingerprint: liveScope.fingerprint };
+  const [liveProof] = await s.q.insert(event).values({
+    source: "jasper", type: "scoping.overlap", ts, actor: proof!.actor, payload: JSON.stringify(liveData),
+  }).returning();
+  const deep = JSON.parse("[".repeat(1001) + "0" + "]".repeat(1001));
+  for (const [key, local, data, opposite, second, another] of [
+    [initiative, proof!, overlap, liveId, sibling.id, similar + "/R1"],
+    [live, liveProof!, liveData, id, liveSibling.id, otherRelease.id],
+  ] as const) {
+    async function verify(valid: boolean) {
+      const trace = traceReads(s);
+      const result = await readScopingOverlap(trace.store, key, "R1", ts);
+      expect(result.overlapOn).toBe(valid ? local.ts.slice(0, 10) : null);
+      expect(trace.reads.filter(read => read.params.includes("scoping.overlap")).map(read => read.rows))
+        .toEqual([valid ? [{ actor: local.actor, ts: local.ts, payload: local.payload }] : []]);
+    }
+    async function duplicate(value: unknown, valid: boolean) {
+      const [extra] = await add("scoping.overlap", [value]).returning({ id: event.id });
+      await verify(valid);
+      await s.q.delete(event).where(eq(event.id, extra!.id));
+      await verify(true);
+    }
+    await verify(true);
+    await duplicate({ ...data, release: opposite, extra: deep }, true);
+    await duplicate({ ...data, checkId: String(data.checkId) }, true);
+    await duplicate({ ...data, checkId: true }, true);
+    await duplicate(data, false);
+    const [badActor] = await s.q.insert(event).values({
+      source: "jasper", type: "scoping.overlap", ts, actor: "unknown", payload: JSON.stringify({ ...data, release: second }),
+    }).returning();
+    await verify(false);
+    await s.q.delete(event).where(eq(event.id, badActor!.id));
+    await verify(true);
+    await duplicate({ ...data, release: second, fingerprint: "stale" }, false);
+    await duplicate({ ...data, release: another }, false);
+    await duplicate(`{"release":"${second}","release":"${opposite}","checkId":${data.checkId}}`, true);
+    await duplicate(`{"release":"${opposite}","release":"${second}","checkId":${data.checkId}}`, false);
+    for (const release of [undefined, null, 1, {}, "bogus", key + "/R99", opposite]) {
+      const unowned = { ...data, release };
+      await duplicate(unowned, true);
+      await s.q.update(event).set({ payload: JSON.stringify(unowned) }).where(eq(event.id, local.id));
+      await verify(false);
+      await s.q.update(event).set({ payload: local.payload }).where(eq(event.id, local.id));
+    }
+    const owners = s.t.initiative;
+    const misplaced = key === initiative ? other.key : similar;
+    const workspace = key === initiative ? "test" : "live";
+    await s.q.update(owners).set({ workspace }).where(eq(owners.key, misplaced));
+    await duplicate({ ...data, release: misplaced + "/R1" }, true);
+    await s.q.update(owners).set({ workspace: workspace === "test" ? "live" : "test" }).where(eq(owners.key, misplaced));
+    await s.q.update(releases).set({ seq: 9 }).where(eq(releases.id, second));
+    await duplicate({ ...data, release: second }, true);
+    await s.q.update(releases).set({ seq: 2 }).where(eq(releases.id, second));
+    await s.q.update(releases).set({ seq: 9 }).where(eq(releases.id, data.release));
+    expect((await readScopingOverlap(s, key, "R1", ts)).overlapOn).toBeNull();
+    await s.q.update(releases).set({ seq: 1 }).where(eq(releases.id, data.release));
+    await verify(true);
+    if (key === initiative) {
+      // JSON.parse rounds this just above the midpoint to 1, SQLite rounds down.
+      const fractional = `{"release":"${second}","checkId":999999999999999944488848768742172978818416595458984376e-54}`;
+      expect(JSON.parse(fractional).checkId).toBe(checkId);
+      await duplicate(fractional, false);
+      await duplicate({ ...data, release: second, extra: "\0" }, false);
+      await duplicate({ ...data, release: second, extra: deep }, false);
+    }
+  }
+
   await s.q.update(releases).set({ initiative_key: similar }).where(eq(releases.id, sibling.id));
+  await add("scoping.overlap", [{ ...overlap, release: sibling.id }]);
+  expect((await readScopingOverlap(s, initiative, "R1", ts)).overlapOn).toBe(proof!.ts.slice(0, 10));
   for (const [key, release] of [[initiative, "R2"], [similar, "R2"], [initiative, "R10"], [initiative + "1", "R1"]] as const) {
     const missing = traceReads(s);
     expect(await loadScoping(missing.store, key, release, personId)).toBeNull();
@@ -212,26 +288,8 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   await s.q.insert(event).values({ source: "jasper", type: "release.refused", ts, actor: "unknown", payload: JSON.stringify(refused) });
   expect(await lastRefusal(s, id)).toEqual({ reason: "Newest", date: ts });
 
-  const deep = JSON.parse("[".repeat(1001) + "0" + "]".repeat(1001));
   await add("release.refused", [{ ...refused, reason: "Deep", extra: deep }, "{".repeat(2100)]);
   expect(await lastRefusal(s, id)).toEqual({ reason: "Deep", date: ts });
-  // JSON.parse rounds this just above the midpoint to 1, SQLite rounds down.
-  const fractional = `{"release":"${live}/R1","checkId":999999999999999944488848768742172978818416595458984376e-54}`;
-  expect(JSON.parse(fractional).checkId).toBe(checkId);
-  for (const data of [overlap, fractional, { ...overlap, release: live + "/R1", extra: "\0" },
-    { ...overlap, release: live + "/R1", extra: deep }]) {
-    const duplicate = traceReads(s);
-    const [extra] = await add("scoping.overlap", [data]).returning({ id: event.id });
-    expect((await readScopingOverlap(duplicate.store, initiative, "R1", ts)).overlapOn).toBeNull();
-    expect(duplicate.reads.find(read => read.params.includes("scoping.overlap"))!.rows).toEqual([]);
-    await s.q.delete(event).where(eq(event.id, extra!.id));
-  }
-  await s.q.update(event).set({ payload: JSON.stringify({ ...overlap, release: live + "/R1" }) })
-    .where(eq(event.id, proof!.id));
-  const foreign = traceReads(s);
-  expect((await readScopingOverlap(foreign.store, initiative, "R1", ts)).overlapOn).toBeNull();
-  expect(foreign.reads.find(read => read.params.includes("scoping.overlap"))!.rows).toEqual([]);
-  await s.q.update(event).set({ payload: proof!.payload }).where(eq(event.id, proof!.id));
   for (const patch of [{ actor: "unknown" }, { ts: "2000-01-01T00:00:00.000Z" },
     { payload: JSON.stringify({ ...overlap, fingerprint: "stale" }) }]) {
     await s.q.update(event).set(patch).where(eq(event.id, proof!.id));
