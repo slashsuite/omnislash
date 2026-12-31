@@ -151,3 +151,92 @@ test("a pass that failed recording and missing smoke remain unresolved", () => {
     f.run("unresolved");
   }
 });
+
+function duringOutputSync(action: string) {
+  return `sync = os.fsync
+def intercept(fd):
+    sync(fd)
+    if os.path.samefile(fd, "output"):
+        ${action}
+os.fsync = intercept`;
+}
+
+for (const suffix of [".pending", "-other"]) {
+  test(`reservation ${suffix} appearing during journal reading prevents linking`, () => {
+    const f = fixture();
+    const sibling = f.reservation + suffix;
+    f.put("reader", `import os
+os.mkdir("${sibling}")
+print(open("journal").read(), end="")`);
+    f.reject();
+    expect(readdirSync(f.path(sibling))).toEqual([]);
+  });
+
+  test(`reservation ${suffix} at output sync withholds even an identical decision`, () => {
+    const f = fixture();
+    const sibling = f.reservation + suffix;
+    const inject = duringOutputSync(`os.symlink("missing", "${sibling}")`);
+    f.run(null, inject);
+    const visible = readFileSync(f.path(f.result));
+    rmSync(f.path(sibling));
+    const result = f.runner(inject)({ maxBuffer: 1024, timeout: 10_000 });
+    expect(result.exitCode).toBe(0);
+    expect(result.eof).toBe(true);
+    expect(result.stderr.byteLength).toBe(0);
+    expect(result.stdout.byteLength).toBe(0);
+    rmSync(f.path(sibling));
+    f.run("verified");
+    expect(readFileSync(f.path(f.result))).toEqual(visible);
+  });
+}
+
+test("fresh reservation scans hold the listener lock and allow unrelated names", () => {
+  const f = fixture();
+  f.put(f.reservation + "x.pending", "");
+  f.put("listener/" + previous + "-other", "");
+  f.run("verified", `scan = os.listdir
+def probe(fd):
+    assert isinstance(fd, int) and os.path.samefile(fd, "listener")
+    # A reused or duplicated description shares the previous scan's cursor.
+    assert os.lseek(fd, 0, os.SEEK_CUR) == 0
+    with open("listener/lock") as other:
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            with open("scans", "a") as log:
+                print("held", file=log)
+        else:
+            raise AssertionError
+    names = scan(fd)
+    os.lseek(fd, 1, os.SEEK_SET)
+    return names
+os.listdir = probe`);
+  const scans = readFileSync(f.path("scans"), "utf8").trim().split("\n");
+  expect(scans).toEqual(["held", "held", "held"]);
+});
+
+test("lock replacement and directory scan errors withhold publication at either boundary", () => {
+  const replace = 'os.replace("replacement", "listener/lock")';
+  for (const late of [false, true]) {
+    const f = fixture();
+    f.put("replacement", "");
+    if (!late) f.put("reader", `import os
+${replace}
+print(open("journal").read(), end="")`);
+    f.run(null, late ? duringOutputSync(replace) : "");
+    expect(readdirSync(f.path("output"))).toHaveLength(late ? 1 : 0);
+    expect(readdirSync(f.path("."))).not.toContain("replacement");
+  }
+  for (const failAt of [1, 2, 3]) {
+    const f = fixture();
+    f.run(null, `scan = os.listdir
+calls = 0
+def fail(fd):
+    global calls
+    calls += 1
+    if calls == ${failAt}: raise OSError
+    return scan(fd)
+os.listdir = fail`);
+    expect(readdirSync(f.path("output"))).toHaveLength(failAt === 3 ? 1 : 0);
+  }
+});
