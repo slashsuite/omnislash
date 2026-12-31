@@ -110,7 +110,7 @@ export function tick(c: Config, exec: Command, args: string[] = []): string {
     if (current.id !== run.id || current.run_attempt !== run.run_attempt ||
       current.run_number !== run.run_number) return defer("CI changed", 2);
   }
-  if (tip() !== sha || served() === sha) return "superseded or served";
+  if (tip() !== sha || served() === sha) return defer("superseded or served", 2);
   if (reserved(c.dir, sha)) return sha + " reserved, check dispatch evidence";
   if (dry) return "would deploy " + sha;
 

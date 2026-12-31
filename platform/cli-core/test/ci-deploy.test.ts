@@ -83,6 +83,9 @@ test("served tip costs no REST calls and superseded main cannot deploy", () => {
   f.tip = sha;
   f.tips = [sha, other];
   f.tick();
+  f.now += 60000;
+  expect(f.tick()).toBe("waiting");
+  expect(f.requests).toHaveLength(2);
   expect(f.posts).toEqual([]);
 });
 

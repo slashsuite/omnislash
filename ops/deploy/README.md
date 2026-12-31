@@ -63,7 +63,7 @@ systemd-run --wait --pipe --collect -p User=omnislash -p Group=omnislash \
   /usr/bin/flock -n /var/lib/omnislash-ci-deploy/lock /usr/local/bin/bun --no-env-file /usr/local/lib/omnislash-ci-deploy/ci-deploy.ts --dry-run
 ```
 
-Only after cutover checks pass, run `systemctl enable --now omnislash-ci-deploy.timer`. Each minute the listener checks current main. A served or reserved tip costs no REST calls. For an unserved new SHA it verifies the newest matching push twice, regardless of CI status or conclusion. Missing runs and transient errors defer two minutes, invalid evidence ten minutes and GitHub 403/429 one hour across tips. Quiet ticks exit zero. Configuration and state errors fail the check.
+Only after cutover checks pass, run `systemctl enable --now omnislash-ci-deploy.timer`. Each minute the listener checks current main. A served or reserved tip costs no REST calls. For an unserved new SHA it verifies the newest matching push twice, regardless of CI status or conclusion. Missing runs, superseded tips and transient errors defer two minutes, invalid evidence ten minutes and GitHub 403/429 one hour across tips. Quiet ticks exit zero. Configuration and state errors fail the check.
 
 Keep `/var/lib/omnislash-ci-deploy` intact across upgrades and rollback. Under the same lock both modes persist a file named by full SHA before POST. Version 1 JSON stores sha, UTC time, source (push or manual), runId and attempt (both null for manual), and state (intent or accepted). Older SHA-run-attempt files and interrupted writes also block dispatch. Only curl 6 or 7 or the API's explicit busy conflict permits a fresh check and retry. Acceptance proves dispatch only.
 
