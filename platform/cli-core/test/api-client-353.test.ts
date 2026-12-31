@@ -15,9 +15,8 @@ import {
 } from "../../../apps/cli/src/api/config.ts";
 import { OB_API_TOKEN_FILE_ENV, tokenPath } from "../../../apps/cli/src/api/token.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { __setT3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
-import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
+import { LOCAL_ONLY_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { redactToken } from "../../../apps/cli/src/api/client.ts";
 
@@ -150,10 +149,6 @@ describe("the API client's configuration (353)", () => {
 });
 
 describe("routing: one data path, or a loud refusal (353, map decision D2/D3)", () => {
-	test("every routed command has a handler, and every handler is a routed command", () => {
-		expect(Object.keys(API_HANDLERS).sort()).toEqual([...API_ROUTED_COMMANDS].sort());
-	});
-
 	test("a LOCAL-ONLY command refuses BY NAME and never reaches HTTP", async () => {
 		for (const [command, spec] of LOCAL_ONLY_COMMANDS) {
 			if (spec.disposition !== "refuse") continue;

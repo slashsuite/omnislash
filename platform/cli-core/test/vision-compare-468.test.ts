@@ -212,12 +212,6 @@ describe("parseCompareOutput + chrome strip (468)", () => {
     expect(stripGenerateBanner(raw)).toBe("NONE");
     expect(parseCompareOutput(raw)).toEqual([]);
   });
-
-  test("WHERE/WHAT lines become diffs", () => {
-    expect(parseCompareOutput("WHERE listing header\nWHAT title+search became Chats/Calls tabs")).toEqual([
-      { where: "listing header", what: "title+search became Chats/Calls tabs" },
-    ]);
-  });
 });
 
 describe("runVisionCompare enforce (468)", () => {

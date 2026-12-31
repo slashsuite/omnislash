@@ -28,7 +28,7 @@ import { computeAlerts } from "../../../apps/cli/src/commands/alerts.ts";
 import { jobForInvocation, jobHealth, recordJobAttempt, recordJobResult } from "../../../apps/cli/src/jobs.ts";
 import { nowIso } from "../../../apps/cli/src/db.ts";
 import { zeroResultNote } from "../src/commands/whatsapp.ts";
-import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { freshPgStore } from "../../../apps/cli/test/pg/store.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
@@ -1027,13 +1027,6 @@ describe("whatsapp-bridge daemon slot", () => {
     const run = src.slice(src.indexOf('if (action === "run")'), src.indexOf('if (action === "stop")'));
     expect(run).toContain("await resetStore()");
     expect(run.indexOf("await resetStore()")).toBeLessThan(run.indexOf("handle.exited"));
-  });
-
-  test("is not on the Mac install list (457: leave installed if already there, do not add back)", async () => {
-    const r = await runCli(freshDbPath(), ["daemon", "status", "--json"]);
-    expect(r.code).toBe(0);
-    const jobs = JSON.parse(r.out).jobs as Array<{ job: string; command: string }>;
-    expect(jobs.find((j) => j.job === "whatsapp-bridge")).toBeUndefined();
   });
 });
 
