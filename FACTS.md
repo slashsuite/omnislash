@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at f7d27ecc on 2026-12-31.
+Checked against main at a69c44ba on 2026-12-31.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -15,7 +15,7 @@ It is in alpha, so anything may change or break.
 - `scoping-evidence`: During active, unfrozen Scoping the assigned PM chooses a staff owner and links questions, staff rules or the current process to each pack item. Only that active owner can confirm the current revisions. Live readiness requires fresh confirmation after assignment or linked revision changes. Frozen checks stay unchanged.
 - `scoping-conditions`: Assigned project managers can revise rollout plans during active, unfrozen Scoping. Staff can read them. Check 10 requires complete plans for all four steps and current pack document versions. Plans grant no approval or access.
 - `scoping-cost`: Architects can record and revise a plain-text cost estimate during active, unfrozen Scoping. Staff see the latest valid revision in Scoping and Steering. A missing or malformed latest revision leaves the live cost check incomplete. Smoke sessions cannot read or edit the estimate in Scoping.
-- `scoping-overlap`: Staff can see whether the latest Scoping overlap review covers the current scope revisions. The assigned PM can confirm a manual review with no outstanding matches and set the next due date during active, unfrozen Scoping. Earlier reviews without server proof require a new review.
+- `scoping-overlap`: Staff can see whether the latest Scoping overlap review covers the current scope revisions. The assigned PM can confirm a manual review with no outstanding matches and set the next due date during active, unfrozen Scoping. Earlier reviews without server proof require a new review. A second proof for the same check invalidates the review across releases and initiatives in its workspace. Proofs from another workspace or without a verifiable release neither count nor verify the review.
 - `scoping-plans`: Staff can read the latest fallback and incident response plans in Scoping. The assigned PM can edit each plan during active, unfrozen Scoping. Live readiness check 9 needs both valid plans and a currently appointed fallback owner. Frozen Scoped checks stay unchanged. Smoke sessions cannot read or edit these plans.
 - `cli-sign-in`: In admin API mode, a person can approve the ten-minute `ob signin` code at `/projects/cli-sign-in`, check `ob whoami`, review Intake with their current roles and revoke their command line session on the approval page or with `ob signout`. New command line sessions expire 14 days after issuance. Use does not extend them, and existing sessions keep their stored expiry. Browser sessions last 12 hours. Refused command line approvals show a recovery message and log only a reason. Intake writes record the person and CLI channel (apps/cli/src/cli-approval.ts, platform/cli-db/test/cli-signin.test.ts).
 - `projects-routes`: Projects lives at `/projects` and `/projects/test`, with personal pages at `/projects/my-work` and `/projects/test/my-work`. Old bookmarks redirect to the matching workspace. Jasper is the CLI name.

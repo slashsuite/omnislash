@@ -5,7 +5,7 @@ import { smokeSubject } from "./jasper-signin.ts";
 import { addOverlapCheck, listOverlapChecks } from "./overlap.ts";
 import { parseDate } from "./overnight.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
-import { eventField, scopingEdit } from "./scoping-guard.ts";
+import { eventField, eventRelease, scopingEdit } from "./scoping-guard.ts";
 import { resolveActor, type StaffDirectory } from "./staff.ts";
 
 function day(ts: string) {
@@ -44,7 +44,8 @@ export async function readScopingOverlap(s: Store, initiative: string, release: 
       data.revision <= item.revision ? day(change.ts) : "");
   }
   const scopeChangedOn = days.includes("") ? "" : days.sort().at(-1)!;
-  const latest = (await listOverlapChecks(s, initiative, release)).find(c => c.stage === "scoping");
+  const workspace = await releaseWorkspace(s, initiative, release);
+  const latest = workspace && (await listOverlapChecks(s, initiative, release)).find(c => c.stage === "scoping");
   const today = new Date().toISOString().slice(0, 10);
   let blocked = scopeChangedOn ? null : "Scope history is invalid.";
   if (latest) {
@@ -55,10 +56,18 @@ export async function readScopingOverlap(s: Store, initiative: string, release: 
     if (latest.matches.some(m => m.decision !== "same" && m.decision !== "different")) blocked = "Resolve outstanding matches before another review.";
   }
   let overlapOn = null;
-  if (latest && !blocked && latest.checked_on >= scopeChangedOn) {
-    // A second proof for this check invalidates it even when it names another release.
+  if (workspace && latest && !blocked && latest.checked_on >= scopeChangedOn) {
+    // Attribute each event by its declared release, independently of the check owner.
+    const { initiativeRelease: r, initiative: owner } = s.t;
+    const prefix = workspace === "test" ? "TEST-" : "PRJ-";
+    const validKey = s.kind === "postgres"
+      ? sql`${owner.key} ~ ${"^" + prefix + "[0-9]+$"}`
+      : sql`${owner.key} glob ${prefix + "[0-9]*"} and substr(${owner.key}, ${prefix.length + 1}) not glob '*[^0-9]*'`;
     const check = and(eq(e.source, "jasper"), eq(e.type, "scoping.overlap"), eventField(s, "checkId", latest.id));
-    const copies = s.q.select({ n: count() }).from(e).where(check);
+    const copies = s.q.select({ n: count() }).from(e)
+      .innerJoin(r, eq(r.id, eventRelease(s)))
+      .innerJoin(owner, eq(owner.key, r.initiative_key))
+      .where(and(check, eq(owner.workspace, workspace), validKey, sql`${r.id} = ${owner.key} || '/R' || ${r.seq}`));
     const [proof] = await s.q.select({ actor: e.actor, ts: e.ts, payload: e.payload }).from(e)
       .where(and(check, eventField(s, "release", releaseId), sql`(${copies}) = 1`));
     const data = proof && payload(proof.payload);
