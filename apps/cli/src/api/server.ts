@@ -2171,6 +2171,15 @@ async function route(
       );
     }
     if (second === "run" && segments.length === 2 && method === "POST") {
+      const requestId = req.headers.get("X-Omnislash-Deploy-Request");
+      if (requestId !== null) {
+        // The private sender has exactly one field. Reject duplicate pins before JSON parsing loses them.
+        const text = await req.text();
+        if (text.length > 512) bad("deployment pin too large");
+        const pin = /^[ \t\r\n]*\{[ \t\r\n]*"sha"[ \t\r\n]*:[ \t\r\n]*"([a-f0-9]{40})"[ \t\r\n]*\}[ \t\r\n]*$/.exec(text);
+        if (!pin) bad("expected a single full deployment pin");
+        return json(await kickLiveDeploy(store, { sha: pin[1], requestId }, deps.deployKick));
+      }
       const body = await readJson(req);
       return json(await kickLiveDeploy(store, { sha: body.sha === undefined ? undefined : reqString(body, "sha") }, deps.deployKick));
     }

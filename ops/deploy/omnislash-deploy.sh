@@ -49,8 +49,13 @@ record() {
 }
 
 refuse() {
+  outcome=refused
+  [[ $1 != pin ]] || outcome=stale
+  [[ $1 != conflict ]] || outcome=conflict
+  if [[ $restoration == checkout ]]; then restoration=failed; outcome=setup-error; fi
+  candidate[1]=$(now)
   log "deploy refused ($1)"
-  record refused "$serving" "$(now)" || true
+  record refused "$serving" "${candidate[1]}" || true
   exit "${2:-1}"
 }
 
@@ -59,6 +64,8 @@ build() { BUILD_COMMIT="$1" bounded 240 bun run --cwd apps/ob-dashboard build; }
 
 rollback() {
   deadline=1185
+  restoration=checkout
+  outcome=setup-error
   log "deploy failed ($1), restoring checkout"
   if ! bounded 20 git reset --keep "$previous" || ! bounded 180 bun install --frozen-lockfile; then
     refuse "checkout recovery failed"
@@ -66,7 +73,8 @@ rollback() {
   if [[ $1 == build ]]; then
     if ! build "$previous" || ! restart; then refuse "dashboard recovery failed"; fi
   fi
-  record rolled-back "$serving" "$(now)" || true
+  recovery[1]=$(now)
+  record rolled-back "$serving" "${recovery[1]}" || true
   exit 1
 }
 
@@ -202,7 +210,9 @@ PY
 smoke() {
   local phase=$1 sha=$2 report=$tmp/$1.json summary=$tmp/$1-summary start rc=0 step
   local -a step_args=()
+  local -n evidence=$phase
   result=error
+  evidence[2]=missing
   start=$(now) || return 1
   if (( SECONDS + 170 > deadline )); then
     log "$phase Jasper smoke insufficient budget"
@@ -213,6 +223,9 @@ smoke() {
   if validate "$report" "$sha" "${origin#https://}" "$start" "$(now)" "$rc" >"$summary"; then
     step=$(jq -r '.step // empty' "$summary") || return 1
     result=$(jq -r .result "$summary") || return 1
+    evidence[2]=$result
+    evidence[4]=$(jq -r .started_at "$summary") || return 1
+    evidence[5]=$(jq -r .finished_at "$summary") || return 1
   else
     step=evidence
     jq -n --arg revision "$sha" --arg started_at "$start" --arg finished_at "$(now)" \
@@ -220,17 +233,20 @@ smoke() {
   fi
   log "$phase Jasper smoke $result${step:+ ($step)}"
   if [[ -n $step ]]; then step_args=(--step "$step"); fi
+  evidence[3]=failed
   if ! bounded 20 ob deploy smoke record --target "$TARGET" --sha "$sha" --result "$result" \
       --report-file "$summary" --at "$start" "${step_args[@]}" >"$tmp/receipt" ||
       ! grep -q "^recorded smoke $result " "$tmp/receipt"; then
     log "$phase Jasper smoke recording failed"
     return 1
   fi
+  evidence[3]=recorded
   [[ $result == pass ]]
 }
 
 recover() {
   deadline=1185
+  restoration=unsafe
   (( eligible )) || { log "manual recovery required: no compatible verified revision"; return 1; }
   status_matches "$target_sha" "$decision" && compatible && check_build "$target_sha" && clean &&
     [[ $(bounded 10 git rev-parse HEAD) == "$target_sha" && $(bounded 10 git rev-parse origin/main) == "$target_sha" &&
@@ -238,31 +254,161 @@ recover() {
        $state/deploy.lock -ef /proc/self/fd/9 ]] || { log "recovery ownership or compatibility changed"; return 1; }
   (( SECONDS + 240 < deadline )) || { log "insufficient recovery budget"; return 1; }
   log "restoring verified revision $previous"
+  restoration=failed
   bounded 20 git reset --keep "$previous" &&
-    bounded 100 bun install --frozen-lockfile && build "$previous" && restart && served "$previous" &&
-    mark "$previous" && record rolled-back "$previous" "$(now)" && smoke recovery "$previous"
+    bounded 100 bun install --frozen-lockfile && build "$previous" || return 1
+  verified=""
+  restart || return 1
+  recovery[0]=failed
+  served "$previous" || return 1
+  recovery[0]=pass
+  verified=$previous
+  mark "$previous" || return 1
+  recovery[1]=$(now) || return 1
+  record rolled-back "$previous" "${recovery[1]}" && smoke recovery "$previous"
+}
+
+# Parse before unlinking. Invalid or unsafe input stays available for reconciliation.
+read_request() {
+  bounded 5 python3 - "$request" "$state" <<'PY'
+import json, os, re, stat, sys
+path, state = sys.argv[1:]
+parent, name = os.path.split(path)
+directory_fd = os.open(parent or ".", os.O_DIRECTORY | os.O_NOFOLLOW)
+if not name: sys.exit(1)
+try:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+except FileNotFoundError:
+    print("absent")
+    sys.exit()
+with open(fd, "rb") as f:
+    info = os.fstat(f.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: sys.exit(1)
+    raw = f.read(513)
+if re.fullmatch(rb"(?:[0-9a-f]{7,40})?\n?", raw):
+    print(raw.decode().strip())
+    sys.exit()
+if (len(raw) > 512 or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600
+        or os.path.realpath(state) != state or not re.fullmatch("[0-9a-f]{32}", os.environ["INVOCATION_ID"])):
+    sys.exit(1)
+pairs = json.loads(raw.decode(), object_pairs_hook=list)
+data = dict(pairs)
+if (not raw.lstrip().startswith(b"{") or len(pairs) != 3 or set(data) != {"version","requestId","sha"}
+        or type(data["version"]) != int or data["version"] != 1
+        or not re.fullmatch("[0-9a-f]{40}", data["sha"])
+        or not re.fullmatch("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", data["requestId"])):
+    sys.exit(1)
+# An interrupted directory sync can leave a visible result. Never execute it again.
+directory = os.path.join(state, "deploy-results")
+try:
+    info = os.lstat(directory)
+except FileNotFoundError:
+    pass
+else:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        sys.exit(1)
+    try:
+        os.lstat(os.path.join(directory, data["requestId"] + ".json"))
+    except FileNotFoundError:
+        pass
+    else:
+        sys.exit(1)
+print(data["sha"], data["requestId"])
+PY
+}
+
+# Keep only decisions and validated journey fields. The transient CLI output is never evidence.
+publish() {
+  timeout -k 1 5 python3 - "$state" "$request_id" "$requested" "${target_sha:-}" "$verified" \
+    "$began" "$(now)" "$1" "$outcome" "$restoration" "$previous" \
+    "${candidate[@]}" "${recovery[@]}" <<'PY'
+import datetime, json, os, re, stat, sys, tempfile
+(state, request, pin, resolved, serving, start, end, code, outcome, restoration, previous, *fields) = sys.argv[1:]
+def stamp(value):
+    if not value: return None
+    if datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").isoformat(timespec="milliseconds")+"Z" != value:
+        sys.exit(1)
+    return value
+
+def phase(sha, build, decision, journey, recording, began, ended):
+    return dict(sha=sha or None, build=build or None, decisionAt=stamp(decision), journey=journey or None,
+                recording=recording or None, startedAt=stamp(began), finishedAt=stamp(ended))
+
+for sha in (pin, resolved, serving, previous):
+    if sha and not re.fullmatch("[0-9a-f]{40}", sha): sys.exit(1)
+result = dict(version=1, requestId=request, invocationId=os.environ["INVOCATION_ID"],
+              requestedSha=pin, resolvedSha=resolved or None, servingSha=serving or None,
+              target="omnislash", unit="omnislash-deploy.service", startedAt=stamp(start), finishedAt=stamp(end),
+              exit=int(code), outcome=outcome, candidate=phase(resolved, *fields[:6]),
+              recovery=dict(outcome=restoration, **phase(previous if restoration != "none" else "", *fields[6:])))
+directory = os.path.join(state, "deploy-results")
+os.makedirs(directory, mode=0o700, exist_ok=True)
+info = os.lstat(directory)
+if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    sys.exit(1)
+with tempfile.NamedTemporaryFile(dir=directory, mode="w") as file:
+    os.fchmod(file.fileno(), 0o600)
+    json.dump(result, file)
+    file.flush()
+    os.fsync(file.fileno())
+    os.link(file.name, os.path.join(directory, request + ".json"))
+for path in (directory, state):
+    os.fsync(os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW))
+PY
+}
+
+finish() {
+  local code=$?
+  trap - EXIT
+  # Bash can run EXIT with the last command's status during signal delivery.
+  case "$code:$outcome" in
+    0:pass|3:stale) ;;
+    *) code=1 ;;
+  esac
+  if publish "$code"; then
+    log "deploy-complete request=$request_id exit=$code" || code=1
+  else
+    log "deployment receipt unavailable"
+    code=1
+  fi
+  rm -rf -- "$tmp"
+  exit "$code"
 }
 
 exec 9>>"$state/deploy.lock"
-locked=1
-flock -n 9 || locked=0
+flock -n 9 || { log "deploy refused (busy)"; exit 1; }
 previous=$(bounded 10 git rev-parse HEAD)
+[[ $previous =~ ^[0-9a-f]{40}$ ]] || exit 1
 marker=$state/deploy-served-sha
 serving=$(cat "$marker" || true)
 [[ $serving =~ ^[0-9a-f]{40}$ ]] || serving=""
 marked=$serving
 serving=${serving:-$previous}
-(( locked )) || refuse busy
 pin=${OMNISLASH_DEPLOY_SHA:-}
 request=${OMNISLASH_DEPLOY_REQUEST_FILE:-$state/deploy-request}
-if [[ -f $request ]]; then
-  requested=$(cat "$request") || refuse request
+request_id="" verified="" target_sha="" outcome=setup-error restoration=none
+# build, deployment decision, journey, smoke recording, journey start and finish
+candidate=("" "" "" "" "" "")
+recovery=("" "" "" "" "" "")
+parsed=$(read_request) || { log "invalid deployment request"; exit 1; }
+if [[ $parsed != absent ]]; then
+  read -r requested request_id <<<"$parsed"
+  if [[ -n $request_id ]]; then
+    [[ $TARGET == omnislash ]] || exit 1
+    began=""
+    trap 'trap - EXIT; rm -rf -- "$tmp"; exit 1' HUP INT QUIT TERM
+    trap finish EXIT
+    began=$(now)
+  fi
   rm "$request" || refuse request
+  if [[ -n $pin && -n $requested && $pin != "$requested" ]]; then refuse conflict; fi
   pin=${pin:-$requested}
 fi
 clean || refuse dirty
 GIT_TERMINAL_PROMPT=0 bounded 60 git fetch --prune origin main || refuse fetch
-target_sha=$(bounded 10 git rev-parse origin/main) || refuse revision
+resolved=$(bounded 10 git rev-parse origin/main) || refuse revision
+[[ $resolved =~ ^[0-9a-f]{40}$ ]] || refuse revision
+target_sha=$resolved
 if [[ -n $pin && ( ! $pin =~ ^[0-9a-f]{7,40}$ || $target_sha != "$pin"* ) ]]; then
   refuse pin 3
 fi
@@ -275,6 +421,12 @@ eligible=0
 if [[ $previous == "$target_sha" && $marked == "$target_sha" ]] &&
     bounded 10 systemctl is-active --quiet "$api" && bounded 10 systemctl is-active --quiet "$web"; then
   decision=$(now)
+  if [[ -n $request_id ]]; then
+    candidate[0]=failed
+    served "$target_sha" || refuse serving
+    candidate[0]=pass
+    verified=$target_sha
+  fi
 else
   bounded 10 git merge-base --is-ancestor "$previous" "$target_sha" || refuse history
   if [[ $TARGET == omnislash && $previous != "$target_sha" && $previous == "$marked" && ! -L $marker ]] &&
@@ -290,14 +442,20 @@ else
   build "$target_sha" || rollback build
   decision=$(now)
   restart || refuse restart
+  candidate[0]=failed
   served "$target_sha" || refuse serving
+  candidate[0]=pass
+  verified=$target_sha
   mark "$target_sha" || refuse marker
 fi
+candidate[1]=$decision
 record ok "$target_sha" "$decision"
 log "deployed $target_sha"
-if smoke candidate "$target_sha"; then exit 0; fi
+outcome=unverified
+if smoke candidate "$target_sha"; then outcome=pass; exit 0; fi
 if [[ $result == fail ]]; then
-  if recover; then log "recovery verified, original deployment failed"
+  outcome=failed
+  if recover; then restoration=verified; log "recovery verified, original deployment failed"
   else log "recovery unverified, operator intervention required"; fi
 else
   log "deployment unverified, investigate smoke"

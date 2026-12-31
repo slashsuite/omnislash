@@ -10,7 +10,8 @@
 // line, so the pin travels in a request file the script reads and deletes. The script still decides: a pin
 // that is not origin/main's tip refuses there, exactly as it does for the ssh kick.
 import { randomUUID } from "node:crypto";
-import { writeFileSync, renameSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, renameSync } from "node:fs";
 import type { Store } from "../db/store.ts";
 import {
 	DEFAULT_DEPLOY_REQUEST_FILE,
@@ -63,11 +64,42 @@ async function defaultRun(argv: readonly string[]): Promise<DeployCommandResult>
 	}
 }
 
-function writeRequest(path: string, sha: string | undefined): void {
-	// Always written, empty for no pin, so an unpinned kick cannot inherit a pin an older kick left behind.
-	const tmp = `${path}.${randomUUID()}.tmp`;
-	writeFileSync(tmp, sha === undefined ? "" : `${sha}\n`, { mode: 0o600 });
+type Kick = DeployRunRequest & { requestId?: string };
+
+function sync(path: string) {
+	const fd = openSync(path, "r");
+	try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+function checkPending(path: string) {
+	const info = lstatSync(path, { throwIfNoEntry: false });
+	if (info && (!info.isFile() || info.nlink !== 1 || info.size > 41 ||
+		!/^(?:[a-f0-9]{7,40})?\n?$/.test(readFileSync(path, "utf8")))) {
+		throw new ApiFault("refused", 409, "pending deployment request requires investigation");
+	}
+}
+
+function writeRequest(path: string, { sha, requestId }: Kick) {
+	const parent = dirname(path);
+	let content = sha === undefined ? "" : sha + "\n";
+	if (requestId) {
+		const dir = join(parent, "deploy-claims");
+		if (realpathSync(parent) !== resolve(parent)) throw Error();
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		const info = lstatSync(dir);
+		if (!info.isDirectory() || info.uid !== process.getuid!() || (info.mode & 0o7777) !== 0o700) throw Error();
+		const claim = join(dir, requestId);
+		content = JSON.stringify({ version: 1, requestId, sha });
+		writeFileSync(claim, content, { flag: "wx", mode: 0o600 });
+		sync(claim);
+		sync(dir);
+		sync(parent);
+	}
+	const tmp = path + "." + randomUUID() + ".tmp";
+	writeFileSync(tmp, content, { flag: "wx", mode: 0o600 });
+	sync(tmp);
 	renameSync(tmp, path);
+	sync(parent);
 }
 
 // OB-1926: one kick at a time. Two concurrent kicks could both read `inactive` before either start registered, and
@@ -75,14 +107,17 @@ function writeRequest(path: string, sha: string | undefined): void {
 // write and the start: the second kick runs its is-active after the first start has returned.
 let kickChain: Promise<unknown> = Promise.resolve();
 
-export function kickLiveDeploy(store: Store, req: DeployRunRequest, deps: DeployKickDeps = {}): Promise<DeployRunResponse> {
+export function kickLiveDeploy(store: Store, req: Kick, deps: DeployKickDeps = {}): Promise<DeployRunResponse> {
 	const next = kickChain.then(() => kickLiveDeployLocked(store, req, deps));
 	kickChain = next.catch(() => undefined);
 	return next;
 }
 
-async function kickLiveDeployLocked(store: Store, req: DeployRunRequest, deps: DeployKickDeps): Promise<DeployRunResponse> {
-	const { sha } = req;
+async function kickLiveDeployLocked(store: Store, req: Kick, deps: DeployKickDeps): Promise<DeployRunResponse> {
+	const { sha, requestId } = req;
+	if (requestId !== undefined && (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestId) || sha?.length !== 40)) {
+		throw new ApiFault("invalid_request", 400, "invalid deployment correlation");
+	}
 	if (sha !== undefined && !DEPLOY_SHA_RE.test(sha)) {
 		throw new ApiFault("invalid_request", 400, "'sha' must be a commit id (7-40 lowercase hex)");
 	}
@@ -94,6 +129,13 @@ async function kickLiveDeployLocked(store: Store, req: DeployRunRequest, deps: D
 	const requestFile = env[DEPLOY_REQUEST_FILE_ENV] || DEFAULT_DEPLOY_REQUEST_FILE;
 	const target = deployTarget(env);
 
+	checkPending(requestFile);
+	if (requestId && (target !== "omnislash" ||
+		lstatSync(join(dirname(requestFile), "deploy-claims", requestId), { throwIfNoEntry: false }) ||
+		lstatSync(join(dirname(requestFile), "deploy-results", requestId + ".json"), { throwIfNoEntry: false }))) {
+		throw new ApiFault("refused", 409, "deployment identity unavailable");
+	}
+	let published = false;
 	let reason: string;
 	try {
 		// `is-active` exits non-zero for every state but active, so its answer is stdout, not the code. A oneshot
@@ -104,18 +146,20 @@ async function kickLiveDeployLocked(store: Store, req: DeployRunRequest, deps: D
 		const state = checked.stdout.trim();
 		if (checked.timedOut) throw new Error(`systemctl is-active ${DEPLOY_UNIT} timed out after ${COMMAND_TIMEOUT_MS / 1000}s`);
 		if (!UNIT_STATES.has(state)) throw new Error(`systemctl is-active ${DEPLOY_UNIT} gave no known state (${JSON.stringify(state)}${checked.stderr.trim() ? `, ${checked.stderr.trim()}` : ""})`);
-		if (state === "activating" || state === "deactivating") {
+		if ((requestId && state !== "inactive" && state !== "failed") || state === "activating" || state === "deactivating") {
 			throw new ApiFault("refused", 409, "a live deploy is already running; run this again after it finishes (ob deploy status)");
 		}
-		writeRequest(requestFile, sha);
+		writeRequest(requestFile, req);
+		published = true;
 		const started = await run(DEPLOY_START_ARGV);
-		if (started.code === 0) return { kicked: true, target, ...(sha === undefined ? {} : { sha }) };
+		if (started.code === 0 && !(requestId && started.timedOut)) return { kicked: true, target, ...(sha === undefined ? {} : { sha }) };
 		reason = started.stderr.trim() || `exit ${started.code}`;
 	} catch (e) {
-		if (e instanceof ApiFault) throw e;
+		if (e instanceof ApiFault && !(requestId && published)) throw e;
 		reason = (e as Error).message;
 	}
-	// The request stays: a start that timed out may still have been queued, and a missing file means "no pin". A pin left behind can only refuse, and the next API kick overwrites it.
+	// A queued job may already have recorded its decision. Never supersede it.
+	if (requestId) throw new ApiFault("refused", 409, "deployment unresolved, investigate before further action");
 	await recordLiveRefused({ list: () => listDeploys(store), record: (input) => recordDeploy(store, input), target });
 	throw new ApiFault(
 		"refused",

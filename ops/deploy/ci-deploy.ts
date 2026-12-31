@@ -116,13 +116,13 @@ export function tick(c: Config, exec: Command, args: string[] = []): string {
 
   const path = c.dir + "/" + sha;
   const record = {
-    version: 1, sha, source: manual ? "manual" : "push",
+    version: 1, requestId: crypto.randomUUID(), sha, source: manual ? "manual" : "push",
     runId: run?.id ?? null, attempt: run?.run_attempt ?? null, time: new Date(c.now).toISOString(),
   };
   save(c.dir, path, JSON.stringify({ ...record, state: "intent" }));
   const post = exec([...curl, ...(c.resolve ? ["--resolve", c.resolve] : []),
     "--header", "@-", "--header", "Content-Type: application/json", "--data", JSON.stringify({ sha }),
-    api.origin + "/api/ob/deploys/run"], "Authorization: Bearer " + token + "\n");
+    api.origin + "/api/ob/deploys/run"], "Authorization: Bearer " + token + "\nX-Omnislash-Deploy-Request: " + record.requestId + "\n");
   const { status, body } = response(post);
   if ([6, 7].includes(post.code) || (status === 409 &&
     body?.error?.message === "a live deploy is already running; run this again after it finishes (ob deploy status)")) {

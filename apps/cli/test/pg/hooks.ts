@@ -1,4 +1,5 @@
-import { afterAll, afterEach } from "bun:test";
+import { afterAll, afterEach, beforeEach } from "bun:test";
+import { runnerProgress } from "./stall-observer.ts";
 import { sweepStalePgClusters } from "./cluster.ts";
 import { releasePgLeases, stopPgHarness } from "./harness.ts";
 
@@ -14,10 +15,15 @@ import { releasePgLeases, stopPgHarness } from "./harness.ts";
  */
 export function installPgTestHooks(): void {
   sweepStalePgClusters();
+  beforeEach(() => runnerProgress("test"));
   afterEach(async () => {
+    runnerProgress("drain");
     await releasePgLeases();
+    runnerProgress("between");
   });
   afterAll(async () => {
+    runnerProgress("shutdown");
     await stopPgHarness();
+    runnerProgress("finished");
   });
 }

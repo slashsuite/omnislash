@@ -1,5 +1,46 @@
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, writeSync } from "node:fs";
 import type { Cluster } from "./cluster.ts";
+
+// Separate process-local allowances. Charge child acknowledgements before spawn,
+// even if the child never starts. All records are fixed ASCII under 48 bytes.
+const budgets = { runner: 128 * 1024, observer: 128 * 1024 };
+type Runner = "enter" | "acquired" | "ready" | "error" | "test" | "drain" | "between" | "shutdown" | "finished";
+type Observer = "attempt" | "busy" | "clock" | "spawn" | "pipe" | "exit" | "disarm" | "reuse";
+
+function progress(source: "runner" | "observer", phase: Runner | Observer, ordinal = 0) {
+  const env = process.env;
+  const path = env.GITHUB_STEP_SUMMARY;
+  if (!budgets[source] || env.GITHUB_ACTIONS !== "true" || env.GITHUB_REPOSITORY !== "slashsuite/omnislash"
+    || env.MOON_PROJECT_ID !== "cli-db" || env.MOON_TASK_ID !== "test" || env.MOON_TARGET !== "cli-db:test"
+    || !path?.startsWith("/") || Buffer.byteLength(path) > 4096 || path.includes("\0")) return false;
+  const reserve = phase === "attempt" ? 48 : 0;
+  const exhausted = budgets[source] < 96 + reserve || ordinal > 99999;
+  const line = `pg-progress ${source} ${exhausted ? "exhausted" : phase}${source === "runner" ? " " + Math.min(ordinal, 99999) : ""}\n`;
+  budgets[source] = exhausted ? 0 : budgets[source] - line.length - reserve;
+  try {
+    const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    try {
+      if (fstatSync(fd).isFile()) {
+        const written = writeSync(fd, line);
+        // A partial marker must not absorb the next stall sample.
+        if (written > 0 && written < line.length) writeSync(fd, "\n");
+      }
+    } finally {
+      closeSync(fd);
+    }
+  } catch { /* Independent of stall sampling and test outcomes. */ }
+  return !exhausted;
+}
+
+let ordinal = 0;
+export function runnerProgress(phase: Runner) {
+  if (phase === "test" && ordinal < 100000) ordinal++;
+  progress("runner", phase, ordinal);
+}
+
+function mark(phase: Observer) {
+  return progress("observer", phase);
+}
 
 const stages = [
   "templateCreate", "templateConnect", "apply", "recorded", "bare", "cached",
@@ -83,15 +124,20 @@ export function observe(cluster?: Fixture) {
 }
 
 function startObserver(cluster: Fixture | undefined, phase: Phase) {
-  if (process.platform !== "linux" || emit || retiring) return idle;
+  if (process.platform !== "linux") return idle;
+  const report = mark("attempt");
+  if (emit || retiring) { mark("busy"); return idle; }
+  let failure: Observer = "clock";
   try {
     const start = performance.now();
     const boot = Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000;
-    if (!Number.isFinite(boot) || performance.now() - start > 25) return idle;
+    if (!Number.isFinite(boot) || performance.now() - start > 25) { mark("clock"); return idle; }
+    failure = "spawn";
     const summary = process.env.GITHUB_STEP_SUMMARY;
     const child = Bun.spawn(["/usr/bin/python3", "-I", "-S", "-c", observer], {
       env: {}, stdin: "pipe", stdout: "ignore", stderr: "inherit",
     });
+    failure = "pipe";
     child.unref();
     const sink = child.stdin;
     const elapsed = () => Math.round(performance.now() - start);
@@ -99,8 +145,9 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
     const limit = schedule[schedule.length - 1]! + 1000;
     let leaseLimit = 0;
     let count = 0;
-    const reaped = child.exited.then(idle, idle);
-    const close = () => {
+    let clockRejected = false;
+    const reaped = child.exited.then(code => { clockRejected = code === 65; }, idle);
+    const close = (reason: Observer = "disarm") => {
       if (emit !== send) return reaped;
       clearInterval(pulse);
       emit = undefined;
@@ -108,15 +155,18 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       attach = undefined;
       observedPid = undefined;
       try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* already closed */ }
-      retiring = reaped.finally(() => { retiring = undefined; });
+      retiring = reaped.then(() => {
+        if (!clockRejected) mark(reason);
+        retiring = undefined;
+      });
       return retiring;
     };
     const write = (fields: unknown[]) => {
       try {
         const written = sink.write(JSON.stringify(fields) + "\n");
-        if (typeof written !== "number") void written.catch(close);
-        void Promise.resolve(sink.flush()).catch(close);
-      } catch { void close(); }
+        if (typeof written !== "number") void written.catch(() => close("pipe"));
+        void Promise.resolve(sink.flush()).catch(() => close("pipe"));
+      } catch { void close("pipe"); }
     };
     const send: Emit = (stage, result, value, span) => {
       if (emit !== send || count++ >= 1024) return;
@@ -126,17 +176,23 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       if (elapsed() >= Math.max(limit, leaseLimit)) void close();
       else send("heartbeat", "end");
     }, 250).unref();
-    void child.exited.then(close, close);
+    void child.exited.then(
+      // The boot clock can reach the final deadline before the relative clock
+      // (10 ms uptime resolution plus the accepted 25 ms anchor read).
+      (code) => close(code === 0 && elapsed() + 35 >= Math.max(limit, leaseLimit) - 1000 ? "disarm" : "exit"),
+      () => close("exit"),
+    );
     observedPid = cluster?.pid;
     emit = send;
     attach = ({ pid, dir }) => {
       observedPid = pid;
       write([pid, dir]);
     };
-    write([process.pid, boot, cluster?.pid, cluster?.dir, summary && summary.length <= 4096 ? summary : null, phase, schedule]);
+    write([process.pid, boot, cluster?.pid, cluster?.dir, summary && summary.length <= 4096 ? summary : null, phase, schedule, report]);
     if (phase === "migration" && emit === send) {
       armLease = (name, fixture) => {
-        if (leaseLimit) return idle;
+        if (leaseLimit) { mark("busy"); return idle; }
+        mark("reuse");
         const at = elapsed();
         leaseLimit = at + schedules[name][0] + 1000;
         count = 0;
@@ -148,6 +204,7 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
           write([elapsed(), "disarm", null]);
           leaseLimit = 0;
           if (elapsed() >= limit) return close();
+          if (emit === send) mark("disarm");
         };
       };
     }
@@ -157,6 +214,7 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       if (phase !== "migration" || (elapsed() < 19_000 && !leaseLimit)) return close();
     };
   } catch {
+    mark(failure);
     return idle;
   }
 }
@@ -291,6 +349,20 @@ def health(out):
         out["backends"] = counts(s)
         out["query"] = "ok"
 
+def append(line):
+    if summary and os.path.isabs(summary) and os.path.isfile(summary):
+        try:
+            fd = os.open(summary,os.O_WRONLY|os.O_APPEND|os.O_NOFOLLOW|os.O_NONBLOCK)
+            try:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    written = os.write(fd,line)
+                    if 0 < written < len(line) and line.startswith(b"pg-progress "):
+                        os.write(fd,b"\n")
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
 def sample(window):
     out = dict(phase=window.phase,at=elapsed()-window.start,pid=pid if type(pid) is int else None,
                present=None,socket=None,query=None,backends=None)
@@ -312,16 +384,7 @@ def sample(window):
     line = ("pg-stall "+json.dumps(out,separators=(",",":"))+"\n").encode()
     if len(line)>4096:
         return
-    if summary and os.path.isabs(summary) and os.path.isfile(summary):
-        try:
-            fd = os.open(summary,os.O_WRONLY|os.O_APPEND|os.O_NOFOLLOW|os.O_NONBLOCK)
-            try:
-                if stat.S_ISREG(os.fstat(fd).st_mode):
-                    os.write(fd,line)
-            finally:
-                os.close(fd)
-        except OSError:
-            pass
+    append(line)
     if select.select([], [2], [], 0)[1]:
         try:
             os.write(2,line)
@@ -353,12 +416,19 @@ class Window:
 
 def run():
     global parent,boot,pid,root,summary
-    parent,boot,pid,root,summary,phase,schedule = json.loads(sys.stdin.buffer.readline(8192))
+    parent,boot,pid,root,summary,phase,schedule,*report = json.loads(sys.stdin.buffer.readline(8192))
     if phase not in ("migration","document","cleanup","export"):
         return
     limit = schedule[-1]+3000
-    if parent != os.getppid() or not -35 <= elapsed() < limit:
+    if parent != os.getppid():
         return
+    if not -35 <= elapsed() < limit:
+        if report == [True]:
+            append(b"pg-progress observer clock\n")
+            os._exit(65)
+        return
+    if report == [True]:
+        append(b"pg-progress observer ready\n")
     signal.alarm(limit//1000)
     primary = Window(phase,0,schedule)
     lease = None
