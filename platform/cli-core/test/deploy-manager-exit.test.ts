@@ -52,8 +52,14 @@ test("offline units preserve deployment handlers and isolate the inactive collec
   cpSync(join(root, "evidence/manager.conf"), join(root, unit + ".d/manager.conf"));
   cpSync(join(root, "evidence", template), join(root, template));
   writeFileSync(join(root, unit), deploy.replace(/^ExecStart=.*$/m, "ExecStart=/usr/bin/true"));
-  const result = Bun.spawnSync(["systemd-analyze", "verify", "--man=no", unit, template], {
-    cwd: root, env: { SYSTEMD_UNIT_PATH: root + ":" },
+  // Keep host units and their diagnostics out of the offline dependency graph.
+  for (const target of ["sysinit", "basic", "network-online"]) {
+    writeFileSync(join(root, target + ".target"), "[Unit]\nDefaultDependencies=no\n");
+  }
+  const result = Bun.spawnSync([
+    "systemd-analyze", "verify", "--man=no", "--generators=no", join(root, unit), join(root, template),
+  ], {
+    cwd: root, env: { SYSTEMD_UNIT_PATH: root },
   });
   expect(result.stderr.toString()).toBe("");
   expect(result.exitCode).toBe(0);
