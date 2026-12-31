@@ -87,6 +87,7 @@ case "\${0##*/} $*" in
     case "$MODE" in
       absent) echo '[]'; exit;;
       old) smoke=2025-12-30T00:00:00.000Z;;
+      impossible) smoke=2025-12-99T00:00:00.000Z;;
       different) current=$SHA;;
       rolled) status=rolled-back;;
     esac
@@ -157,6 +158,7 @@ case "\${0##*/} $*" in
       steps:("testHome form save intake projects scoping gate testSteering"|split(" ")|map({name:.,reached:true,completed:true}))
     } | if $step=="gate" then .steps[6].completed=false | .steps[7].reached=false | .steps[7].completed=false
         elif $step=="noConsoleErrors" then .violations=[{name:$step}] else . end' >"$file"
+    if [[ $MODE == invalid-json ]]; then sed -i 's/"cookie"/NaN/' "$file"; fi
     if [[ $MODE == public ]]; then chmod 644 "$file"; fi
     exit "$rc";;
 esac
@@ -275,7 +277,7 @@ for (const mode of ["fail", "rolled", "violation", "incomplete", "fail-write"]) 
 }
 
 for (const mode of ["shell", "dns", "timeout", "mismatch", "late", "stale", "corrupt", "missing", "huge",
-  "public", "former", "bad-exit", "recording"]) {
+  "invalid-json", "public", "former", "bad-exit", "recording"]) {
   test(`investigate without restoring on uncertain smoke (${mode})`, () => {
     const { sha, run } = fixture();
     const r = run(mode);
@@ -286,7 +288,7 @@ for (const mode of ["shell", "dns", "timeout", "mismatch", "late", "stale", "cor
   });
 }
 
-for (const mode of ["absent", "old", "different", "prior-build", "runtime", "dirty", "branch", "drift",
+for (const mode of ["impossible", "absent", "old", "different", "prior-build", "runtime", "dirty", "branch", "drift",
   "request", "superseded", "apps/cli/src/db/pg/migrations/schema", "apps/cli/src/db/store.ts",
   "ops/deploy/migrate.ts", ".bun-version", "bun.lock"]) {
   test(`confirmed failure needs safe ownership and compatible proof (${mode})`, () => {
@@ -341,4 +343,20 @@ test("missing served marker cannot authorize restoration", () => {
   expect(r.code).toBe(1);
   expect(r.log).toContain("manual recovery required");
   expect(r.calls).not.toContain("git reset");
+});
+
+test("a slow rebuild cannot run recovery beyond the unit budget", () => {
+  const { run, root, before } = fixture();
+  const clock = join(root, "clock");
+  // Advance the shell clock at the end of the restored build without sleeping.
+  writeFileSync(clock, `set -T
+trap 'if [[ $BASH_COMMAND == restart && -e $HOME/started ]]; then SECONDS=1180; fi' DEBUG
+`);
+  const r = run("fail", { BASH_ENV: clock });
+  expect(r.code).toBe(1);
+  expect(r.head).toBe(before);
+  expect(r.calls).toContain(`build ${before}`);
+  expect(r.log).toContain("budget exhausted");
+  expect(r.calls.match(/systemctl restart/g)).toHaveLength(1);
+  expect(r.calls).not.toContain("--result rolled-back");
 });

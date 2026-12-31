@@ -131,7 +131,8 @@ status_matches() {
   bounded 15 ob deploy status --json >"$tmp/status" &&
     jq -es --arg target "$TARGET" --arg host "$host" --arg unit "$api" --arg sha "$1" \
       --arg decision "$2" --arg now "$(now)" '
-      def stamp: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$");
+      def stamp: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$") and
+        (.[0:19] + "Z" | . == (fromdateiso8601 | todateiso8601));
       length == 1 and (.[0] | type == "array" and
         (map(select(.target == $target)) | length == 1 and (.[0] |
           .host == $host and .unit == $unit and .sha == $sha and
@@ -163,7 +164,7 @@ with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f
     require(stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.getuid())
     raw = file.read(16385)
     require(len(raw) <= 16384)
-    data = json.loads(raw, object_pairs_hook=unique)
+    data = json.loads(raw, object_pairs_hook=unique, parse_constant=lambda _: sys.exit(1))
 require(data["revision"] == sha and data["origin_host"] == host)
 for stamp in (data["started_at"], data["finished_at"]):
     require(datetime.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S.%fZ").isoformat(timespec="milliseconds")+"Z" == stamp)
