@@ -65,5 +65,5 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         sys.exit(1)

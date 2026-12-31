@@ -10,9 +10,10 @@ const line = sha + "\n";
 const proof = { attempt: 2, decision: "verified", runId: 42, sha };
 const account = (name: string, uid: string) => name + ":x:" + uid + ":100::/:/bin/false\n";
 const owner = account("omnislash", "51001");
-const recorder = account("omnislash-recorder", "51002");
+const readerUid = String(process.geteuid!());
+const recorderUid = readerUid === "51002" ? "51003" : "51002";
+const recorder = account("omnislash-recorder", recorderUid);
 
-// Intercept local account reads and capture the production call before mapping to same-user roots.
 const harness = `
 import builtins, datetime, fcntl, os, runpy, sys
 script, fault = sys.argv[1:]
@@ -40,7 +41,7 @@ def capture(pin, **kw):
     assert kw == dict(listener="/var/lib/omnislash-ci-deploy", state="/var/lib/omnislash",
                       manager="/var/lib/private/omnislash-deploy-evidence",
                       output="/var/lib/omnislash-deploy-decisions", journal=["/usr/bin/journalctl"],
-                      owner=51001, recorder=51002)
+                      owner=51001, recorder=${recorderUid})
     uid = os.geteuid()
     if fault == "busy":
         lock = read("listener/lock", "rb")
@@ -90,21 +91,37 @@ function staged() {
 
 test("isolated script rejects arguments and malformed frames silently", () => {
   const { script, cwd, env } = staged();
+  const guard = `
+import os, runpy, signal, sys
+sys.argv = sys.argv[1:]
+def audit(event, args):
+    if event == "open" and args[0] == "/etc/passwd":
+        os._exit(99)
+sys.addaudithook(audit)
+def interrupt(fd, size):
+    signal.raise_signal(signal.SIGINT)
+`;
   for (const input of ["", sha, sha.toUpperCase() + "\n", sha + "\r\n", sha.slice(1) + "\n",
     "é" + sha.slice(2) + "\n", line + "\0", line + line, line + "x".repeat(4096), line]) {
     const args = input === line ? ["/tmp/ignored"] : [];
-    const p = Bun.spawnSync([...python, script, ...args], { cwd, env, stdin: Buffer.from(input) });
-    expect(p.exitCode).toBe(1);
-    expect(p.stdout.length + p.stderr.length).toBe(0);
+    for (const prefix of [[], ["-c", guard + 'runpy.run_path(sys.argv[0], run_name="__main__")']]) {
+      const p = Bun.spawnSync([...python, ...prefix, script, ...args], { cwd, env, stdin: Buffer.from(input) });
+      expect(p.exitCode).toBe(1);
+      expect(p.stdout.length + p.stderr.length).toBe(0);
+    }
   }
+  const interrupted = guard + 'os.read = interrupt\nrunpy.run_path(sys.argv[0], run_name="__main__")';
+  const p = Bun.spawnSync([...python, "-c", interrupted, script], { cwd, env: {} });
+  expect(p.exitCode).toBe(1);
+  expect(p.stdout.length + p.stderr.length).toBe(0);
 });
 
 test("local identities must be unambiguous and the static recorder dedicated", () => {
   const f = staged();
   const valid = owner + recorder;
   for (const rows of [owner, recorder, valid + owner, valid + recorder, valid + "bad\n",
-    valid + account("alias", "51002"), valid + account("other", "051002"), valid.slice(0, -1),
-    ...["", "0", "65534", "61184", "62000", "65519", "51001", String(process.getuid!()),
+    valid + account("alias", recorderUid), valid + account("other", "051002"), valid.slice(0, -1),
+    ...["", "0", "65534", "61184", "62000", "65519", "51001", readerUid,
       "051002", "+51002", "51002 ", "4294967295"].map(id => owner + account("omnislash-recorder", id))]) {
     f.put("accounts", rows);
     f.runReader("identity");
