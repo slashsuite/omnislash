@@ -572,6 +572,16 @@ describe("step summary tail", () => {
     } finally { stop(); }
   });
 
+  test("already released entries still count toward the next callback index", () => {
+    writeFileSync(path, "");
+    const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect);
+    try {
+      append("pg-progress runner drain 1\nD1.1T+\nD1.2T-\nD1.3I+\nD1.4I-\nD1.5S+\nD1.6S-\nD1.7T+\n");
+      expect(JSON.parse(lines.at(-1)!.slice("pg-progress-live ".length)).lastDrain)
+        .toMatchObject({ kind: "tracked", index: 4, edge: "begin" });
+    } finally { stop(); }
+  });
+
   test("return survives between, but stale drains and capped input lose their last transition", () => {
     writeFileSync(path, "");
     let now = 0;

@@ -108,8 +108,9 @@ function drainReader(generation: number) {
           retirementFailed = code === "F";
         }
         if (code === "R" && edge === "-" && (resetFailed || (completed && !completed.startsWith("BAKH")))) return;
-        if (code === "I" && edge === "-" && completed !== "CD") return;
-        if (code === "S" && edge === "-" && completed !== "W") return;
+        // An earlier callback can release a later entry in the snapshot.
+        // Its idempotent callback then completes without any substeps.
+        if (code === "I" && edge === "-" && completed && completed !== "CD") return;
         callback = "";
       }
     } else {

@@ -564,6 +564,24 @@ test("drain follows actual release order, including empty, independent and rejec
   } finally { untrack(); }
 }, PG_BUDGET);
 
+test("a tracked release can finish later entries in the drain snapshot", async () => {
+  const events: string[] = [];
+  let releaseBoth = async () => {};
+  const untrack = trackPgRelease(() => releaseBoth());
+  try {
+    const db = await freshPgDatabase({ empty: true });
+    const lease = await freshPgStore();
+    releaseBoth = async () => {
+      await db.drop();
+      await lease.release();
+    };
+    await releasePgLeases((kind, edge) => { events.push(kind + edge); });
+    expect(events).toEqual([
+      "tracked+", "tracked-", "independent+", "independent-", "reset+", "reset-", "store+", "store-",
+    ]);
+  } finally { untrack(); }
+}, PG_BUDGET);
+
 test.skipIf(process.platform !== "linux")("observer expiry cannot finish a held cleanup callback", async () => {
   const root = mkdtempSync(join(tmpdir(), "pg-expiry-"));
   const path = join(root, "summary");
