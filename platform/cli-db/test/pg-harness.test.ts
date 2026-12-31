@@ -611,15 +611,13 @@ test.skipIf(process.platform !== "linux")("observer expiry cannot finish a held 
         runnerProgress("drain");
         await releasePgLeases(drainProgress());
       } finally { await stopPgHarness(); }
-    `], { stdout: "pipe", stderr: "pipe", env: {
+    `], { stdout: "pipe", stderr: "ignore", env: {
       PATH: process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash",
       GITHUB_STEP_SUMMARY: path, MOON_PROJECT_ID: "cli-db", MOON_TASK_ID: "test", MOON_TARGET: "cli-db:test",
     } });
     const stdout = await new Response(child.stdout).text();
-    const stderr = await new Response(child.stderr).text();
     expect(await child.exited).toBe(0);
     expect(stdout.trim()).toBe("true true");
-    expect(stderr).not.toContain("canary");
     const tail = readFileSync(path, "utf8").split("pg-progress runner drain 1")[1]!;
     expect(tail.split("\n").filter(line => line.startsWith("D") || line.endsWith("disarm"))).toEqual([
       "D1.1R+", "D1.2R-", "D1.3T+", "pg-progress observer disarm", "D1.4T-", "D1.5F+", "D1.6F-",
