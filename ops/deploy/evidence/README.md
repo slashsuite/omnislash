@@ -137,8 +137,28 @@ lock. Only OK permits return of pristine facts. Failure leaves the attempt
 unresolved even with visible output. No fallback or retry is permitted.
 
 Completion confers no publication authority. Separate checks do not form an
-atomic snapshot. Manager evidence, independent journal proof, real identity
-separation, containment and integrated publication remain separate work.
+atomic snapshot. Real identity separation,
+journal visibility, containment and integrated publication remain separate work.
+
+## Offline mediated reconciliation
+
+Run `bun test platform/cli-core/test/deploy-mediated.test.ts` on Linux.
+The unstaged library `evidence.mediated.reconcile(sha, *, listener, manager,
+reader, owner, recorder, output, now, journal, deadline)` takes ownership of
+both connected sockets even on refusal. Supply the channels above, three
+distinct static UID pins, a private reader-owned output path, trusted UTC
+time and a synthetic journal command. One absolute monotonic deadline must
+be in the future and within eight seconds of entry. It bounds success through
+cleanup. A supervisor must still enforce termination.
+
+Under the listener lock the reader checks the recorder session against the
+receipt and validates journal completion before staging the decision. READY
+allows durable commit. Recorder CHECK and OK precede listener FINAL and OK.
+The reader rechecks pinned output after that last reply and returns only
+`sha`, `runId`, `attempt` and `decision` after cleanup. Any failure returns
+`None`. Leave visible output in place. Even identical replay requires a
+fresh transaction. Separate acknowledgements cannot prove an atomic snapshot
+or authorize publication. No launcher or live journal is connected.
 
 ## Offline attempt reconciliation
 
