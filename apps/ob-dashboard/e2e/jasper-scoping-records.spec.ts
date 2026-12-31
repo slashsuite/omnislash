@@ -48,16 +48,19 @@ for (const workspace of ["live", "test"]) {
     }
     await select("Requirements", 0);
     await target(button("+ Add"));
+    await expect(page.getByRole("region", { name: "Requirements" }).getByText(/complete/i)).toHaveCount(0);
     await capture("first", "Unanswered");
     const yes = privacy.getByRole("radio", { name: "Yes" });
     await yes.focus();
     await page.keyboard.press("Space");
     await expect(yes).toBeChecked();
+    await expect(privacy.getByText("Unsaved answer: Yes")).toBeVisible();
     await capture("pending", "Unanswered");
     await page.keyboard.press("Tab");
     await expect(button("Save answer")).toBeFocused();
     await page.keyboard.press("Enter");
     await capture("yes", "Yes");
+    await expect(privacy.getByText(/Unsaved answer/)).toHaveCount(0);
     await privacy.getByRole("radio", { name: "Unsure" }).check();
     await press("Save answer");
     await capture("changed", "Unsure");

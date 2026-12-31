@@ -40,6 +40,7 @@ describe("ScopingPage", () => {
       }} />;
     const { rerender } = render(page("first"));
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    expect(screen.getByText("Unsaved answer: Yes")).toBeTruthy();
     rerender(page("second"));
     fireEvent.click(screen.getByRole("radio", { name: "No" }));
     fireEvent.click(screen.getByRole("button", { name: "Save answer" }));
@@ -117,12 +118,16 @@ describe("ScopingPage", () => {
     expect(screen.getByText("Waiting on: PM")).toBeTruthy();
   });
 
-  it("shows the Draft label only while coverage is a draft", () => {
+  it("shows requirement coverage only when there are requirements to assess", () => {
+    render(<ScopingPage register="requirements" view={view({ coverage: "complete", requirements: [] })} />);
+    expect(screen.getByText("No entries yet")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Requirements" })).queryByText(/complete/i)).toBeNull();
+    cleanup();
     render(<ScopingPage register="requirements" view={view()} />);
-    expect(screen.getByText("Draft").dataset.status).toBe("wait");
+    expect(screen.getByText("Draft coverage").dataset.status).toBe("wait");
     cleanup();
     render(<ScopingPage register="requirements" view={view({ coverage: "complete" })} />);
-    expect(screen.getByText("Complete").dataset.status).toBe("ok");
+    expect(screen.getByText("Coverage complete").dataset.status).toBe("ok");
   });
 
   it("shows the scope counts and the showing line", () => {

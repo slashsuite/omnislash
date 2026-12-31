@@ -135,7 +135,9 @@ function RegisterList({ savePrivacy, owner: initialOwner, view, register, editor
   return <section aria-label={labels[register]} className={"min-w-0 text-base [overflow-wrap:anywhere] " + layout}>
     <div className="flex flex-wrap items-center gap-3">
       <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{register === "acceptance" ? "Acceptance criteria" : labels[register]}</h2>
-      {register === "requirements" && (view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>)}
+      {register === "requirements" && view.requirements.some(row => row.priority !== "could") &&
+        (view.coverage === "draft" ? <StatusPill tone="wait">Draft coverage</StatusPill> :
+          <StatusPill tone="ok">Coverage complete</StatusPill>)}
       {all.length > 0 && <p role="status" className="text-sm">
         {register === "scope" && `${view.scopeCounts.in} In · ${view.scopeCounts.out} Out · `}
         Showing {visible.length} of {all.length}{hasOwner && !owners.length && " · No owners recorded"}
