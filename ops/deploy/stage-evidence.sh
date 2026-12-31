@@ -45,21 +45,26 @@ for name in payload.values():
     if not source.is_file():
         sys.exit(f"Missing or nonregular source: {source}")
 
-os.umask(0o022)
+# Default ACLs can override the umask, including on intermediate directories.
 root.mkdir()
 root.chmod(0o755)
 records = []
 for relative, name in sorted(payload.items()):
     target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
+    directory = root
+    for component in Path(relative).parent.parts:
+        directory /= component
+        directory.mkdir(exist_ok=True)
+        directory.chmod(0o755)
     data = (script.parent / name).read_bytes()
     with target.open("xb") as out:
         out.write(data)
+    target.chmod(0o644)
     records.append(f"{hashlib.sha256(data).hexdigest()}  {relative}\n")
 
-# Publish only after the final write and close both succeed.
 pending = root / ".SHA256SUMS.tmp"
 with pending.open("x", encoding="ascii") as out:
     out.writelines(records)
+pending.chmod(0o644)
 pending.rename(root / "SHA256SUMS")
 PY
