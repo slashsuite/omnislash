@@ -81,7 +81,7 @@ function staged() {
     expect(readFileSync(f.path("calls"), "utf8")).toBe(fault === "identity" ? "" : line);
     expect(reconciliation(() => ({
       exitCode: result.exitCode, signal: result.signalCode ?? null, eof: result.success,
-      timedOut: result.exitedDueToTimeout, overflow: result.exitedDueToMaxBuffer,
+      timedOut: result.exitedDueToTimeout !== false, overflow: result.exitedDueToMaxBuffer !== false,
       stdout: result.stdout, stderr: result.stderr,
     }))()).toEqual(success ? proof : null);
   }
