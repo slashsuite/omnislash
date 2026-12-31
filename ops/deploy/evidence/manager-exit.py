@@ -46,7 +46,9 @@ def resync(directory, name, facts):
         check_private(existing.fileno(), stat.S_IFREG | 0o600)
         data = existing.read(1024)
         stamp = json.loads(data)["recordedAt"]
-        datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
+        fmt = "%Y-%m-%dT%H:%M:%SZ"
+        if datetime.strptime(stamp, fmt).strftime(fmt) != stamp:
+            raise ValueError
         if data != encode(dict(facts, recordedAt=stamp)):
             raise ValueError
         os.fsync(existing.fileno())

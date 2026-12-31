@@ -36,12 +36,15 @@ test("offline units preserve deployment handlers and isolate the inactive collec
     "ProtectHome=yes", "SystemCallFilter=~@network-io", "NoNewPrivileges=yes",
     "InaccessiblePaths=-/opt/omnislash -/etc/omnislash -/run/credentials",
     "ExecStart=/usr/bin/python3 -I /usr/local/lib/omnislash-deploy/manager-exit.py",
-  ]) expect(service.split("\n")).toContain(line);
+  ]) {
+    const key = line.split("=")[0];
+    const settings = service.split("\n").filter(value => value.split("=")[0]?.trim() === key);
+    expect(settings).toEqual([line]);
+  }
   expect(service).not.toMatch(/Environment|Credential|\[Install\]/);
   mkdirSync(join(root, unit + ".d"));
   cpSync(join(root, "evidence/manager.conf"), join(root, unit + ".d/manager.conf"));
   cpSync(join(root, "evidence", template), join(root, template));
-  // Only the deployment executable needs a stand-in for offline verification.
   writeFileSync(join(root, unit), deploy.replace(/^ExecStart=.*$/m, "ExecStart=/usr/bin/true"));
   const result = Bun.spawnSync(["systemd-analyze", "verify", "--man=no", unit, template], {
     cwd: root, env: { SYSTEMD_UNIT_PATH: root + ":" },
@@ -138,6 +141,9 @@ original = original.replace(json.loads(original)["recordedAt"].encode(), b"2000-
 path.write_bytes(original)
 run(winner, 0)
 assert path.read_bytes() == original
+path.write_bytes(original.replace(b"2000-01-01T00:00:00Z", b"2000-1-1T0:0:0Z"))
+run(winner, 1)
+path.write_bytes(original)
 path.chmod(0o644)
 run(winner, 1)
 path.chmod(0o600)
