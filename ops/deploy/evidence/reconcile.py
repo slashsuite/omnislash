@@ -9,7 +9,7 @@ import select
 import stat
 import subprocess
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 
 UNIT = "omnislash-deploy.service"
@@ -247,22 +247,42 @@ class Evidence(ExitStack):
         finally:
             os.close(scan)
 
-    def publish(self, output, result, listener):
+    @contextmanager
+    def prepare_output(self, output, result):
+        """Stage a validated decision in this Evidence's pinned private directory."""
         name = "{sha}-{runId}-{attempt}.json".format(**result)
         data = (json.dumps(result, sort_keys=True) + "\n").encode()
         with os.fdopen(os.open(".", os.O_TMPFILE | os.O_WRONLY, 0o600, dir_fd=output), "wb") as tmp:
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
-            self.check_reservation(listener, result["sha"])
+            available = True
+
+            def commit():
+                nonlocal available
+                require(available)
+                available = False
+                self.check()
+                try:
+                    os.link(f"/proc/self/fd/{tmp.fileno()}", name, dst_dir_fd=output)
+                except FileExistsError:
+                    pass
+                fd = self.open(output, name, os.geteuid())
+                require(os.read(fd, len(data) + 1) == data)
+                os.fsync(fd)
+                os.fsync(output)
+                self.check()
+                return True
+
             try:
-                os.link(f"/proc/self/fd/{tmp.fileno()}", name, dst_dir_fd=output)
-            except FileExistsError:
-                pass
-            fd = self.open(output, name, os.geteuid())
-            require(os.read(fd, len(data) + 1) == data)
-            os.fsync(fd)
-            os.fsync(output)
+                yield commit
+            finally:
+                available = False
+
+    def publish(self, output, result, listener):
+        with self.prepare_output(output, result) as commit:
+            self.check_reservation(listener, result["sha"])
+            require(commit() is True)
             self.check_reservation(listener, result["sha"])
             return result
 
