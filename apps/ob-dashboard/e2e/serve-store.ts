@@ -327,7 +327,7 @@ export async function serveStore(store: Store, port: number, domain: string, opt
               .where(or(eq(e.type, "release.refused"),
                 sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`))
               .orderBy(sql`1 desc`).limit(1);
-            if (!latest?.payload.includes("PRJ-14/R1")) throw new Error("Missing positional journal control");
+            if (!latest?.payload?.includes("PRJ-14/R1")) throw new Error("Missing positional journal control");
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
             if (!mixed.some(row => row.source === "jasper")) throw new Error("Missing mixed journal control");
