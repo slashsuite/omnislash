@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, statSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { kickLiveDeploy } from "../../../apps/cli/src/api/deploy-kick.ts";
+import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { migrate } from "../../../ops/deploy/migrate.ts";
 
 test("migration opens the local store with migrations enabled and closes it", async () => {
@@ -80,6 +82,7 @@ case "\${0##*/} $*" in
   'bun install '*)
     [[ $MODE != dependencies || ! -e $HOME/started ]];;
   'bun -e '*)
+    [[ $MODE != wrong-build ]] || exit 1
     [[ $MODE != prior-build || -e $HOME/started || \${!#} != "$BEFORE" ]] || exit 1
     if [[ $MODE == served && -e $HOME/started && \${!#} == "$BEFORE" ]]; then exit 1; fi;;
   'ob deploy status --json')
@@ -360,4 +363,165 @@ trap 'if [[ $BASH_COMMAND == restart && -e $HOME/started ]]; then SECONDS=1180; 
   expect(r.log).toContain("budget exhausted");
   expect(r.calls.match(/systemctl restart/g)).toHaveLength(1);
   expect(r.calls).not.toContain("--result rolled-back");
+});
+
+const invocationId = "a".repeat(32);
+function submit(f: ReturnType<typeof fixture>, pin = f.sha, requestId: string = crypto.randomUUID()) {
+  const request = join(f.root, "deploy-request");
+  const path = join(f.root, "deploy-results", requestId + ".json");
+  writeFileSync(request, JSON.stringify({ version: 1, requestId, sha: pin }), { mode: 0o600 });
+  return { request, path, requestId, run(mode = "", env = {}) {
+    return f.run(mode, { INVOCATION_ID: invocationId, ...env });
+  }, result(code: number, log: string) {
+    expect(log.trim().split("\n").at(-1)).toBe(`deploy-complete request=${requestId} exit=${code}`);
+    expect(statSync(join(f.root, "deploy-results")).mode & 0o777).toBe(0o700);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(statSync(path).nlink).toBe(1);
+    const raw = readFileSync(path, "utf8");
+    expect(raw).not.toMatch(/trace|cookie|fixture|report|private/);
+    const result = JSON.parse(raw);
+    expect(result).toMatchObject({ version: 1, requestId, invocationId, requestedSha: pin, exit: code,
+      target: "omnislash", unit: "omnislash-deploy.service" });
+    return result;
+  } };
+}
+
+test("two starts of one build require independent fresh evidence including unchanged serving", () => {
+  const f = fixture();
+  const paths = new Set<string>();
+  for (const mode of ["", "", "wrong-build"]) {
+    const job = submit(f);
+    const { code, log, calls } = job.run(mode);
+    expect(code).toBe(mode ? 1 : 0);
+    expect(calls).toContain("page " + f.sha);
+    const result = job.result(code!, log);
+    paths.add(job.path);
+    expect(result.resolvedSha).toBe(f.sha);
+    if (mode) {
+      expect(result.candidate.build).toBe("failed");
+      expect(result.servingSha).toBeNull();
+      expect(calls).not.toContain("--test-journey");
+    } else {
+      expect(result).toMatchObject({ servingSha: f.sha, outcome: "pass", candidate: {
+        sha: f.sha, build: "pass", journey: "pass", recording: "recorded", startedAt: result.startedAt, finishedAt: result.finishedAt,
+      } });
+    }
+  }
+  expect(paths.size).toBe(3);
+});
+
+for (const [mode, outcome, journey, recording, restoration] of [
+  ["fail-write", "failed", "fail", "failed", "verified"],
+  ["restore", "failed", "fail", "recorded", "failed"],
+  ["twice", "failed", "fail", "recorded", "failed"],
+  ["incompatible", "failed", "fail", "recorded", "unsafe"],
+  ["recording", "unverified", "pass", "failed", "none"],
+  ["corrupt", "unverified", "missing", "recorded", "none"],
+  ["stale", "unverified", "missing", "recorded", "none"],
+  ["deploy-write", "setup-error", null, null, "none"],
+] as const) test("terminal evidence separates candidate and recovery for " + mode, () => {
+  const f = fixture(mode === "incompatible" ? "bun.lock" : undefined);
+  const job = submit(f);
+  const { code, log } = job.run(mode);
+  expect(code).toBe(1);
+  const result = job.result(1, log);
+  expect(result).toMatchObject({ outcome, candidate: { journey, recording }, recovery: { outcome: restoration } });
+  if (restoration === "verified") expect(result).toMatchObject({
+    servingSha: f.before, recovery: { sha: f.before, build: "pass", journey: "pass", recording: "recorded" },
+  });
+  if (mode === "twice") expect(result.recovery.journey).toBe("fail");
+});
+
+test("busy, setup failure and malformed requests leave pending evidence untouched", () => {
+  const f = fixture();
+  const job = submit(f);
+  const original = readFileSync(job.request, "utf8");
+  const clock = join(f.root, "busy");
+  writeFileSync(clock, 'exec 8>>"$HOME/deploy.lock"; /usr/bin/flock -n 8 || exit 1; unset BASH_ENV');
+  for (const env of [{ BASH_ENV: clock }, { OMNISLASH_PG_URL: "private" }, { INVOCATION_ID: "" }]) {
+    const r = job.run("", env);
+    expect(r.code).toBe(1);
+    expect(r.calls).not.toContain("ob deploy record");
+    expect(r.log).not.toContain("deploy-complete");
+    expect(readFileSync(job.request, "utf8")).toBe(original);
+  }
+  for (const invalid of ["{", "bad pin", original.replace("version", "extra"), original.replace("{", '{"version":1,')]) {
+    writeFileSync(job.request, invalid);
+    expect(job.run().code).toBe(1);
+    expect(readFileSync(job.request, "utf8")).toBe(invalid);
+    expect(existsSync(job.path)).toBe(false);
+  }
+  writeFileSync(job.request, original);
+  const r = job.run("", { OMNISLASH_DEPLOY_SHA: f.before });
+  expect(r.code).toBe(1);
+  expect(job.result(1, r.log).outcome).toBe("conflict");
+  expect(r.calls).not.toContain("bun install");
+});
+
+test("stale pin is a reported refusal even though systemd accepts its exit", () => {
+  const f = fixture();
+  const job = submit(f, f.before);
+  const r = job.run();
+  expect(r.code).toBe(3);
+  expect(job.result(3, r.log)).toMatchObject({ outcome: "stale", resolvedSha: f.sha, servingSha: null });
+});
+
+for (const intended of [0, 3]) test("sync failure invalidates visible receipt for intended exit " + intended, () => {
+  const f = fixture();
+  const pin = intended ? f.before : f.sha;
+  const job = submit(f, pin);
+  writeFileSync(join(f.root, "sitecustomize.py"), `
+import os, stat
+sync = os.fsync
+def fail_directory(fd):
+    if stat.S_ISDIR(os.fstat(fd).st_mode): raise OSError()
+    sync(fd)
+os.fsync = fail_directory
+`);
+  const r = job.run("", { PYTHONPATH: f.root });
+  expect(r.code).toBe(1);
+  expect(r.calls).not.toContain("git reset");
+  expect(r.log).not.toContain("deploy-complete");
+  const raw = readFileSync(job.path, "utf8");
+  expect(JSON.parse(raw).exit).toBe(intended);
+  const replay = submit(f, pin, job.requestId).run();
+  expect(replay.code).toBe(1);
+  expect(replay.log).not.toContain("deploy-complete");
+  expect(readFileSync(job.path, "utf8")).toBe(raw);
+});
+
+test("unsafe result directory and interrupted publication never supply a result", () => {
+  for (const unsafe of [true, false]) {
+    const f = fixture();
+    const job = submit(f);
+    if (unsafe) symlinkSync(f.root, join(f.root, "deploy-results"));
+    else writeFileSync(join(f.root, "sitecustomize.py"), "import os\nlink = os.link\nos.link = lambda *args: os._exit(1) if str(args[1]).endswith('.json') else link(*args)\n");
+    const r = job.run("", unsafe ? {} : { PYTHONPATH: f.root });
+    expect(r.code).toBe(1);
+    expect(r.log).not.toContain("deploy-complete");
+    expect(existsSync(job.path)).toBe(false);
+  }
+});
+
+for (const mode of ["accepted", "timeout", "error"]) test("installed result precedes start reply " + mode, async () => {
+  const f = fixture();
+  const requestId = crypto.randomUUID();
+  let completed = false;
+  const kick = kickLiveDeploy({} as Store, { requestId, sha: f.sha }, {
+    env: { OMNISLASH_API_DEPLOY_ENABLED: "1", OMNISLASH_DEPLOY_REQUEST_FILE: join(f.root, "deploy-request") },
+    run: async args => {
+      if (args[1] === "is-active") return { code: 3, stdout: "inactive", stderr: "" };
+      const r = f.run("fail-write", { INVOCATION_ID: invocationId });
+      expect(r.code).toBe(1);
+      expect(r.log).toContain(`deploy-complete request=${requestId} exit=1`);
+      const receipt = JSON.parse(readFileSync(join(f.root, "deploy-results", requestId + ".json"), "utf8"));
+      expect(receipt).toMatchObject({ requestId, requestedSha: f.sha, servingSha: f.before,
+        candidate: { journey: "fail", recording: "failed" }, recovery: { outcome: "verified" } });
+      completed = true;
+      return { code: mode === "error" ? 1 : 0, timedOut: mode === "timeout", stdout: "", stderr: "" };
+    },
+  });
+  if (mode === "accepted") expect(await kick).toMatchObject({ kicked: true });
+  else await expect(kick).rejects.toThrow("deployment unresolved");
+  expect(completed).toBe(true);
 });
