@@ -133,7 +133,11 @@ def run(fault):
     code = "fault = " + repr(fault) + "\n" + child
     with subprocess.Popen([sys.executable, "-I", "-B", "-c", code], env={},
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-        out, err = proc.communicate(r.encode(request, deadline), timeout=3)
+        try:
+            out, err = proc.communicate(r.encode(request, deadline), timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise
         assert proc.returncode == 0 and not out and not err, (fault, out, err)
     for i, server in enumerate(servers):
         if fault != "input" and (not i or fault not in (paths[0], "missing")):
