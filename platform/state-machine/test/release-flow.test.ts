@@ -514,3 +514,11 @@ it("names the affected dependents in the evidence recheck only when the evidence
     gaps: ["E1 needs confirmation for F2, AC1"],
   });
 });
+
+it("uses a current discovery result only for the discovery check", () => {
+  const start = move("start_discovery", "sponsor", "2026-12-03");
+  const ready = { ...dec3, popia: [], discoveryAllowed: true };
+  expect(decideFlow("intake", start, ready)).toEqual(to("current_process"));
+  expect(decideFlow("intake", start, { ...dec3, discoveryAllowed: false })).toMatchObject(guard);
+  expect(decideFlow("intake", start, { ...ready, sensitiveDataPassed: false })).toMatchObject(guard);
+});

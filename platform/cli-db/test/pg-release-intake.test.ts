@@ -1,3 +1,4 @@
+import { discoveryStory } from "../../../apps/cli/test/discovery-decision-story.ts";
 import { reviewStory } from "../../../apps/cli/test/intake-review-story.ts";
 import { test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
@@ -31,6 +32,23 @@ test(
     });
     try {
       await reviewStory(store);
+    } finally {
+      await store.close?.();
+    }
+  },
+  spawnBudget(3),
+);
+
+test(
+  "Postgres binds discovery decisions to current scope and independent review",
+  async () => {
+    const lease = await leaseRealPgDb();
+    const store = await openStore({
+      kind: "postgres",
+      connection: lease.options as unknown as Record<string, unknown>,
+    });
+    try {
+      await discoveryStory(store);
     } finally {
       await store.close?.();
     }

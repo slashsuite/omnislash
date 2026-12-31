@@ -1,3 +1,5 @@
+import { discoveryHistory, saveDiscovery } from "../src/discovery-decision.ts";
+import { fictional } from "./discovery-decision-story.ts";
 import { saCalendar } from "../src/sa-holidays.ts";
 import { eq } from "drizzle-orm";
 import { expect } from "bun:test";
@@ -216,6 +218,20 @@ export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
   date = "2026-12-08";
   expect(await allowed(2)).toBe(true);
   expect(await staffCollectionAllowed(s, { ...scope, rule, revision: 2 })).toBe(false);
+  if (scenario === "lifecycle") {
+    const { revision, expected, version } = await discoveryHistory(s, directory, pm, scope);
+    await saveDiscovery(s, directory, pm, { ...scope, revision, expected, version,
+      decision: { answer: "no", scope: fictional, reason: "Fictional only" } });
+    expect(await allowed(2)).toBe(false);
+    await expect(write(2, { action: "collect" }, pm)).rejects.toThrow();
+    await saveDiscovery(s, directory, pm, { ...scope, revision, expected, version: version + 1,
+      decision: { answer: "yes", scope: { ...fictional, use: "Timing", additional: "yes" },
+        information: "Staff times", purpose: "Measure delays", selected: ["POP-2"] } });
+    expect(await allowed(2)).toBe(false);
+    await recordItem(s, scope, "POP-2", { applicable: false, reason: "Synthetic" }, manager, 1);
+    await signItem(s, scope, "POP-2", { decision: "not_applicable" }, { email: "io@example.test", roles: ["io"], session: true }, 2);
+    expect(await allowed(2)).toBe(true);
+  }
   await write(2, { action: "collect" }, pm);
   await expect(write(3, { action: "unused" }, pm)).rejects.toThrow();
   await write(3, { action: "contest" }, pm);

@@ -2,22 +2,8 @@ import { UsageError } from "./errors.ts";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 
-export const POPIA = {
-  "POP-1": "Accountability",
-  "POP-2": "Processing limitation",
-  "POP-3": "Purpose and retention",
-  "POP-4": "Further processing",
-  "POP-5": "Information quality",
-  "POP-6": "Openness",
-  "POP-7": "Security and operators",
-  "POP-8": "Data subject participation",
-  "POP-9": "Special personal information (s26 to 33)",
-  "POP-10": "Prior authorisation (s57 tests, s58 outcome where triggered)",
-  "POP-11": "Cross-border transfer (s72)",
-  "POP-12": "Security compromise readiness (s22): the incident plan",
-  "POP-13": "Children (s34 and 35)",
-  "POP-14": "Reference to the IO's impact assessment covering the project (regulation 4(1)(b)) and its safeguards",
-} as const;
+import { POPIA, discoveryResult } from "./discovery-evidence.ts";
+export { POPIA };
 const ids = Object.keys(POPIA);
 type Release = { initiative: string; release: string };
 type Role = "pm" | "io" | "deputy_io" | "project_deputy";
@@ -160,9 +146,24 @@ export async function reopenItems(store: Store, rel: Release, revisions: Record<
 
 type Block = { popId: string | null; why: "not_marked" | "pending" | "adverse" | "reopened" | "no_checklist" };
 
-/** Checklist only. Discovery also needs separate staff record approval before collection. */
+
 export async function popiaAllows(store: Store, rel: Release, use: "discovery" | "real") {
   const rows = await checklist(store, rel);
+  if (use === "discovery") {
+    const result = await discoveryResult(store, rel, rows);
+    if (result !== undefined) return { allowed: result.allowed, blocking: result.allowed ? [] : [{ popId: null, why: "pending" } satisfies Block] };
+  }
+  return checklistResult(rows, use);
+}
+
+export async function collectionBasis(store: Store, rel: Release, lock: boolean) {
+  const rows = await checklist(store, rel, lock);
+  if (!checklistResult(rows, "discovery").allowed) return false;
+  const result = await discoveryResult(store, rel, rows);
+  return result === undefined || result.collection;
+}
+
+function checklistResult(rows: Map<string, Item>, use: "discovery" | "real") {
   const blocking: Block[] = [];
   const required = use === "discovery" ? ids.filter(id => rows.get(id)?.discovery) : ids;
   if (rows.size !== ids.length) blocking.push({ popId: null, why: "no_checklist" });

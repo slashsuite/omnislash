@@ -1,3 +1,4 @@
+import { discoveryStory } from "../../../apps/cli/test/discovery-decision-story.ts";
 import { reviewStory } from "../../../apps/cli/test/intake-review-story.ts";
 import { expect, test } from "bun:test";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -93,6 +94,15 @@ test("SQLite signs one Intake outcome per request revision", async () => {
   const db = freshDb();
   try {
     await reviewStory(sqliteStoreFor(db));
+  } finally {
+    db.close();
+  }
+});
+
+test("SQLite binds discovery decisions to current scope and independent review", async () => {
+  const db = freshDb();
+  try {
+    await discoveryStory(sqliteStoreFor(db));
   } finally {
     db.close();
   }
