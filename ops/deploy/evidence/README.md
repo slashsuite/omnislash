@@ -66,7 +66,7 @@ activation and live verification are separate work.
 
 ## Offline manager exchange
 
-The eighteen staged payloads include `evidence.manager_source`, a library
+The nineteen staged payloads include `evidence.manager_source`, a library
 only. Run `bun test platform/cli-core/test/deploy-manager-source.test.ts`.
 The fixtures use separate processes and kernel credentials with a test-only
 UID mapping. They cannot establish cross-user isolation.
@@ -143,7 +143,11 @@ journal visibility, containment and integrated publication remain separate work.
 ## Offline mediated reconciliation
 
 Run `bun test platform/cli-core/test/deploy-mediated.test.ts` on Linux.
-The unstaged library `evidence.mediated.reconcile(sha, *, listener, manager,
+The bundle includes `usr/local/lib/omnislash-deploy/evidence/mediated.py`
+but supplies no caller or launch authority. The supervisor still starts the
+direct operator without connected evidence sockets.
+
+The staged library `evidence.mediated.reconcile(sha, *, listener, manager,
 reader, owner, recorder, output, now, journal, deadline)` takes ownership of
 both connected sockets even on refusal. Supply the channels above, three
 distinct static UID pins, a private reader-owned output path, trusted UTC
