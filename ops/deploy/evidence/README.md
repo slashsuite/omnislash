@@ -40,8 +40,24 @@ Run `bun test platform/cli-core/test/deploy-manager-exit.test.ts` on Linux.
 It stages the template and a deployment drop-in for offline systemd verification
 and exercises the collector with synthetic data. No daemon is needed.
 
+## Recorder preflight
+
+Before any future installation and before any start, verify a dedicated local
+static `omnislash-recorder` user and group with no aliases or shared IDs.
+Exclude root, nobody, the dynamic UID range 61184–65519, the deploy owner
+and the reader. Check effective service identity separately.
+
+Inspect the trusted path without following links. Both collector and reader
+use `/var/lib/omnislash-deploy-evidence` directly. If present, require a real
+0700 directory owned by the recorder user and group and only single-link
+regular 0600 records with that ownership. Stop on any symlink, including a
+redirect to the old private directory, leftover private state or any other
+incompatible state. Do this before systemd can change ownership through
+`StateDirectory=`. Require a separate explicit migration. Never delete or
+automatically convert state.
+
 Separately, an operator must verify the target manager version, isolated
-Python launch from the root-controlled path in the template, DynamicUser
+Python launch from the root-controlled path in the template, static recorder
 state ownership and permissions, and filesystem support for O_TMPFILE,
 linking via /proc/self/fd and directory fsync. Verify the effective sandbox,
 both existing handlers and actual monitor delivery for all three exits and
@@ -105,11 +121,12 @@ provisioned dedicated static UID distinct from the reader and deployment
 owner, with no local aliases. Root, nobody and 61184 through 65519 are
 excluded. Independently verify the service actually owns and uses that
 identity before activation. A local entry or file owner cannot prove this.
-The current DynamicUser collector is unchanged and unsuitable for this reader.
+The staged template grants no reader access. Provision the reader service and
+verify actual cross-user access separately.
 
 Provide read-only access to `/var/lib/omnislash-ci-deploy` (including the
 existing nonblocking lock), `/var/lib/omnislash` and
-`/var/lib/private/omnislash-deploy-evidence`. Pre-provision a separate
+`/var/lib/omnislash-deploy-evidence`. Pre-provision a separate
 reader-owned 0700 `/var/lib/omnislash-deploy-decisions`. Each request uses
 current UTC and `/usr/bin/journalctl` for one reconciliation. Accept only
 the direct synced bytes on stdout with zero exit and empty stderr. Failure

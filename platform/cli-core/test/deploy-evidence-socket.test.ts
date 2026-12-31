@@ -50,7 +50,7 @@ function staged() {
         os.fsync = fail`)
     .replace("/var/lib/omnislash-ci-deploy", path("listener"))
     .replace("/var/lib/omnislash-deploy-decisions", path("output"))
-    .replace("/var/lib/private/omnislash-deploy-evidence", path("manager"))
+    .replace("/var/lib/omnislash-deploy-evidence", path("manager"))
     .replace('"/var/lib/omnislash"', JSON.stringify(path("state")))
     .replace("datetime.now(timezone.utc)", "datetime.fromtimestamp(1767268810, timezone.utc)")
     .replace('["/usr/bin/journalctl"]', '[sys.executable, "-I", "-c", open("reader").read()]'));
