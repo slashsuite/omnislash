@@ -80,6 +80,8 @@ function drainReader(generation: number) {
   let completed = "";
   let resetFailed = false;
   let terminal = false;
+  let sawError = false;
+  let retirementFailed = false;
   return (line: string) => {
     const match = /^D([0-9a-z]{1,4})[.]([0-9a-z]{1,3})([A-Z])([+!-])\n$/.exec(line);
     if (!match || match[1] !== generation.toString(36) || match[2] !== (++sequence).toString(36)) return;
@@ -89,6 +91,8 @@ function drainReader(generation: number) {
     if (!kind) return;
     if (code === "Z") {
       if (callback || edge === "+" || sequence === 1) return;
+      // Callback failures may be swallowed, but a rejected finish propagates.
+      if (edge === "!" ? !sawError : retirementFailed) return;
     } else if ("ERITSF".includes(code)) {
       if (edge === "+") {
         if (callback || terminal || (code === "E" && index) || (code === "F" && !index)) return;
@@ -98,7 +102,11 @@ function drainReader(generation: number) {
         if (code === "E" || code === "F") terminal = true;
         else index++;
       } else {
-        if (callback !== code || step) return;
+        if (callback !== code || step || (code === "E" && edge === "!")) return;
+        if (edge === "!") {
+          sawError = true;
+          retirementFailed = code === "F";
+        }
         if (code === "R" && edge === "-" && (resetFailed || (completed && !completed.startsWith("BAKH")))) return;
         if (code === "I" && edge === "-" && completed !== "CD") return;
         if (code === "S" && edge === "-" && completed !== "W") return;
@@ -185,7 +193,8 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
       }
       if (run) {
         const ordinal = Number(run[2]);
-        if (run[1] !== "between" || transition?.kind !== "return" || transition.generation !== ordinal) invalidate();
+        if (run[1] !== "between" || state.runner !== "drain" || transition?.kind !== "return"
+          || transition.edge !== "end" || transition.generation !== ordinal) invalidate();
         if (run[1] === "drain" && ordinal > highest && ordinal >= state.ordinal && !state.exhausted) {
           readDrain = drainReader(ordinal);
         }

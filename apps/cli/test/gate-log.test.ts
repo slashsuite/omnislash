@@ -558,6 +558,17 @@ describe("step summary tail", () => {
       now += 90000;
       append("pg-progress runner drain 4\nD4.1I+\nD4.2C+\nD4.3C!\n" + frame() + "D4.4D+\n");
       expect(snapshot().lastDrain).toMatchObject({ kind: "drop", edge: "begin" });
+      let id = 4;
+      for (const [sequence, expected] of [
+        ["E+ E! Z-", undefined], ["E+ E- Z!", undefined], ["R+ R- F+ F! Z-", undefined],
+        ["T+ T! Z-", "end"], ["R+ R! Z!", "error"],
+      ] as const) {
+        now += 90000;
+        id++;
+        const events = sequence.split(" ").map((event, i) => `D${id}.${i + 1}${event}\n`);
+        append(`pg-progress runner drain ${id}\n` + events.join(""));
+        expect(snapshot().lastDrain?.edge).toBe(expected);
+      }
     } finally { stop(); }
   });
 
