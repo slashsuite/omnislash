@@ -1,0 +1,25 @@
+[Unit]
+Description=Record the manager-reported exit of %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/omnislash-deploy/manager-exit.py
+DynamicUser=yes
+StateDirectory=omnislash-deploy-evidence
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/opt/omnislash -/etc/omnislash -/run/credentials
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+SystemCallFilter=~@network-io
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
