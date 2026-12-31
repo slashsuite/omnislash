@@ -27,7 +27,7 @@ const readHistory = "SELECT * FROM discovery_decision ORDER BY release_id, versi
 function insert(row: Record<string, unknown>) {
   const values = Object.values(row).map(value => value === null ? "NULL" : typeof value === "string"
     ? `'${value.replaceAll("'", "''")}'` : String(value));
-  return `INSERT INTO discovery_decision (${Object.keys(row)}) VALUES (${values})`;
+  return `INSERT INTO discovery_decision (${Object.keys(row).join(", ")}) VALUES (${values.join(", ")})`;
 }
 
 async function seed(query: Query) {
