@@ -275,3 +275,130 @@ for deadline in [0, time.monotonic()+30, float("nan")]:
     exchange(lambda c: reject(lambda: m.read(c, ident, bool, **pins(deadline=deadline))), silent)
 `);
 });
+
+test("preparation leaves recorder pins open through commit and returns a pristine result", () => {
+  exercise(String.raw`
+def client(conn):
+    packets = []
+    def track(c, deadline, packet):
+        packets.append(packet)
+        send(c, deadline, packet)
+    send = m.send
+    def prepare(data):
+        assert data == facts
+        data.clear()
+        return True
+    def commit():
+        assert packets == [ident.encode()] and conn.fileno() >= 0
+        if change == "record":
+            path.rename(base / "old-record")
+            put(encode(facts))
+        elif change == "directory":
+            root.rename(base / "old-directory")
+            root.mkdir(0o700)
+            put(encode(facts))
+        if change:
+            reject(finish)
+        else:
+            assert finish() == facts
+        assert conn.fileno() == -1
+        reject(finish)
+    def transaction():
+        nonlocal finish
+        with m.session(conn, ident, **pins()) as (data, finish):
+            assert prepare(data) is True
+            commit()
+    finish = None
+    with patch.object(m, "send", track):
+        if change:
+            reject(transaction)
+        else:
+            transaction()
+        reject(finish)
+        assert packets == [ident.encode(), b"CHECK"]
+for change in [None, "record", "directory"]:
+    exchange(client, fails if change else lambda c: m.serve(c, **pins()))
+`);
+});
+
+test("abandonment and exceptions close without acknowledgement and invalidate finish", () => {
+  exercise(String.raw`
+def client(conn):
+    error = RuntimeError()
+    def transaction():
+        nonlocal saved
+        with m.session(conn, ident, **pins()) as (data, saved):
+            assert mode != "entry"
+            if mode == "exception":
+                raise error
+    saved = None
+    with patch.object(m, "send", wraps=m.send) as send:
+        if mode == "exception":
+            try:
+                close = conn.close
+                def close_error():
+                    close()
+                    raise OSError
+                with patch.object(socket.socket, "close", lambda self: close_error()):
+                    transaction()
+            except RuntimeError as caught:
+                assert caught is error
+            else:
+                raise AssertionError
+        else:
+            reject(transaction)
+        if mode == "entry":
+            assert saved is None
+        else:
+            reject(saved)
+        assert send.call_count == 1
+
+def reply(conn):
+    assert conn.recv(33) == ident.encode()
+    conn.send(encode(facts) + (b" " if mode == "entry" else b""))
+    silent(conn)
+
+for mode in ["entry", "abandon", "exception"]:
+    exchange(client, reply)
+`);
+});
+
+test("failed finish consumes the check and cannot recover even when caught", () => {
+  exercise(String.raw`
+def client(conn):
+    def transaction():
+        nonlocal saved
+        with m.session(conn, ident, **pins(deadline=12)) as (_, saved):
+            if mode == "expired":
+                m.monotonic = lambda: 12
+            if mode == "lost":
+                assert conn.recv(1) == b""
+            reject(saved)
+            assert conn.fileno() == -1
+            m.monotonic = lambda: 10
+            reject(saved)
+    saved = None
+    m.monotonic = lambda: 12 if mode == "late" and conn.fileno() == -1 else 10
+    with patch.object(m, "send", wraps=m.send) as send:
+        reject(transaction)
+        reject(saved)
+        assert [call.args[2] for call in send.call_args_list] == [ident.encode(), b"CHECK"]
+
+def reply(conn):
+    with conn:
+        assert conn.recv(33) == ident.encode()
+        conn.send(encode(facts))
+        if mode == "lost":
+            return
+        if mode != "expired":
+            assert conn.recv(6) == b"CHECK"
+            if mode == "missing":
+                conn.shutdown(socket.SHUT_WR)
+            else:
+                conn.send(b"NO" if mode == "wrong" else b"OK")
+        assert conn.recv(6) == b""
+
+for mode in ["wrong", "missing", "lost", "expired", "late"]:
+    exchange(client, reply)
+`);
+});
