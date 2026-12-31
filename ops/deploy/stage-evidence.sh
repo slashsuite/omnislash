@@ -33,6 +33,7 @@ template = "omnislash-deploy-evidence@.service"
 payload = {
     f"{lib}/manager-exit.py": "evidence/manager-exit.py",
     f"{lib}/evidence/bridge.py": "evidence/bridge.py",
+    f"{lib}/evidence/operator.py": "evidence/operator.py",
     f"{lib}/evidence/reconcile.py": "evidence/reconcile.py",
     f"{lib}/publisher/bridge.ts": "publisher/bridge.ts",
     f"{lib}/publisher/publisher.ts": "publisher/publisher.ts",
