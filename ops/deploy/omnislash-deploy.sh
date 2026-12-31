@@ -131,7 +131,7 @@ status_matches() {
   bounded 15 ob deploy status --json >"$tmp/status" &&
     jq -es --arg target "$TARGET" --arg host "$host" --arg unit "$api" --arg sha "$1" \
       --arg decision "$2" --arg now "$(now)" '
-      def stamp: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$") and
+      def stamp: type == "string" and length == 24 and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$") and
         (.[0:19] + "Z" | . == (fromdateiso8601 | todateiso8601));
       length == 1 and (.[0] | type == "array" and
         (map(select(.target == $target)) | length == 1 and (.[0] |

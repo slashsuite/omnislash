@@ -87,6 +87,7 @@ case "\${0##*/} $*" in
     case "$MODE" in
       absent) echo '[]'; exit;;
       old) smoke=2025-12-30T00:00:00.000Z;;
+      newline) smoke="$at"'\\n';;
       impossible) smoke=2025-12-99T00:00:00.000Z;;
       different) current=$SHA;;
       rolled) status=rolled-back;;
@@ -288,7 +289,7 @@ for (const mode of ["shell", "dns", "timeout", "mismatch", "late", "stale", "cor
   });
 }
 
-for (const mode of ["impossible", "absent", "old", "different", "prior-build", "runtime", "dirty", "branch", "drift",
+for (const mode of ["newline", "impossible", "absent", "old", "different", "prior-build", "runtime", "dirty", "branch", "drift",
   "request", "superseded", "apps/cli/src/db/pg/migrations/schema", "apps/cli/src/db/store.ts",
   "ops/deploy/migrate.ts", ".bun-version", "bun.lock"]) {
   test(`confirmed failure needs safe ownership and compatible proof (${mode})`, () => {
