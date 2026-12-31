@@ -564,6 +564,7 @@ if (import.meta.main) {
     if (!local) throw new Error("Missing Test package");
     const { recordEventFor } = await import("../../cli/src/events.ts");
     await recordEventFor(store, { ts: local.frozen_at, source: "jasper", type: "release.refused", payload: { release: local.release_id } });
+    await recordEventFor(store, { ts: local.frozen_at, source: "jasper", type: "release.refused", payload: { release: "PRJ-14/R1" } });
     const id = "TEST-1/R1/S-2";
     if (!(await store.q.select().from(p).where(eq(p.id, id))).length) {
       await ensureTracker(store, "live");

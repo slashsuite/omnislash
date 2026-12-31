@@ -26,8 +26,7 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
   if (typeof release !== "string") return false;
   const [initiative, name] = release.split("/");
   const from = query.indexOf(' from "event" ');
-  // Replaying with a different projection is safe only for event columns.
-  if (from < 0 || !/^ from "event" (?:"event" )?where /.test(query.slice(from)) ||
+  if (!query.startsWith("select ") || from < 0 || !/^ from "event" (?:"event" )?where /.test(query.slice(from)) ||
     !query.includes("json_each(") || /\bjoin\b/i.test(query)) return false;
   const fields = query.slice(7, from).split(", ");
   if (!fields.every(field => /^(?:"event"\.)?"(?:id|ts|source|actor|payload)"$/.test(field))) return false;
@@ -39,7 +38,8 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
     query.includes('from "package_snapshot"') && query.includes('from "planning_detail"'))) return false;
   if (!activity && !params.includes("release.refused") && !params.includes("scoping.overlap")) return false;
   const rows = db.query<{ source: string; type: string; payload: string }, (number | string)[]>(
-    'select "event"."source", "event"."type", "event"."payload"' + query.slice(from),
+    // Append ownership fields so positional ORDER BY still refers to the original columns.
+    query.slice(0, from) + ', "event"."source", "event"."type", "event"."payload"' + query.slice(from),
   ).all(...params);
   return rows.every(row => {
     let data;
@@ -323,6 +323,11 @@ export async function serveStore(store: Store, port: number, domain: string, opt
               .where(and(eq(e.type, "release.refused"),
                 sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`)).limit(1);
             if (!projected.length) throw new Error("Missing Live projection control");
+            const [latest] = await store.q.select({ id: e.id, payload: e.payload }).from(e)
+              .where(or(eq(e.type, "release.refused"),
+                sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`))
+              .orderBy(sql`1 desc`).limit(1);
+            if (!latest?.payload.includes("PRJ-14/R1")) throw new Error("Missing positional journal control");
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
             if (!mixed.some(row => row.source === "jasper")) throw new Error("Missing mixed journal control");
