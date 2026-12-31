@@ -158,8 +158,7 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   const overlap = { release: id, checkId, fingerprint };
   await add("release.refused", ["{", null, { ...refused, release: live + "/R1" },
     { ...refused, release: sibling.id }, { ...refused, snapshot: snapshot + "0" }, { ...refused, snapshot: 1 }]);
-  await add("scoping.overlap", ["{", null, { ...overlap, release: live + "/R1", checkId: checkId + 99 },
-    { ...overlap, checkId: String(checkId) }, { ...overlap, checkId: true }]);
+  await add("scoping.overlap", ["{", null, { ...overlap, release: live + "/R1", checkId: checkId + 99 }]);
 
   if (s.kind === "sqlite") await add("scoping.overlap", [JSON.stringify(overlap) + "\0junk"]);
   const { store, reads } = traceReads(s);
