@@ -351,3 +351,161 @@ complete.__globals__["completion"] = check
   expect(performance.now() - start).toBeLessThan(2500);
   for (const name of ["closed", "reaped"]) expect(readFileSync(f.path(name), "utf8")).toBe("");
 });
+
+// An invalid pin keeps the driver's subsequent reconciliation from touching the fixture.
+function prepared(body: string) {
+  const f = fixture();
+  f.run(null, `
+from unittest import TestCase
+from unittest.mock import patch
+raises = TestCase().assertRaises
+result = dict(sha="${sha}", runId=42, attempt=2, decision="verified")
+path = "${f.result}"
+data = (json.dumps(result, sort_keys=True) + "\\n").encode()
+events = []
+sync, link = os.fsync, os.link
+fault = None
+
+def intercept(fd):
+    if os.fstat(fd).st_nlink == 0:
+        with open(f"/proc/self/fd/{fd}", "rb") as staged:
+            assert staged.read() == data
+        event = "anonymous"
+    elif os.path.samefile(fd, "output"):
+        event = "directory"
+    else:
+        assert os.path.samefile(fd, path)
+        event = "file"
+    events.append(event)
+    if event == fault:
+        raise OSError
+    sync(fd)
+    if event == "directory" and fault == "replace":
+        os.replace("replacement", path)
+
+def publish(src, *args, **kwargs):
+    assert os.stat(src).st_nlink == 0
+    events.append("link")
+    if fault == "link":
+        raise OSError
+    link(src, *args, **kwargs)
+
+def spent(commit):
+    with patch.object(files, "check", side_effect=AssertionError), raises(ValueError):
+        commit()
+
+os.fsync, os.link = intercept, publish
+before = set(os.listdir("/proc/self/fd"))
+with module["Evidence"]() as files:
+    output = files.root(config["output"], uid)
+    pinned = set(os.listdir("/proc/self/fd"))
+${body}
+assert set(os.listdir("/proc/self/fd")) == before
+`, "invalid");
+}
+
+test("anonymous decisions close on abandonment or exception and cannot escape", () => {
+  prepared(`
+    with files.prepare_output(output, result) as commit:
+        assert events == ["anonymous"] and not os.listdir(output)
+    spent(commit)
+    with raises(RuntimeError):
+        with files.prepare_output(output, result) as commit:
+            raise RuntimeError
+    spent(commit)
+    assert events == ["anonymous"] * 2 and not os.listdir(output)
+    assert set(os.listdir("/proc/self/fd")) == pinned`);
+});
+
+test("concurrent callers can consume only one commit", () => {
+  prepared(`
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    start = Barrier(2)
+    def attempt():
+        start.wait(timeout=2)
+        try:
+            return commit()
+        except ValueError:
+            return False
+    with files.prepare_output(output, result) as commit, ThreadPoolExecutor(2) as pool:
+        calls = [pool.submit(attempt) for _ in range(2)]
+        assert sorted(call.result() for call in calls) == [False, True]
+    assert events == ["anonymous", "link", "file", "directory"]`);
+});
+
+test("commit snapshots the name and bytes, then pins and syncs the named file even on replay", () => {
+  prepared(`
+    for replay in (False, True):
+        events.clear()
+        original = result.copy()
+        with files.prepare_output(output, original) as commit:
+            assert events == ["anonymous"] and os.path.exists(path) == replay
+            original.update(runId=7, decision="unresolved")
+            assert commit() is True
+            spent(commit)
+        spent(commit)
+        assert events == ["anonymous", "link", "file", "directory"]
+        with open(path, "rb") as visible:
+            assert visible.read() == data
+        if not replay:
+            inode = os.stat(path)
+        assert os.path.samestat(inode, os.stat(path))
+        assert len(os.listdir("/proc/self/fd")) == len(pinned) + 1 + replay`);
+});
+
+test("commit checks directory identity before linking and refuses unsafe or conflicting replay", () => {
+  prepared(`
+    with files.prepare_output(output, result) as commit:
+        os.rename("output", "old")
+        os.mkdir("output", 0o700)
+        with raises(ValueError):
+            commit()
+        spent(commit)
+    assert events == ["anonymous"] and not os.listdir("old") and not os.listdir("output")`);
+  for (const setup of ['os.chmod(path, 0o644)', 'link(path, "alias")',
+    'os.rename(path, "target"); os.symlink("../target", path)', 'open(path, "ab").write(b"x")']) {
+    prepared(`
+    with open(path, "wb") as existing:
+        existing.write(data)
+    os.chmod(path, 0o600)
+    ${setup}
+    inode = os.lstat(path)
+    with files.prepare_output(output, result) as commit:
+        with raises((ValueError, OSError)):
+            commit()
+        spent(commit)
+    assert os.path.samestat(inode, os.lstat(path))
+    assert events == ["anonymous", "link"]`);
+  }
+});
+
+for (const fault of ["anonymous", "link", "file", "directory", "replace"]) {
+  test(`output failure at ${fault} never succeeds or permits a second attempt`, () => {
+    prepared(`
+    fault = "${fault}"
+    with open("replacement", "wb") as replacement:
+        replacement.write(b"changed")
+    if fault == "anonymous":
+        with raises(OSError):
+            with files.prepare_output(output, result):
+                raise AssertionError
+    else:
+        with files.prepare_output(output, result) as commit:
+            with raises(ValueError if fault == "replace" else OSError):
+                commit()
+            spent(commit)
+        spent(commit)
+    if fault in ("anonymous", "link"):
+        assert not os.listdir(output)
+    elif fault == "replace":
+        assert open(path, "rb").read() == b"changed"
+    else:
+        assert open(path, "rb").read() == data
+        events.clear()
+        with files.prepare_output(output, result) as retry:
+            with raises(OSError):
+                retry()
+        assert events == ["anonymous", "link", "file"] + ["directory"] * (fault == "directory")`);
+  });
+}
