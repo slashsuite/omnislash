@@ -122,8 +122,6 @@ export function timed<T>(stage: Stage, work: () => Promise<T>, ordinal?: number,
   }
 }
 
-// Tee the existing timed spans without installing an observer or changing
-// which process owns its pending operations.
 export function drainTimer(trace?: DrainTrace) {
   if (!trace || trace === idle) return timed;
   return <T>(stage: Stage & keyof typeof codes, work: () => Promise<T>) => {

@@ -541,6 +541,26 @@ describe("step summary tail", () => {
     } finally { stop(); }
   });
 
+  test("only valid stall samples and ordered substeps preserve attribution", () => {
+    writeFileSync(path, "");
+    let now = 0;
+    const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect, () => now);
+    const snapshot = () => JSON.parse(lines.at(-1)!.slice("pg-progress-live ".length));
+    try {
+      append("pg-progress runner drain 1\nD1.1I+\nD1.2D+\n");
+      expect(snapshot().lastDrain).toBeUndefined();
+      now += 90000;
+      append("pg-progress runner drain 2\nD2.1R+\npg-stall D2.2R-\n");
+      expect(snapshot().lastDrain).toBeUndefined();
+      now += 90000;
+      append("pg-progress runner drain 3\nD3.1R+\nD3.2B+\nD3.3B-\nD3.4K+\n");
+      expect(snapshot().lastDrain).toBeUndefined();
+      now += 90000;
+      append("pg-progress runner drain 4\nD4.1I+\nD4.2C+\nD4.3C!\n" + frame() + "D4.4D+\n");
+      expect(snapshot().lastDrain).toMatchObject({ kind: "drop", edge: "begin" });
+    } finally { stop(); }
+  });
+
   test("return survives between, but stale drains and capped input lose their last transition", () => {
     writeFileSync(path, "");
     let now = 0;

@@ -77,6 +77,8 @@ function drainReader(generation: number) {
   let index = 0;
   let callback = "";
   let step = "";
+  let completed = "";
+  let resetFailed = false;
   let terminal = false;
   return (line: string) => {
     const match = /^D([0-9a-z]{1,4})[.]([0-9a-z]{1,3})([A-Z])([+!-])\n$/.exec(line);
@@ -91,16 +93,33 @@ function drainReader(generation: number) {
       if (edge === "+") {
         if (callback || terminal || (code === "E" && index) || (code === "F" && !index)) return;
         callback = code;
+        completed = "";
+        resetFailed = false;
         if (code === "E" || code === "F") terminal = true;
         else index++;
       } else {
         if (callback !== code || step) return;
+        if (code === "R" && edge === "-" && (resetFailed || (completed && !completed.startsWith("BAKH")))) return;
+        if (code === "I" && edge === "-" && completed !== "CD") return;
+        if (code === "S" && edge === "-" && completed !== "W") return;
         callback = "";
       }
     } else {
-      const allowed = callback === "R" ? "BAKHLPXQ" : callback === "I" ? "CD" : callback === "S" ? "W" : "";
-      if (!allowed.includes(code) || (edge === "+" ? !!step : step !== code)) return;
-      step = edge === "+" ? code : "";
+      if (edge === "+") {
+        if (step || resetFailed) return;
+        const next = completed + code;
+        // Stats resets have no substeps. Probe resets have a fixed prefix,
+        // then optional seed, probe (possibly delete), and sequence work.
+        if (callback === "R" ? !("BAKH".startsWith(next) || /^BAKHL?(PX?)?Q?$/.test(next))
+          : callback === "I" ? !"CD".startsWith(next)
+          : callback !== "S" || next !== "W") return;
+        step = code;
+      } else {
+        if (step !== code) return;
+        completed += step;
+        resetFailed = callback === "R" && edge === "!";
+        step = "";
+      }
     }
     return { generation, index, kind, edge: edge === "+" ? "begin" : edge === "-" ? "end" : "error" };
   };
@@ -224,16 +243,16 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
           if (!part.endsWith("\n")) continue;
           // Classify only complete records. The hard limit includes every fragment,
           // even when a record is dropped or never terminated.
+          const live = skip ? undefined : project(line);
           if (skip || !accept(line)) {
-            if (skip || !line.startsWith("pg-stall ")) invalidate();
+            if (!live) invalidate();
             remaining -= recordBytes;
           }
           recordBytes = 0;
           if (remaining < 0) break;
-          const live = skip || !samples ? undefined : project(line);
           line = "";
           skip = false;
-          if (!live) continue;
+          if (!live || !samples) continue;
           if (live.length > output) {
             samples = 0;
             continue;
