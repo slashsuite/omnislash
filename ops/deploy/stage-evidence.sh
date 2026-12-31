@@ -1,0 +1,65 @@
+#!/bin/bash
+set -eu
+exec python3 -I -B - "$0" "$@" <<'PY'
+import hashlib
+import os
+from pathlib import Path
+import stat
+import sys
+
+
+def reject_links(path):
+    for part in (*reversed(path.parents), path):
+        if part.is_symlink():
+            sys.exit(f"Symlink in path: {part}")
+
+
+if len(sys.argv) != 3:
+    sys.exit("Usage: stage-evidence.sh /absolute/private-parent/new-directory")
+raw = sys.argv[2]
+root = Path(raw)
+if not root.is_absolute() or not root.name or {".", ".."}.intersection(raw.split("/")):
+    sys.exit("Expected an absolute, non-root path without dot components")
+reject_links(root)
+parent = root.parent.stat()
+if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+    sys.exit("Use a private staging parent owned by the current user")
+
+script = Path(sys.argv[1]).absolute()
+reject_links(script)
+lib = "usr/local/lib/omnislash-deploy"
+units = "etc/systemd/system"
+template = "omnislash-deploy-evidence@.service"
+payload = {
+    f"{lib}/manager-exit.py": "evidence/manager-exit.py",
+    f"{lib}/evidence/bridge.py": "evidence/bridge.py",
+    f"{lib}/evidence/reconcile.py": "evidence/reconcile.py",
+    f"{lib}/publisher/bridge.ts": "publisher/bridge.ts",
+    f"{lib}/publisher/publisher.ts": "publisher/publisher.ts",
+    f"{units}/{template}": f"evidence/{template}",
+    f"{units}/omnislash-deploy.service.d/manager.conf": "evidence/manager.conf",
+}
+for name in payload.values():
+    source = script.parent / name
+    reject_links(source)
+    if not source.is_file():
+        sys.exit(f"Missing or nonregular source: {source}")
+
+os.umask(0o022)
+root.mkdir()
+root.chmod(0o755)
+records = []
+for relative, name in sorted(payload.items()):
+    target = root / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = (script.parent / name).read_bytes()
+    with target.open("xb") as out:
+        out.write(data)
+    records.append(f"{hashlib.sha256(data).hexdigest()}  {relative}\n")
+
+# Publish only after the final write and close both succeed.
+pending = root / ".SHA256SUMS.tmp"
+with pending.open("x", encoding="ascii") as out:
+    out.writelines(records)
+pending.rename(root / "SHA256SUMS")
+PY
