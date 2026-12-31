@@ -14,7 +14,6 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-// Run a new isolated interpreter each time. The only child reads a synthetic journal.
 const driver = `
 import runpy, sys, os, json, datetime, fcntl
 module = runpy.run_path(sys.argv[1])
