@@ -348,3 +348,54 @@ ${fault === "interrupt" ? "time.sleep(30)" : fault}`);
     expect(existsSync(f.socket)).toBe(false);
   }
 });
+
+for (const fault of ["stdout", "stderr", "exit", "interrupt", "diagnostic"]) {
+  test(`staged journal refuses and reaps the whole group on ${fault}`, async () => {
+    const f = staged();
+    const module = resolve(f.operator, "../reconcile.py");
+    if (fault === "interrupt") {
+      // Python selectors can absorb InterruptedError until the outer deadline.
+      writeFileSync(f.server, read(f.server).replace("deadline = monotonic() + 8",
+        `deadline = monotonic() + 1
+    open("${f.path("supervisor")}", "w").write(str(os.getpid()))`)
+        .replace("cancelled = True", `cancelled = True
+        open("${f.path("interrupted")}", "w").close()`));
+    } else {
+      writeFileSync(module, read(module).replace("start, finish, now)\n            result",
+        "start, finish, now, deadline=time.monotonic() + 0.5)\n            result"));
+    }
+    f.put("reader", `import os, signal, time
+group = os.getpgrp()
+assert group == os.getppid()
+os.write(1, open("journal", "rb").read())
+fault = "${fault}"
+child = os.fork() if fault in ("stdout", "stderr", "interrupt") else None
+if child == 0:
+    os.close(2 if fault == "stdout" else 1)
+    time.sleep(30)
+    os._exit(0)
+with open("pids", "w") as file:
+    print(group, os.getpid(), child or group, file=file)
+if fault == "interrupt":
+    os.kill(int(open("supervisor").read()), signal.SIGTERM)
+    time.sleep(30)
+elif fault == "exit":
+    os.close(1)
+    os.close(2)
+    time.sleep(30)
+elif fault == "diagnostic":
+    os.close(1)
+    os.write(2, b"PRIVATE")`);
+    const finish = await f.start();
+    const start = performance.now();
+    f.call();
+    await finish();
+    expect(performance.now() - start).toBeLessThan(3000);
+    expect(readdirSync(f.path("output"))).toEqual([]);
+    expect(existsSync(f.socket)).toBe(false);
+    if (fault === "interrupt") expect(existsSync(f.path("interrupted"))).toBe(true);
+    const pids = read(f.path("pids")).trim().split(" ").map(Number);
+    for (const pid of pids) expect(existsSync("/proc/" + pid)).toBe(false);
+    expect(() => process.kill(-pids[0]!, 0)).toThrow();
+  });
+}
