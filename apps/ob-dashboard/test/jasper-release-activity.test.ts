@@ -1,6 +1,6 @@
 import { signingFixture, soloFixture } from "../../cli/test/sign-gate-story.ts";
 import { freshPgStore } from "../../cli/test/pg/store.ts";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { setConfig } from "../../cli/src/config.ts";
 import { eq } from "../../cli/src/db/orm.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -96,12 +96,13 @@ test("only exact direct and verified indirect targets survive malformed and adja
   expect(JSON.stringify(result)).not.toMatch(/secret|@|person:|PRJ-/);
 });
 
-test("same-time pages resume after 1000 unrelated writes and after the 25th match", async () => {
+test("same-time pages resume after 1000 malformed entries and unrelated writes and after the 25th match", async () => {
   const { s, read, event, releaseId } = await fixture();
   await s.q.insert(s.t.event).values([event(releaseId, "plan.set"), ...Array.from({ length: 25 }, () => event(releaseId))]);
   for (let i = 0; i < 11; i++) await s.q.insert(s.t.event).values(Array.from({ length: 100 }, () => ({
-    ...event(releaseId + "0"), ts: "2026-12-21 09:01:00",
+    ...hub(releaseId), payload: JSON.stringify({ release: releaseId, key: "invalid" }), ts: "2026-12-21 09:01:00",
   })));
+  await s.q.insert(s.t.event).values(Array.from({ length: 100 }, () => event(releaseId + "0")));
   const sparse = await read();
   expect(sparse.rows).toEqual([]);
   expect(sparse.cursor).toBeGreaterThan(0);
@@ -188,3 +189,54 @@ for (const order of ["owner", "officer", "independent"]) test("signature history
   expect(page.rows.slice(0, 2).map(row => row.label)).toEqual(order === "independent" ? ["Package signed", "Plan signed"]
     : order === "owner" ? ["Package signed (Solo sign-off)", "Plan signed"] : ["Plan signed (Solo sign-off)", "Package signed"]);
 });
+
+for (const engine of ["sqlite", "postgres"]) test(engine + " isolates activity batches and rejects foreign cursors at the store", async () => {
+  const lease = engine === "postgres" ? await freshPgStore() : null;
+  try {
+    const { s, viewer, releaseId, event, f3, read } = await fixture(lease?.store);
+    const { key } = await createInitiative(s, { workspace: "test", title: "Test", business: "Office" });
+    const { id } = await openRelease(s, key);
+    const e = s.t.event;
+    const [foreign] = await s.q.insert(e).values(event(releaseId)).returning({ id: e.id });
+    // Put a deeply nested import at the cursor boundary in both workspaces.
+    const imported = (release: string, seq: number) => {
+      const row = hub(release, seq);
+      if (seq === 3) row.payload = row.payload.slice(0, -1) + ',"extra":' + "[".repeat(1001) + "0" + "]".repeat(1001) + "}";
+      return row;
+    };
+    await s.q.insert(e).values([
+      event("planning:" + f3), event("snapshot:" + id + "/S-99"),
+      { ...hub(id), payload: "{" }, { ...hub(id), payload: '{"release":"' + id + '","release":"' + releaseId + '"}' },
+      ...Array.from({ length: 27 }, (_, i) => [imported(id, i + 1), imported(releaseId, i + 1)]).flat(),
+    ]);
+    const observed: number[][] = [];
+    const events = s.q.query.event;
+    const find = events.findMany.bind(events);
+    const spy = spyOn(events, "findMany").mockImplementation(options => {
+      const query = find(options);
+      const execute = query.execute.bind(query);
+      query.execute = async () => {
+        const result = await execute();
+        observed.push(result.map(row => row.id));
+        return result;
+      };
+      return query;
+    });
+    try {
+      const page = (cursor?: number) => releaseActivity(s, viewer, key, "R1", cursor);
+      expect(await page(foreign!.id)).toEqual({ kind: "none" });
+      expect(observed).toEqual([[]]);
+      const allowed = (await s.q.select().from(e)).filter(r => r.payload?.startsWith('{"release":"' + id + '","seq"')).map(r => r.id).sort((a,b) => b-a);
+      const first = await page();
+      if (first.kind !== "ok") throw new Error("Missing Test activity");
+      expect(first.rows).toHaveLength(25);
+      expect(first.rows.every(r => r.actor === "Staff member")).toBe(true);
+      expect(first.cursor).toBe(allowed[24]!);
+      expect(await page(first.cursor!)).toMatchObject({ cursor: null, rows: [
+        { label: "Q2 updated: status, answer" }, { label: "Q1 updated: status, answer" },
+      ] });
+      expect(observed).toEqual([[], allowed, [allowed[24]!], allowed.slice(25)]);
+      expect((await read()).rows[0]?.label).toBe("Q27 updated: status, answer");
+    } finally { spy.mockRestore(); }
+  } finally { await lease?.release(); }
+}, 30000);

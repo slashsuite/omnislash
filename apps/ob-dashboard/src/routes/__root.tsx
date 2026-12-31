@@ -1,4 +1,4 @@
-import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, notFound, Outlet, Scripts, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import appCss from "../styles.css?url";
@@ -8,14 +8,26 @@ import { PwaRegister } from "../../../../platform/dashboard-kit/src/components/P
 import { BUILD_COMMIT_META } from "../../../../platform/dashboard-kit/src/lib/buildCommitMeta.ts";
 import { ObFrame } from "../components/ObFrame.tsx";
 import { PWA_LINKS, PWA_META, VIEWPORT } from "../lib/pwa.ts";
+import { workspaceScope } from "../lib/use-test-workspace.ts";
 import { useOptionalAccount } from "../lib/use-optional-account.ts";
+import { getJasperSession } from "../server/jasper/session.ts";
 import { getProjectGroups } from "../server/items.ts";
 
-const isSignIn = (path: string) => /^\/projects\/sign-in\/?$/.test(path);
+const isSignIn = (path: string) => /^\/projects\/sign-in\/?$/i.test(path);
 
 export const Route = createRootRoute({
-  head: () => ({
-    meta: [{ charSet: "utf-8" }, { name: "viewport", content: VIEWPORT }, ...PWA_META, { title: "OmniSlash" }, BUILD_COMMIT_META],
+  beforeLoad: async ({ matches, location }) => {
+    const scope = workspaceScope(matches, location.pathname);
+    if (scope === "invalid") throw notFound();
+    // Keep the account available even when Projects denies the child match.
+    return { scope, testPerson: scope === "test" ? await getJasperSession() : undefined };
+  },
+  notFoundComponent: () => <main>Page unavailable.</main>,
+  shouldReload: true,
+  head: ({ matches }) => ({
+    meta: [
+      ...(matches.some(match => /^\/projects\/l\//i.test(match.pathname)) ? [{ name: "referrer", content: "no-referrer" }] : []),
+      { charSet: "utf-8" }, { name: "viewport", content: VIEWPORT }, ...PWA_META, { title: "OmniSlash" }, BUILD_COMMIT_META],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
@@ -25,8 +37,8 @@ export const Route = createRootRoute({
       ...PWA_LINKS,
     ],
   }),
-  loader: async ({ location }) => {
-    if (isSignIn(location.pathname)) return null;
+  loader: async ({ location, context }) => {
+    if (context.scope !== "live" || isSignIn(location.pathname)) return null;
     return getProjectGroups().catch(() => null);
   },
   shellComponent: RootDocument,
@@ -55,8 +67,16 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 
 function RootLayout() {
   const data = Route.useLoaderData();
-  const pathname = useLocation({ select: location => location.pathname });
-  const account = useOptionalAccount(pathname);
+  const { pathname, crossing } = useRouterState({ select: state => {
+    const pathname = state.location.pathname;
+    const previous = state.resolvedLocation?.pathname;
+    return { pathname, crossing: state.isLoading && previous && previous !== pathname &&
+      (/^\/projects/i.test(pathname) || /^\/projects/i.test(previous)) };
+  } });
+  const account = useOptionalAccount(pathname.replace(/^\/projects(?=\/|$)/i, "/projects"));
+  // Location changes before the pending matches commit. Unmount the old
+  // document's consumers before the new path can remount them under a different layout.
+  if (crossing) return <main aria-busy="true">Loading…</main>;
   if (isSignIn(pathname)) return <Outlet />;
   return (
     <ObFrame groups={data ?? null} {...account}>

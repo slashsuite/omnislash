@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or } from "../../../../cli/src/db/orm.ts";
+import { and, desc, eq, inArray, or, sql } from "../../../../cli/src/db/orm.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
 import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
@@ -48,10 +48,51 @@ function parse(payload: string | null) {
   }
 }
 
-function activityEvent(e: Pick<Store["t"]["event"], "source" | "type">) {
+// SQLite JSON functions reject otherwise valid imports beyond 1,000 levels.
+const registered = new WeakSet<NonNullable<Store["sqlite"]>>();
+function registerActivityField(db: NonNullable<Store["sqlite"]>) {
+  if (registered.has(db)) return;
+  db.function("activity_field", { deterministic: true, directOnly: true }, (raw: string, key: string) => {
+    try {
+      const value = JSON.parse(raw)?.[key];
+      return typeof value === "string" && !value.includes("\0") ? value : null;
+    } catch { return null; }
+  });
+  registered.add(db);
+}
+
+// Extract only the last top-level field, matching JSON.parse even for duplicate keys.
+// PostgreSQL cannot decode escaped NUL or unpaired surrogates in text. Neither
+// occurs in record identifiers. Keep escaped backslashes and the original payload.
+function journalField(s: Store, e: Pick<Store["t"]["event"], "payload">, field: string) {
+  if (s.kind === "postgres") {
+    const escapes = String.raw`(?<!\\)((?:\\\\)*)\\u(?:0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
+    const safe = sql`regexp_replace(${e.payload}, ${escapes}, ${String.raw`\1~`}, 'g')`;
+    return sql`(case when pg_input_is_valid(${e.payload}, 'json') then ${safe}::json ->> ${field}::text end) collate "C"`;
+  }
+  registerActivityField(s.sqlite!);
+  return sql`(case when instr(${e.payload}, char(0)) > 0 then null
+    when json_valid(${e.payload}) then (select case when type = 'text' then value end
+      from json_each(${e.payload}) where key = ${field} order by id desc limit 1)
+    when length(${e.payload}) > 2000 then activity_field(${e.payload}, ${field})
+    end) collate binary`;
+}
+
+function activityEvent(s: Store, e: Pick<Store["t"]["event"], "source" | "type" | "payload">, initiative: string, release: string) {
+  const id = initiative + "/" + release;
+  const { packageSnapshot: p, planningDetail: d } = s.t;
+  const target = journalField(s, e, "target");
+  const starts = (prefix: string) => eq(sql`substr(${target}, 1, ${prefix.length})`, prefix);
+  const snapshots = s.q.select({ target: sql`'snapshot:' || ${p.id}` }).from(p).where(eq(p.release_id, id));
+  const items = s.q.select({ target: sql`'planning:' || ${d.item_id}` }).from(d)
+    .where(and(eq(d.initiative, initiative), eq(d.release, release)));
   return or(
-    and(eq(e.source, "jasper"), eq(e.type, "jasper.write")),
-    and(eq(e.source, "hub"), eq(e.type, "history.imported")),
+    and(eq(e.source, "jasper"), eq(e.type, "jasper.write"), or(
+      inArray(target, [id, "intake:" + id, "process:" + id, "release:" + id]),
+      starts(id + "/"), ...["planning", "staff-record", "measure", "baseline"].map(kind => starts(kind + ":" + id + ":")),
+      inArray(target, snapshots), inArray(target, items),
+    )),
+    and(eq(e.source, "hub"), eq(e.type, "history.imported"), eq(journalField(s, e, "release"), id)),
   );
 }
 
@@ -110,9 +151,10 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
   // Keep the journal's exact timestamp ordering even for older or malformed timestamp strings.
   let cursor: Cursor | null = null;
   if (older !== undefined) {
-    const e = s.t.event;
-    const [position] = await s.q.select({ ts: e.ts, id: e.id }).from(e)
-      .where(and(eq(e.id, older), activityEvent(e)));
+    const [position] = await s.q.query.event.findMany({
+      columns: { ts: true, id: true },
+      where: e => and(eq(e.id, older), activityEvent(s, e, initiative, release)),
+    });
     if (!position) return none;
     cursor = position;
   }
@@ -120,7 +162,7 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
     const before: Cursor | null = cursor;
     const events = await s.q.query.event.findMany({
       columns: { ts: true, id: true, source: true, actor: true, payload: true },
-      where: (e, { lt }) => and(activityEvent(e),
+      where: (e, { lt }) => and(activityEvent(s, e, initiative, release),
         before ? or(lt(e.ts, before.ts), and(eq(e.ts, before.ts), lt(e.id, before.id))) : undefined),
       orderBy: e => [desc(e.ts), desc(e.id)], limit: 100,
     });

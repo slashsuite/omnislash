@@ -1,3 +1,4 @@
+import { freshPgStore } from "../../cli/test/pg/store.ts";
 import { expect, spyOn, test } from "bun:test";
 import { setConfig } from "../../cli/src/config.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -96,3 +97,40 @@ test("near gate counts only sponsored or owned Scoping releases with zero or one
     reader.mockRestore();
   }
 });
+
+for (const engine of ["sqlite", "postgres"]) test(engine + " restricts work assignments to active workspace initiatives", async () => {
+  const lease = engine === "postgres" ? await freshPgStore() : null;
+  const store = lease?.store ?? sqliteStoreFor(freshDb());
+  try {
+    const personId = await createSigninSession(store, { google_sub: "viewer", email, name: "Staff", hd: "example.test" }, "viewer");
+    const session = { person: { staff: true, personId }, smoke: false };
+    const roles = store.q.query.projectRole;
+    const find = roles.findMany.bind(roles);
+    const observed: string[] = [];
+    const spy = spyOn(roles, "findMany").mockImplementation(options => {
+      const query = find(options);
+      const execute = query.execute.bind(query);
+      query.execute = async () => {
+        const rows = await execute();
+        observed.push(...rows.map(row => row.initiative_key));
+        return rows;
+      };
+      return query;
+    });
+    try {
+      for (const workspace of ["live", "test"] as const) {
+        const { key } = await createInitiative(store, { workspace, title: workspace, business: "Office" });
+        await store.q.insert(store.t.projectRole).values({ initiative_key: key, role: "sponsor", email, assigned_by: email, assigned_at: company.set_at });
+        if (workspace === "test") {
+          expect(await myWork(store, session, workspace)).toEqual({ owned: 0, near: 0, open: 0, tasks: [] });
+          expect(observed).toEqual([]);
+        }
+        await openRelease(store, key, { stage: 2 });
+      }
+      for (const workspace of ["test", "live"] as const) {
+        expect(await myWork(store, session, workspace)).toEqual({ owned: 1, near: 0, open: 0, tasks: [] });
+        expect(observed.splice(0)).toEqual([workspace === "test" ? "TEST-1" : "PRJ-1"]);
+      }
+    } finally { spy.mockRestore(); }
+  } finally { await lease?.release(); }
+}, 30000);

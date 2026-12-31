@@ -1,4 +1,4 @@
-import { eq } from "../../../../cli/src/db/orm.ts";
+import { eq, inArray } from "../../../../cli/src/db/orm.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
 import { intakeView } from "../../../../cli/src/release-intake.ts";
 import { releaseRegister } from "../../../../cli/src/releases.ts";
@@ -22,9 +22,11 @@ export async function myWork(store: Store, session: Session | null, workspace: "
     const company = await store.q.query.staffRole.findMany({
       columns: { role: true, email: true }, where: (r, { isNull }) => isNull(r.ended_at),
     });
-    const projects = await store.q.query.projectRole.findMany({
-      columns: { initiative_key: true, role: true, email: true }, where: (r, { isNull }) => isNull(r.ended_at),
-    });
+    const keys = [...new Set(rows.map(row => row.initiative_key))];
+    const projects = keys.length ? await store.q.query.projectRole.findMany({
+      columns: { initiative_key: true, role: true, email: true },
+      where: (r, { and, isNull }) => and(isNull(r.ended_at), inArray(r.initiative_key, keys)),
+    }) : [];
     let owned = 0, near = 0, incomplete = false, next = 0;
     const ordered: Task[][] = rows.map(() => []);
     async function worker() {

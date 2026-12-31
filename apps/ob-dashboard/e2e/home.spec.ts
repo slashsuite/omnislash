@@ -150,7 +150,7 @@ test("Home renders when optional account details are unavailable", async ({ page
   await page.unroute("**/_serverFn/**");
   await nav.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(nav.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/projects/sign-in");
-  await expect(nav.getByRole("radio", { name: "Test" })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: /^test$/i })).toHaveCount(0);
 });
 
 test("Home renders the unfiltered lists for an unknown team before hydration", async ({ request }) => {
