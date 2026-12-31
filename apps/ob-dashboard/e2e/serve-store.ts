@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { countersPath, emptyCounters } from "./world.ts";
 import { fileURLToPath } from "node:url";
-import { and, eq, inArray, or, sql } from "../../cli/src/db/orm.ts";
+import { and, eq, gte, inArray, or, sql } from "../../cli/src/db/orm.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
@@ -114,6 +114,12 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
   if (table === "package_snapshot" && sql.includes('left join "item"')) return testSnapshot(db, sql, params);
   if (!scopedTables.has(table) || /\b(?:not|union|except|intersect)\b/i.test(sql)) return false;
   if (table === "event") return testJournal(db, sql, params);
+  if (table === "process_validation") {
+    return sql === 'select "release_id", "revision", "owner", "signed_by", "signed_at" from "process_validation" ' +
+      'where ("process_validation"."release_id" = ? and "process_validation"."revision" >= ?)' &&
+      params.length === 2 && typeof params[0] === "string" && /^TEST-\d+\/R\d+$/.test(params[0]) &&
+      Number.isSafeInteger(params[1]);
+  }
   if (sql === deadlines) return typeof params[0] === "string" && /^TEST-\d+\/R\d+$/.test(params[0]) &&
     params[0] === params[2] && params[1] === params[3];
   if (/\bselect\b/i.test(sql.replace(/^select /, ""))) return false;
@@ -324,13 +330,16 @@ export async function serveStore(store: Store, port: number, domain: string, opt
                 sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`)).limit(1);
             if (!projected.length) throw new Error("Missing Live projection control");
             const [latest] = await store.q.select({ id: e.id, payload: e.payload }).from(e)
-              .where(or(eq(e.type, "release.refused"),
-                sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`))
+              .where(and(eq(e.actor, "journal-control"), or(eq(e.type, "release.refused"),
+                sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`)))
               .orderBy(sql`1 desc`).limit(1);
             if (!latest?.payload?.includes("PRJ-14/R1")) throw new Error("Missing positional journal control");
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
             if (!mixed.some(row => row.source === "jasper")) throw new Error("Missing mixed journal control");
+            const validation = store.t.processValidation;
+            await store.q.select().from(validation)
+              .where(and(eq(validation.release_id, "PRJ-14/R1"), gte(validation.revision, 1)));
             await store.q.update(jobs).set({ name: "unused" }).where(eq(jobs.name, "missing-fixture-job"));
           });
         }

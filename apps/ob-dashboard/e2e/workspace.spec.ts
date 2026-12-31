@@ -28,8 +28,8 @@ test("Test Schedules has no Live controls", async ({ page, context }, info) => {
   await signIn(context);
   await page.request.post(countersPath + "?calibrate");
   expect(await counts(page.request)).toMatchObject({
-    writes: 1, shared: 0, live: 11, test: 0,
-    tables: ["scheduled_job", "initiative", "staff_role", "measure_signature", "package_snapshot", "event"],
+    writes: 1, shared: 0, live: 12, test: 0,
+    tables: ["scheduled_job", "initiative", "staff_role", "measure_signature", "package_snapshot", "event", "process_validation"],
   });
   await reset(page.request);
   await openPage(page, "/projects/test");
