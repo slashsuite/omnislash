@@ -1,4 +1,4 @@
-import { type AnySQLiteTable, type SQLiteColumnBuilderBase, sqliteTable, check, index, text, integer, primaryKey, blob, numeric, uniqueIndex } from "drizzle-orm/sqlite-core"
+import { type AnySQLiteTable, type SQLiteColumnBuilderBase, sqliteTable, check, foreignKey, index, text, integer, primaryKey, blob, numeric, uniqueIndex } from "drizzle-orm/sqlite-core"
   import { getTableColumns, getTableName, sql } from "drizzle-orm"
 
 export const item = sqliteTable("item", {
@@ -1323,6 +1323,61 @@ export const signinIdentity = sqliteTable("signin_identity", {
 	// PostgreSQL text cannot store blobs or embedded NULs. Reject them before a claim is permanent.
 	check("signin_identity_text", sql.join(
 		[t.issuer, t.subject, t.verified_email, t.verified_at, t.revoked_at].map(column =>
+			sql`(${column} IS NULL OR (typeof(${column}) = 'text' AND instr(${column}, char(0)) = 0))`),
+		sql` AND `,
+	)),
+]);
+
+// Storage only. Names may coincide and change. Keys survive renames.
+export const organization = sqliteTable("organization", {
+	key: text().primaryKey(),
+	display_name: text().notNull(),
+}, (t) => [
+	check("organization_fields", sql`trim(${t.key}) <> '' AND trim(${t.display_name}) <> ''`),
+	check("organization_text", sql.join(
+		[t.key, t.display_name].map(column =>
+			sql`(${column} IS NULL OR (typeof(${column}) = 'text' AND instr(${column}, char(0)) = 0))`),
+		sql` AND `,
+	)),
+]);
+
+// Even an original login needs its own reservation and explicit work verification.
+// Migration guards check the owner and preserve the binding after disablement.
+export const workIdentity = sqliteTable("work_identity", {
+	issuer: text().notNull(),
+	subject: text().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	work_verified_at: text().notNull(),
+	disabled_at: text(),
+}, (t) => [
+	primaryKey({ columns: [t.issuer, t.subject] }),
+	foreignKey({ columns: [t.issuer, t.subject], foreignColumns: [signinIdentity.issuer, signinIdentity.subject], name: "work_reservation" }),
+	check("work_google", sql`${t.issuer} = 'https://accounts.google.com'`),
+	check("work_verification", sql`trim(${t.work_verified_at}) <> '' AND trim(${t.disabled_at}) <> ''`),
+	check("work_identity_text", sql.join(
+		[t.issuer, t.subject, t.work_verified_at, t.disabled_at].map(column =>
+			sql`(${column} IS NULL OR (typeof(${column}) = 'text' AND instr(${column}, char(0)) = 0))`),
+		sql` AND `,
+	)),
+]);
+
+// Removal ends an episode permanently. Rejoining requires a fresh ID.
+// Revocation and disablement retain episodes. Future authorization must check
+// current identity status independently of active membership.
+export const organizationMembership = sqliteTable("organization_membership", {
+	id: text().primaryKey(),
+	organization_key: text().notNull().references(() => organization.key),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	issuer: text().notNull(),
+	subject: text().notNull(),
+	created_at: text().notNull(),
+	removed_at: text(),
+}, (t) => [
+	foreignKey({ columns: [t.issuer, t.subject], foreignColumns: [workIdentity.issuer, workIdentity.subject], name: "membership_work" }),
+	uniqueIndex("membership_active").on(t.organization_key, t.person_id).where(sql`${t.removed_at} IS NULL`),
+	check("membership_fields", sql`trim(${t.id}) <> '' AND trim(${t.created_at}) <> '' AND trim(${t.removed_at}) <> ''`),
+	check("organization_membership_text", sql.join(
+		[t.id, t.organization_key, t.issuer, t.subject, t.created_at, t.removed_at].map(column =>
 			sql`(${column} IS NULL OR (typeof(${column}) = 'text' AND instr(${column}, char(0)) = 0))`),
 		sql` AND `,
 	)),

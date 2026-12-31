@@ -29,6 +29,11 @@
 
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/bun-sql";
+import { orm } from "./db/orm.ts";
+import { organizationMembership, workIdentity } from "./db/schema.ts";
+import { signinIdentity as reservation, workIdentity as binding } from "./db/pg/schema.ts";
 
 // --- the Postgres seam ------------------------------------------------------------------------------
 //
@@ -565,17 +570,56 @@ function insertStatement(plan: TablePlan, rows: number): string {
 	return `INSERT INTO ${quoteIdent(plan.table)} (${columns}) VALUES ${tuples.join(", ")}`;
 }
 
-/**
- * Reads one source table, hashing every row as it goes, and (unless this is a dry run or a verify) writes
- * it to the target. The hash is computed from the values ACTUALLY SENT, so the source side of the report
- * describes what was transmitted rather than a separate re-reading that could disagree with it.
- */
+// Only referenced parents need to be active while their children are inserted.
+// Keep the original values for hashing and restore them before any sequence work.
+function membershipReplay(db: Database, tables: TablePlan[]) {
+	const pending: { table: string; column: string; subject: string; timestamp: string }[] = [];
+	const issuer = "https://accounts.google.com";
+	const references = new Map<string, Set<string>>();
+	for (const [parent, child, source] of [
+		["signin_identity", "work_identity", workIdentity],
+		["work_identity", "organization_membership", organizationMembership],
+	] as const) {
+		if (!tables.some(t => t.table === child)) continue;
+		const rows = orm(db).selectDistinct({ subject: source.subject }).from(source).where(eq(source.issuer, issuer)).all();
+		references.set(parent, new Set(rows.map(row => row.subject)));
+	}
+	return {
+		defer(table: string, row: Map<string, string | number | null>) {
+			const subject = row.get("subject");
+			if (row.get("issuer") !== issuer || typeof subject !== "string" || !references.get(table)?.has(subject)) return;
+			const column = table === "signin_identity" ? "revoked_at" : "disabled_at";
+			const timestamp = row.get(column);
+			if (typeof timestamp !== "string") return;
+			pending.push({ table, column, subject, timestamp });
+			return column;
+		},
+		async restore(pg: PgClient) {
+			// Compile only. Execution must stay on the exporter's transaction connection.
+			const builder = drizzle.mock();
+			for (const { table, column, subject, timestamp } of pending.reverse()) {
+				const query = column === "revoked_at"
+					? builder.update(reservation).set({ revoked_at: timestamp }).where(and(
+						eq(reservation.issuer, issuer), eq(reservation.subject, subject), isNull(reservation.revoked_at),
+					)).returning({ revoked_at: reservation.revoked_at })
+					: builder.update(binding).set({ disabled_at: timestamp }).where(and(
+						eq(binding.issuer, issuer), eq(binding.subject, subject), isNull(binding.disabled_at),
+					)).returning({ disabled_at: binding.disabled_at });
+				const { sql, params } = query.toSQL();
+				const rows = await pg.query(sql, params);
+				if (rows.length !== 1 || rows[0]?.[column] !== timestamp) throw new Error(`Failed to restore ${table}.${column}`);
+			}
+		},
+	};
+}
+
 async function loadTable(input: {
 	db: Database;
 	pg: PgClient;
 	plan: TablePlan;
 	coercions: CoercionSink;
 	write: boolean;
+	replay?: ReturnType<typeof membershipReplay>;
 }): Promise<{ rows: number; hash: string }> {
 	const { db, pg, plan, coercions, write } = input;
 	const names = plan.columns.map((c) => c.name);
@@ -597,6 +641,8 @@ async function loadTable(input: {
 		names.forEach((name, i) => map.set(name, values[i]!));
 		hash.add(canonicalRow(names, map));
 		if (plan.columns.length === 0) continue;
+		const deferred = input.replay?.defer(plan.table, map);
+		if (deferred) values[names.indexOf(deferred)] = null;
 		batch.push(...values);
 		batched++;
 		if (batched >= size) await flush();
@@ -812,11 +858,13 @@ export async function runExport(input: {
 				);
 				truncated = true;
 			}
+			const replay = membershipReplay(db, plan.tables);
 			const loaded: { table: TablePlan; rows: number; hash: string }[] = [];
 			for (const table of plan.tables) {
-				const src = await loadTable({ db, pg, plan: table, coercions, write: true });
+				const src = await loadTable({ db, pg, plan: table, coercions, write: true, replay });
 				loaded.push({ table, rows: src.rows, hash: src.hash });
 			}
+			await replay.restore(pg);
 			for (const { table } of loaded) sequences.push(...(await resetSequences(pg, table)));
 			await pg.query("COMMIT");
 			for (const entry of loaded) {
