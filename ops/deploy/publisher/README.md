@@ -1,8 +1,48 @@
 # Offline deployment status publisher
 
-This staged library has no dispatcher, network client, key, service or workflow activation.
-The tests supply a synchronous synthetic GitHub transport. Run them from the repository root with
-`bun test platform/cli-core/test/deploy-{evidence-socket,publisher,reconcile}.test.ts` on Linux.
+This command is staged for offline verification only. Nothing installs it, provisions an
+App or starts a service. Run the Linux tests from the repository root with
+`bun test platform/cli-core/test/deploy-*.test.ts`. They use scratch bundles, fake
+HTTPS and disposable keys. Never point a test at GitHub or a live installation.
+
+## Inactive command contract
+
+A trusted operator supplies the full 40-character lowercase hexadecimal push SHA.
+Prepare all inputs first, start the one-shot supervisor immediately before invocation
+and connect within its eight-second window. Run from `/` with an empty environment,
+as the static nonroot `omnislash-publisher` account with its exclusive primary group
+and no other groups. The only invocation is
+`/usr/local/bin/bun /usr/local/lib/omnislash-deploy/publisher/operator.ts <sha>`.
+Verify the binary and staged code separately. Keep the service inactive pending
+identity, key custody, hardening and cutover checks.
+
+Provision these root-owned single-link regular files with mode 0640 and the publisher
+group. Limit each to 64 KiB. Every ancestor must be a root-owned directory without
+group or other write access. No symlinks. JSON is compact UTF-8 as emitted by
+`JSON.stringify`, optionally followed by one LF, with exactly the fields shown.
+Replace synthetic positive safe integer IDs with independently verified values.
+
+- `/etc/omnislash-publisher/pins.json` holds the five IDs.
+- `/run/omnislash-publisher/inventory.json` repeats all five, binding the complete
+  independently verified installation to one push and attempt. Use epoch milliseconds,
+  valid from issuance up to but excluding expiry, for at most five minutes.
+- `/etc/omnislash-publisher/app.pem` holds the RSA private key. Only the isolated
+  signer reads it. The signer receives the pinned App ID and issue and expiry seconds.
+
+```json
+{"appId":14,"installationId":13,"ownerId":11,"repositoryId":12,"botId":15}
+```
+
+```json
+{"appId":14,"installationId":13,"ownerId":11,"repositoryId":12,"botId":15,"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","runId":42,"attempt":2,"issuedAt":1767225600000,"expiresAt":1767225900000,"installation":{"app_id":14,"id":13,"account":{"id":11,"login":"slashsuite"},"suspended_at":null,"repository_selection":"selected","permissions":{"metadata":"read","statuses":"write"},"total_count":1,"repositories":[{"id":12,"full_name":"slashsuite/omnislash","owner":{"id":11,"login":"slashsuite"}}]}}
+```
+
+After local reconciliation each public main-tip, workflow-run and main-tip sequence
+uses verified TLS without credentials. The command reopens both inputs before and
+after each sequence, before signing and before every authenticated exchange. Even
+replacement with identical bytes invalidates the invocation. Keep evidence stable
+through readback. The only outputs are `confirmed` (0, delivery including a failure
+status), `withheld` (1) and `uncertain` (2).
 
 ## Trust boundary
 
@@ -52,7 +92,8 @@ margin within the bridge deadline. Nothing installs or activates this path.
 
 ## Persistence and recovery
 
-Use one stable, private, pre-synced local directory (mode 0700, owned by the service,
+Pre-provision one stable, private, pre-synced local directory
+`/var/lib/omnislash-publisher-intents` (mode 0700, owned by the service,
 trusted parents, Linux procfs) across all invocations. Exclusive creation serializes
 writers per SHA, run and attempt. File and directory sync precede the one status POST.
 Keep all intents permanently, even empty files. Losing or replacing the directory loses
@@ -65,6 +106,6 @@ response or delayed visibility. Reconcile again for readback only after reservat
 Never delete an intent or retry a status write to resolve uncertainty. A complete
 bounded lookup is required to establish absence. A newer conflicting status wins.
 
-Provisioning, authenticated inventory, signing, cross-user delivery, staging, live
+Provisioning, authenticated inventory, key custody, cross-user delivery, live
 push verification and cutover remain operator work. Keep the current fallback under
 one owner until verified handover.
