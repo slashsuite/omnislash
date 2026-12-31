@@ -2,7 +2,7 @@
 
 ## Operator rollout on CT 143
 
-Use a maintenance window. Wait for the existing job to finish and save the installed unit, script directory, environment and served marker for rollback. Replace the existing oneshot in place. Leave it disabled. Both API and manual starts consume the same request and lock under `/var/lib/omnislash`. The optional CI listener below starts requests through the API.
+Use a maintenance window. Wait for the existing job to finish and save the installed unit, script directory, environment and served marker for rollback. Replace the existing oneshot in place. Leave it disabled. After cutover, use only the installed listener below for automatic and manual requests through the private API.
 
 1. Check the existing Linux x64 host has Bash, Git, Bun at the target floor, the public `ob` CLI pointing at the local checkout, Python 3, jq, GNU coreutils, flock, curl, sudo, Postgres client tools and browser runtime libraries. The service account needs a writable main checkout at `/opt/omnislash`, read access to origin, private writable state and home, the existing master key and a mode 0600 Postgres URL file as specified in the unit. Leave `OMNISLASH_PG_URL` unset. The job refuses a URL override before any database access. Use a direct Postgres URL with an optional sslmode query. Keep the CLI in local Postgres mode. Check the existing API and dashboard units run under their trusted configuration. Keep the API deploy flag and existing sudo policy limited to the exact commands below for `omnislash` as root without a password.
 
@@ -20,7 +20,7 @@ Use a maintenance window. Wait for the existing job to finish and save the insta
    ```
 
    As root, export the same `OMNISLASH_DEPLOY_ORIGIN` and run `bash ops/deploy/install.sh /absolute/path/to/chrome-headless-shell-linux64` from a reviewed release outside the writable checkout. The installer checks the executable digest before copying, reloads systemd and checks the runner allowlist, DNS, digest, version and sandboxed blank page as the service user. It never starts a deploy. A failed compatibility check leaves smoke unverified. Check user namespace support, libraries and DNS before retrying. Never disable the sandbox or substitute desktop Chrome. The runner verifies Bombadil in the service user's cache or downloads its pinned release. No user login, role change or personal session is needed.
-4. Verify `systemctl cat omnislash-deploy.service` and existing failure/recovery notification units. After rollout, check one changed revision and one unchanged manual start with `ob deploy status --json` and `journalctl -u omnislash-deploy.service`. Expect the full serving SHA, result ok and a fresh verified pass each time. A stale pin records refusal and exits 3. A failed backup, migration or build restores the checkout. Restart or serving check failure requires inspection of both units and the served marker before retrying.
+4. Verify `systemctl cat omnislash-deploy.service` and existing failure/recovery notification units. After listener installation and cutover, check a changed revision with `ob deploy status --json` and `journalctl -u omnislash-deploy.service`. Require the exact served SHA and dashboard build-commit, result ok and a fresh verified pass. For unchanged main use the manual command below and expect refusal with zero new requests and unchanged evidence. Investigate missing or stale smoke separately. Never start again for repeat smoke. A stale pin records refusal and exits 3. A failed backup, migration or build restores the checkout. Restart or serving check failure requires inspection of both units and the served marker before retrying.
 
 ## Evidence and recovery
 
@@ -40,7 +40,7 @@ For offline packaging, `DESTDIR=/absolute/staging/path bash ops/deploy/install.s
 
 ## Automatic main deployment
 
-Install the listener separately after review. Keep the existing deploy service disabled for boot and available for API starts. No public listener, CI secret or runner is needed. Check Git access as omnislash, trusted HTTPS for GitHub and the local API, and Bun at /usr/local/bin/bun. Keep config and credentials outside the checkout.
+**Breaking operator change.** Leave the listener uninstalled and disabled until the rollout handoff. Keep the existing fallback until then. During cutover retire the previous dispatcher before installing the reviewed listener. Reconcile pending requests and failed or uncertain targets against the durable reservations before enabling. Stop if evidence is incomplete. The API and job do not enforce this policy for callers bypassing the listener. Keep the existing deploy service disabled for boot and available for API starts. No public listener, CI secret or runner is needed. Check Git access as omnislash, trusted HTTPS for GitHub and the local API, and Bun at /usr/local/bin/bun. Keep config and credentials outside the checkout.
 
 Create /etc/omnislash/ci-deploy.env as root, mode 0600. Set CI_DEPLOY_ORIGIN to the canonical local HTTPS API origin with no path or trailing slash. Set CI_DEPLOY_TOKEN_FILE to the absolute path of the existing single-line private bearer file readable by omnislash. For unavailable DNS set CI_DEPLOY_RESOLVE to the same hostname, port and numeric address joined by colons. Use a bare IPv6 address after the port if needed. Curl retains hostname verification. Only the local request receives the header via stdin.
 
@@ -59,36 +59,28 @@ Keep installed files and parent directories root-owned. Run `systemctl daemon-re
 ```sh
 systemd-run --wait --pipe --collect -p User=omnislash -p Group=omnislash \
   -p EnvironmentFile=/etc/omnislash/ci-deploy.env -p Environment=HOME=/home/omnislash \
-  /usr/local/bin/bun --no-env-file /usr/local/lib/omnislash-ci-deploy/ci-deploy.ts --dry-run
-systemctl enable --now omnislash-ci-deploy.timer
+  -p StateDirectory=omnislash-ci-deploy -p StateDirectoryMode=0700 \
+  /usr/bin/flock -n /var/lib/omnislash-ci-deploy/lock /usr/local/bin/bun --no-env-file /usr/local/lib/omnislash-ci-deploy/ci-deploy.ts --dry-run
 ```
 
-The next tick catches missed pushes by checking only current main. An unchanged served SHA costs no REST calls. Pending CI polls every two minutes, terminal failures and consumed attempts every ten minutes. GitHub 403/429 pauses REST for an hour across tips. The public budget is shared. Busy or failed connection retries on the next tick. Keep /var/lib/omnislash-ci-deploy intact across upgrades and rollback. Intent precedes the POST. A lost response, interrupted start or rollback requires investigation and a new green run attempt for an unserved tip. Rerun all jobs so both results belong to that attempt.
+Only after cutover checks pass, run `systemctl enable --now omnislash-ci-deploy.timer`. Each minute the listener checks current main. A served or reserved tip costs no REST calls. For an unserved new SHA it verifies the newest matching push twice, regardless of CI status or conclusion. Missing runs, superseded tips and transient errors defer two minutes, invalid evidence ten minutes and GitHub 403/429 one hour across tips. Quiet ticks exit zero. Configuration and state errors fail the check.
 
-Inspect `journalctl -u omnislash-ci-deploy.service -u omnislash-deploy.service` and `ob deploy status --json`. Confirm target omnislash, exact SHA, result ok, dashboard build-commit and fresh verified smoke. Report missing evidence or the failed step separately. A served SHA suppresses further requests only while it remains served. Keep dispatch stopped after recovery until the failed target is suppressed. Investigate and use the existing manual recovery procedure for a fresh check.
+Keep `/var/lib/omnislash-ci-deploy` intact across upgrades and rollback. Under the same lock both modes persist a file named by full SHA before POST. Version 1 JSON stores sha, UTC time, source (push or manual), runId and attempt (both null for manual), and state (intent or accepted). Older SHA-run-attempt files and interrupted writes also block dispatch. Only curl 6 or 7 or the API's explicit busy conflict permits a fresh check and retry. Acceptance proves dispatch only.
+
+Inspect `journalctl -u omnislash-ci-deploy.service -u omnislash-deploy.service`, pending requests and `ob deploy status --json`. For uncertain starts, lost responses or rollback stop automation, preserve evidence and investigate. Never clear a reservation or rerun CI to bypass it, even if main returns to that SHA. Follow the reviewed main revert procedure above for a failed revision.
 
 To stop or roll back, run `systemctl disable --now omnislash-ci-deploy.timer`, wait for both oneshots to finish and check status. Restore saved listener files and config or remove only these listener files, then reload systemd. Leave durable state in place. This does not undo a deployment or database change.
 
 ### Manual fallback with the listener stopped
 
-Before a manual start, check status and the journal and rule out pending requests. Preserve existing intent. For an unserved consumed attempt require a new successful full rerun. For a served revision needing fresh smoke, keep the existing record. Before either manual path, reserve the current qualifying attempt as omnislash in the private state directory (create it mode 0700 even before installation). Set SHA, RUN_ID and ATTEMPT together from the validated GitHub evidence. Hold the lock in the same shell through dispatch. Stop on any error.
+After installation only, stop the timer, wait for both services to finish and verify no active deployment or pending request in status, request storage and the journal. Set SHA to the exact current main tip (40 lowercase hex digits). Run as root using the installed service identity and environment. The listener checks main twice without GitHub Actions and refuses served or reserved revisions.
 
 ```sh
-set -eu
-cd /var/lib/omnislash-ci-deploy
-exec 9>lock
-flock -n 9
-key="$SHA-$RUN_ID-$ATTEMPT"
-# Under the lock, recheck status, intent and pending requests before continuing.
-# Refuse an existing reservation for an unserved tip unless a manual start
-# demonstrably never reached acceptance. Never clear an uncertain intent.
-if [ ! -s "$key" ]; then
-  umask 077
-  printf '%s\n' intent > "$key.tmp"
-  sync "$key.tmp"
-  mv "$key.tmp" "$key"
-  sync -f .
-fi
+systemd-run --wait --pipe --collect -p User=omnislash -p Group=omnislash \
+  -p EnvironmentFile=/etc/omnislash/ci-deploy.env -p Environment=HOME=/home/omnislash \
+  -p Environment=PATH=/usr/local/bin:/usr/bin:/bin -p Environment=GIT_TERMINAL_PROMPT=0 \
+  -p StateDirectory=omnislash-ci-deploy -p StateDirectoryMode=0700 -p UMask=0077 \
+  /usr/bin/flock -n /var/lib/omnislash-ci-deploy/lock /usr/local/bin/bun --no-env-file /usr/local/lib/omnislash-ci-deploy/ci-deploy.ts --manual-sha "$SHA"
 ```
 
-Recheck main and use only the reserved SHA for dispatch. Release the lock with `exec 9>&-` after dispatch or on abort. Keep the reservation on acceptance, uncertainty and rollback. Restore the timer only after checking the request and service state. The automatic listener never retries this reservation.
+Inspect the output and verify the changed or unchanged evidence in step 4 before restoring automation. Stop on lock contention or uncertainty.
