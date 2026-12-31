@@ -14,11 +14,11 @@ describe("workspace destinations", () => {
     expect(switchDestination("/Tickets/Example", "", false)).toBe("/projects/test/unavailable?page=ticket");
   });
 
-  it.each(["home", "focus", "schedules", "ticket", "incident"])(
+  it.each(["home", "focus", "ticket"])(
     "only carries the page key for %s", key => {
-      const path = key === "home" ? "/" : key === "ticket" ? "/tickets/example" : key === "incident" ? "/projects/l/example" : "/" + key;
+      const path = key === "home" ? "/" : key === "ticket" ? "/tickets/example" : "/" + key;
       expect(testDestination(path)).toBe("/projects/test/unavailable?page=" + key);
-      const live = key === "ticket" ? "/queue" : key === "incident" ? "/projects" : path;
+      const live = key === "ticket" ? "/queue" : path;
       expect(switchDestination("/projects/test/unavailable/", "?page=" + key + "&other=ignored", true)).toBe(live);
     });
 

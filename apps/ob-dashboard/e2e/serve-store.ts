@@ -129,13 +129,26 @@ const deadlines = 'select "check_deadline"."check_id", "check_deadline"."revisio
 // documents the real join admits, even when their reference is null.
 function testSnapshot(db: Store["sqlite"], query: string, params: unknown[]) {
   if (!db || !params.every(p => typeof p === "string" || typeof p === "number")) return false;
-  const [key, workspace, release, seq, plan] = params;
-  if (typeof key !== "string" || !/^TEST-\d+$/.test(key) || workspace !== "test" || plan !== key ||
-    release !== key + "/R" + seq || params.at(-1) !== release) return false;
-  const from = query.indexOf(' from "package_snapshot" left join "item" on (');
-  if (from < 0 || !/^select (?:"package_snapshot"\."[a-z_]+", )+"item"\."ref", count\("snapshot_item"\."key"\)$/.test(query.slice(0, from)) ||
-    !query.includes('"item"."project_id" in (select "project"."id"') ||
-    !query.endsWith(' where "package_snapshot"."release_id" = ? group by "package_snapshot"."id", "item"."ref" order by "package_snapshot"."n" desc')) return false;
+  const [key, , release, seq] = params;
+  if (typeof key !== "string" || !/^TEST-\d+$/.test(key) || !Number.isSafeInteger(seq) || release !== key + "/R" + seq) return false;
+  const bindings = [key, "test", release, seq, key, "", "moving", "jasper-live", "jasper-test", "jasper-test",
+    "jasper-test", "jasper-test", "jasper-test", "Projects (Test)", "side", "active", "reference", "planning", "popia", release];
+  if (params.length !== bindings.length || !bindings.every((value, i) => params[i] === value)) return false;
+  const from = query.indexOf(' from "package_snapshot" ');
+  const joins = ' from "package_snapshot" left join "item" on ("item"."id" = "package_snapshot"."doc_item_id" and ' +
+    '"item"."project_id" in (select "project"."id" from "project" inner join "initiative" on ("initiative"."key" = ? and ' +
+    '"initiative"."workspace" = ?) inner join "initiative_release" on ("initiative_release"."initiative_key" = "initiative"."key" ' +
+    'and "initiative_release"."id" = ? and "initiative_release"."seq" = ?) where ("project"."id" in (select min("item"."project_id") ' +
+    'from "planning_detail" left join "item" on "item"."id" = "planning_detail"."item_id" where "planning_detail"."initiative" = ? ' +
+    'having (count("item"."project_id") = count(*) and min("item"."project_id") = max("item"."project_id"))) and "project"."id" <> ? ' +
+    'and "project"."status" <> ? and ("project"."id" not in (?, ?) or ("project"."id" = ? and "project"."name" = ? and not exists ' +
+    '(select "id" from "project" where ("project"."name" = ? and "project"."id" <> ?)) and "project"."display_name" = ? and ' +
+    '"project"."kind" = ? and "project"."status" = ? and "project"."group_name" is null and "project"."key" is null and ' +
+    '"project"."git_remote" is null)))) and "item"."type" = ?) left join "snapshot_item" on ("snapshot_item"."snapshot_id" = ' +
+    '"package_snapshot"."id" and "snapshot_item"."source" in (?, ?)) where "package_snapshot"."release_id" = ? ' +
+    'group by "package_snapshot"."id", "item"."ref" order by "package_snapshot"."n" desc';
+  if (from < 0 || query.slice(from) !== joins ||
+    !/^select (?:"package_snapshot"\."[a-z_]+", )+"item"\."ref", count\("snapshot_item"\."key"\)$/.test(query.slice(0, from))) return false;
   const rows = db.query<{ owner: string | null; kind: string | null }, (string | number)[]>(
     'select "item"."project_id" as owner, "item"."type" as kind' + query.slice(from),
   ).all(...params);

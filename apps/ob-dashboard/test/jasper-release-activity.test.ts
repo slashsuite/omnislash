@@ -198,10 +198,16 @@ for (const engine of ["sqlite", "postgres"]) test(engine + " isolates activity b
     const { id } = await openRelease(s, key);
     const e = s.t.event;
     const [foreign] = await s.q.insert(e).values(event(releaseId)).returning({ id: e.id });
+    // Put a deeply nested import at the cursor boundary in both workspaces.
+    const imported = (release: string, seq: number) => {
+      const row = hub(release, seq);
+      if (seq === 3) row.payload = row.payload.slice(0, -1) + ',"extra":' + "[".repeat(1001) + "0" + "]".repeat(1001) + "}";
+      return row;
+    };
     await s.q.insert(e).values([
       event("planning:" + f3), event("snapshot:" + id + "/S-99"),
       { ...hub(id), payload: "{" }, { ...hub(id), payload: '{"release":"' + id + '","release":"' + releaseId + '"}' },
-      ...Array.from({ length: 27 }, (_, i) => [hub(id, i + 1), hub(releaseId, i + 1)]).flat(),
+      ...Array.from({ length: 27 }, (_, i) => [imported(id, i + 1), imported(releaseId, i + 1)]).flat(),
     ]);
     const observed: number[][] = [];
     const events = s.q.query.event;

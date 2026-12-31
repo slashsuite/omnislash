@@ -48,6 +48,19 @@ function parse(payload: string | null) {
   }
 }
 
+// SQLite JSON functions reject otherwise valid imports beyond 1,000 levels.
+const registered = new WeakSet<NonNullable<Store["sqlite"]>>();
+function registerActivityField(db: NonNullable<Store["sqlite"]>) {
+  if (registered.has(db)) return;
+  db.function("activity_field", { deterministic: true, directOnly: true }, (raw: string, key: string) => {
+    try {
+      const value = JSON.parse(raw)?.[key];
+      return typeof value === "string" && !value.includes("\0") ? value : null;
+    } catch { return null; }
+  });
+  registered.add(db);
+}
+
 // Extract only the last top-level field, matching JSON.parse even for duplicate keys.
 // PostgreSQL cannot decode escaped NUL or unpaired surrogates in text. Neither
 // occurs in record identifiers. Keep escaped backslashes and the original payload.
@@ -57,9 +70,12 @@ function journalField(s: Store, e: Pick<Store["t"]["event"], "payload">, field: 
     const safe = sql`regexp_replace(${e.payload}, ${escapes}, ${String.raw`\1~`}, 'g')`;
     return sql`(case when pg_input_is_valid(${e.payload}, 'json') then ${safe}::json ->> ${field}::text end) collate "C"`;
   }
-  return sql`(select case when type = 'text' then value end
-    from json_each(case when instr(${e.payload}, char(0)) = 0 and json_valid(${e.payload}) then ${e.payload} end)
-    where key = ${field} order by id desc limit 1) collate binary`;
+  registerActivityField(s.sqlite!);
+  return sql`(case when instr(${e.payload}, char(0)) > 0 then null
+    when json_valid(${e.payload}) then (select case when type = 'text' then value end
+      from json_each(${e.payload}) where key = ${field} order by id desc limit 1)
+    when length(${e.payload}) > 2000 then activity_field(${e.payload}, ${field})
+    end) collate binary`;
 }
 
 function activityEvent(s: Store, e: Pick<Store["t"]["event"], "source" | "type" | "payload">, initiative: string, release: string) {
