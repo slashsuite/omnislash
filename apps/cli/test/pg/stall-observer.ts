@@ -115,14 +115,14 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
         const written = sink.write(JSON.stringify(fields) + "\n");
         if (typeof written !== "number") void written.catch(close);
         void Promise.resolve(sink.flush()).catch(close);
-      } catch { close(); }
+      } catch { void close(); }
     };
     const send: Emit = (stage, result, value, span) => {
       if (emit !== send || count++ >= 1024) return;
       write([elapsed(), stage, result, value, span]);
     };
     const pulse = setInterval(() => {
-      if (elapsed() >= Math.max(limit, leaseLimit)) close();
+      if (elapsed() >= Math.max(limit, leaseLimit)) void close();
       else send("heartbeat", "end");
     }, 250).unref();
     void child.exited.then(close, close);
