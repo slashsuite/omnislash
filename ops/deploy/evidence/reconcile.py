@@ -9,7 +9,7 @@ import stat
 import subprocess
 import time
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 UNIT = "omnislash-deploy.service"
 SHA = "[0-9a-f]{40}"
@@ -127,8 +127,7 @@ def classify(r, sha, start, finish):
     return "deploy-failed"
 
 
-def completion(command, invocation, request, code, start, now):
-    # Request all lines for this invocation, never just the latest matching success.
+def completion(command, invocation, request, code, start, finish, now):
     since = int(start.timestamp())
     until = min(int(now.timestamp()) + 1, since + 1800)
     args = [*command, "--no-pager", "--quiet", "--output=json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
@@ -159,6 +158,10 @@ def completion(command, invocation, request, code, start, now):
         message = row["MESSAGE"]
         require(type(message) is str)
         if message.startswith("deploy-complete"):
+            micros = row["__REALTIME_TIMESTAMP"]
+            require(re.fullmatch("[0-9]{1,20}", micros))
+            logged = datetime.fromtimestamp(0, timezone.utc) + timedelta(microseconds=int(micros))
+            require(finish <= logged <= now and logged.timestamp() <= until)
             found.append(message)
     require(found == [f"deploy-complete request={request} exit={code}"])
 
@@ -270,9 +273,8 @@ def reconcile(sha, *, listener, state, manager, output, owner, recorder, now, jo
             require((finish - start).total_seconds() <= 1200)
             require(finish.replace(microsecond=0) <= stamp(m["recordedAt"], "seconds") <= now)
             decision = classify(r, sha, start, finish)
-            completion(journal, invocation, request, r["exit"], start, now)
+            completion(journal, invocation, request, r["exit"], start, finish, now)
             result = dict(sha=sha, runId=push["runId"], attempt=push["attempt"], decision=decision)
             return files.publish(files.root(output, os.geteuid()), result)
     except Exception:
-        # No raw exceptions, paths, journal text or untrusted diagnostics cross this boundary.
         return None

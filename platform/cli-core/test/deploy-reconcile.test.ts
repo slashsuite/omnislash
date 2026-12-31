@@ -47,7 +47,7 @@ function fixture(exit = 0, outcome = "pass") {
   const data = { version: 1, requestId, invocationId, requestedSha: sha, resolvedSha: sha, servingSha: sha,
     target: "omnislash", unit, startedAt: time, finishedAt: time, exit, outcome,
     candidate: { sha, ...pass }, recovery: { outcome: "none", sha: null, ...empty } };
-  const row = { _SYSTEMD_UNIT: unit, _SYSTEMD_INVOCATION_ID: invocationId,
+  const row = { __REALTIME_TIMESTAMP: "1767268800987000", _SYSTEMD_UNIT: unit, _SYSTEMD_INVOCATION_ID: invocationId,
     MESSAGE: `deploy-complete request=${requestId} exit=${exit}` };
   const line = JSON.stringify(row) + "\n";
   put("listener/lock", "");
@@ -156,15 +156,26 @@ test("rejects malformed evidence, conflicting identities and impossible times", 
   f.reject();
 });
 
+test("completion cannot predate finish or lie in the future, but delivery can lag capture", () => {
+  const f = fixture();
+  for (const stamp of ["1767268800986999", "1767268810000001", "invalid"]) {
+    f.put("journal", f.line.replace(f.row.__REALTIME_TIMESTAMP, stamp));
+    f.reject();
+  }
+  f.put("journal", f.line.replace(f.row.__REALTIME_TIMESTAMP, "1767268805000000"));
+  f.run("verified");
+});
+
 test("bounded journal requires a single literal completion with trusted metadata and clean EOF", () => {
   const f = fixture();
   for (const text of ["", f.line.trim(), f.line.repeat(2), f.line + f.line.replace("exit=0", "exit=1"),
     f.line.replace(unit, "other"), f.line.replace(invocationId, sha), f.line.replace(requestId, "PRIVATE"),
-    f.line + "x".repeat(262144), f.line.replace(f.row.MESSAGE, "private").repeat(512) + f.line]) {
+    f.line.replace(f.row.MESSAGE, "x".repeat(262144)) + f.line, f.line.replace(f.row.MESSAGE, "private").repeat(512) + f.line]) {
     f.put("journal", text);
     f.reject();
   }
-  f.put("reader", 'import sys; print(open("journal").read()); sys.exit("PRIVATE")');
+  f.put("journal", f.line);
+  f.put("reader", 'import sys; print(open("journal").read(), end=""); sys.exit("PRIVATE")');
   f.reject();
 });
 
