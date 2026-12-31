@@ -5,6 +5,7 @@ import { measureAccess, type MeasureChange } from "./measure-definition.ts";
 import { fields, personTarget } from "./person-intake.ts";
 import { loadScoping } from "./scoping-facts.ts";
 import { writeConditions, type ConditionsChange } from "./scoping-save-conditions.ts";
+import { writePrivacy, type PrivacyChange } from "./scoping-save-privacy.ts";
 import { writeCost } from "./scoping-save-cost.ts";
 import { saveMeasure } from "./scoping-save-measure.ts";
 import { writeOverlap } from "./scoping-save-overlap.ts";
@@ -71,6 +72,7 @@ export async function personScoping(s: Store, person: { personId: number }, body
       fallback: encode(plans!.fallbackRevision),
       incident: encode(plans!.incidentRevision),
       conditions: encode(conditions!.revision),
+      ...(view.productPrivacy && { "product-privacy": view.productPrivacy.version }),
       cost: encode(cost!.revision),
       ...(overlap && { "pm-overlap": encode({ expected: overlap.expected, fingerprint: overlap.fingerprint }) }),
     } };
@@ -99,7 +101,10 @@ export async function personScoping(s: Store, person: { personId: number }, body
     if (result.error) throw new UsageError(result.error);
     return { ok: true, key };
   }
-  if (type === "pack") {
+  if (type === "product-privacy") {
+    fields(data, ["answer"]);
+    result = await writePrivacy(s, session, { ...target, version: a.version as string, answer: data.answer as PrivacyChange["answer"] });
+  } else if (type === "pack") {
     fields(expected, ["key", "expected"]);
     if (a.kind !== "record" && a.kind !== "check") throw new UsageError("Expected record or check");
     fields(data, ["key", ...(a.kind === "record" ?

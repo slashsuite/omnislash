@@ -30,6 +30,23 @@ const view = (over: Partial<ScopingView> = {}): ScopingView => ({
 });
 
 describe("ScopingPage", () => {
+  it("keeps the product privacy version from the first selection across a refresh", async () => {
+    const privacy = { held: false, revision: 0, version: "first", canEdit: true, reminder: "Product question", answer: null };
+    const changes: unknown[] = [];
+    const page = (version: string) => <ScopingPage register="requirements"
+      view={view({ productPrivacy: { ...privacy, version } })} savePrivacy={async change => {
+        changes.push(change);
+        return { error: "Reload Scoping" };
+      }} />;
+    const { rerender } = render(page("first"));
+    fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    rerender(page("second"));
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save answer" }));
+    await screen.findByText("Reload Scoping");
+    expect(changes).toEqual([{ version: "first", answer: "no" }]);
+  });
+
   it.each([3, 4])("shows the action and owner alongside %i recorded gaps", count => {
     const gaps = [...Array.from({ length: count }, (_, i) => "Missing " + i), NOT_RECORDED];
     render(<ScopingPage view={view({ checks: [{ id: "check-1", label: "Questions", pass: false, gaps }] })} />);

@@ -33,6 +33,34 @@ for (const workspace of ["live", "test"]) {
       await chip.click();
       await expect(chip).toHaveAttribute("aria-pressed", "true");
     }
+    const privacy = page.getByRole("region", { name: "Product privacy" });
+    const reminder = "Will the finished product collect, use, store or share personal information? If yes, add a POPIA requirement before real data is used.";
+    async function capture(state: string, answer: string) {
+      await expect(page.getByText(reminder, { exact: true })).toHaveCount(1);
+      await expect(privacy.getByText("Current answer: " + answer)).toBeVisible();
+      await expect(privacy).toBeInViewport({ ratio: 1 });
+      await expectNoSideScroll(page, page.viewportSize()!.width);
+      await page.evaluate(async () => {
+        await Promise.allSettled(document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime !== Infinity)
+          .map(a => a.finished));
+      });
+      await page.screenshot({ scale: "css", animations: "disabled", path: info.outputPath("privacy-" + state + ".png") });
+    }
+    await select("Requirements", 0);
+    await target(button("+ Add"));
+    await capture("first", "Unanswered");
+    const yes = privacy.getByRole("radio", { name: "Yes" });
+    await yes.focus();
+    await page.keyboard.press("Space");
+    await expect(yes).toBeChecked();
+    await capture("pending", "Unanswered");
+    await page.keyboard.press("Tab");
+    await expect(button("Save answer")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await capture("yes", "Yes");
+    await privacy.getByRole("radio", { name: "Unsure" }).check();
+    await press("Save answer");
+    await capture("changed", "Unsure");
     const records = [
       ["Scope", "Dispatch area"], ["Decisions", "Use local time"], ["Sign-off", "Verify labels"],
       ["Risks", "Late delivery"], ["Questions", "When to start"],
@@ -78,6 +106,11 @@ for (const workspace of ["live", "test"]) {
     await signIn(fixture.viewer);
     await page.reload();
     await expect(page.locator("html[data-hydrated]")).toBeAttached();
+    await select("Requirements", 0);
+    await expect(privacy.getByRole("radio")).toHaveCount(0);
+    await expect(button("Save answer")).toHaveCount(0);
+    await expect(button("+ Add")).toHaveCount(0);
+    await capture("readonly", "Unsure");
     for (const [list, title] of records) {
       await select(list, 1);
       await expect(button("+ Add")).toHaveCount(0);

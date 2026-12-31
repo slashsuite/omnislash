@@ -2,6 +2,8 @@ import { readScopingEvidence } from "./scoping-evidence.ts";
 import { readScopingStaffRules } from "./scoping-staff-rules.ts";
 import { readScopingPack } from "./scoping-pack.ts";
 import { readScopingOverlap } from "./scoping-overlap.ts";
+import { readProductPrivacy } from "./scoping-privacy.ts";
+import { smokeSubject } from "./jasper-signin.ts";
 import { readScopingCost } from "./scoping-cost.ts";
 import { readScopingConditions } from "./scoping-conditions.ts";
 import { readScopingPlans } from "./scoping-plans.ts";
@@ -39,6 +41,7 @@ export type ScopingView = {
   coverage: "draft" | "complete";
   measure?: Awaited<ReturnType<typeof measureRecord>>;
   overlap?: Omit<Awaited<ReturnType<typeof readScopingOverlap>>, "blocked" | "overlapOn"> & { canEdit: boolean };
+  productPrivacy?: Awaited<ReturnType<typeof readProductPrivacy>> & { canEdit: boolean };
   cost?: Awaited<ReturnType<typeof readScopingCost>> & { canEdit: boolean };
   conditions?: Awaited<ReturnType<typeof readScopingConditions>> & { canEdit: boolean };
   plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
@@ -141,6 +144,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   let documentPack: ScopingView["pack"];
   let conditions: ScopingView["conditions"];
   let overlap: ScopingView["overlap"];
+  let productPrivacy: ScopingView["productPrivacy"];
   let cost: ScopingView["cost"];
   let evidence: ScopingView["evidence"];
   let plans: ScopingView["plans"];
@@ -175,6 +179,10 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     }
     plans = { ...pair, canEdit: canEdit && !!actor?.roles.includes("pm") };
     if (init.smoke_run_id === null) {
+      if (actor && !await smokeSubject(s, planReaderId)) {
+        const privacy = await readProductPrivacy(s, rel.id);
+        productPrivacy = { ...privacy, canEdit: plans.canEdit && !privacy.held };
+      }
       const { overlapOn, blocked, ...review } = await readScopingOverlap(s, initiative, release, rel.stage_entered_at);
       facts.scopeChangedOn = review.scopeChangedOn;
       if (overlapOn) facts.overlapOn = overlapOn;
@@ -222,6 +230,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     ...(documentPack && { pack: documentPack }),
     ...(conditions && { conditions }),
     ...(overlap && { overlap }),
+    ...(productPrivacy && { productPrivacy }),
     ...(cost && { cost }),
     ...(evidence && { evidence }),
     ...(plans && { plans }),

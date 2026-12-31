@@ -622,6 +622,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
             "Incident fields are responsibleParty, io, deputyIo, operator, contain, preserveEvidence,",
             "routeToIo and noticeDecision.",
           ] : []),
+          ...(verb === "product-privacy" ? [
+            'Assigned PM only. Supply {"answer":"yes"}, {"answer":"no"} or {"answer":"unsure"}.',
+          ] : []),
           ...(verb === "conditions" ? [
             "Provide rows with key, step, binding (if present), owner, evidence, passRule and validity.",
           ] : []),

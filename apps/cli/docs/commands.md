@@ -88,6 +88,7 @@ for repair and conflict handling.
 | `project pack REF record\|check <file.json> --version T` | PM records a claim or purpose. Routed IO or deputy checks it. |
 | `project staff-rule REF record\|date\|approve\|unused\|delete <file.json> --version T` | Manage SR-4 or confirm deletion of an expired SR-1 copy. |
 | `project pm-overlap REF <file.json> --version T` | PM confirms overlap for the reviewed scope. |
+| `project product-privacy REF <file.json> --version T` | Assigned PM records only an `answer` of `yes`, `no` or `unsure` using the product-privacy version from Scoping. |
 | `project cost REF <file.json> --version T` | Architect saves the cost estimate. |
 | `project advance REF --version V` | Business owner agrees the baseline and enters Scoping. |
 | `project send-back REF <reason> --revision N [--json]` | Return Intake for correction. |

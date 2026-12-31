@@ -1,5 +1,6 @@
 import { splitOwners } from "../../lib/owners.ts";
 import { Button } from "@slashsuite/ui-react";
+import { ProductPrivacy, type SavePrivacy } from "./ProductPrivacy.tsx";
 import { ProjectEmpty } from "./ProjectEmpty.tsx";
 import { recordKinds, ScopingEditor, type Draft, type Editor } from "./ScopingEditor.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -87,18 +88,18 @@ function rows(view: ScopingView, register: List): Row[] {
 }
 
 const control = "min-w-0 max-w-full rounded-lg border border-current/20 bg-transparent p-2";
-type Props = { owner?: string | undefined; view: ScopingView; register: Register; editor: Editor | undefined };
+type Props = { savePrivacy?: SavePrivacy | undefined; owner?: string | undefined; view: ScopingView; register: Register; editor: Editor | undefined };
 
-export function ScopingRegisters({ owner, view, register, editor }: Props) {
+export function ScopingRegisters({ savePrivacy, owner, view, register, editor }: Props) {
   const [draft, edit] = useState<Draft>();
   const addButton = useRef<HTMLButtonElement>(null);
   return <>
     {editor && <ScopingEditor {...editor} register={register} draft={draft} edit={edit} addButton={addButton} />}
-    {register !== "readiness" && <RegisterList edit={edit} addButton={addButton} key={register + ":" + (owner ?? "")} owner={owner} view={view} register={register} editor={draft ? undefined : editor} />}
+    {register !== "readiness" && <RegisterList savePrivacy={savePrivacy} edit={edit} addButton={addButton} key={register + ":" + (owner ?? "")} owner={owner} view={view} register={register} editor={draft ? undefined : editor} />}
   </>;
 }
 
-function RegisterList({ owner: initialOwner, view, register, editor, edit, addButton }: Props & {
+function RegisterList({ savePrivacy, owner: initialOwner, view, register, editor, edit, addButton }: Props & {
   register: List;
   edit: (draft: Draft) => void;
   addButton: React.RefObject<HTMLButtonElement | null>;
@@ -129,7 +130,9 @@ function RegisterList({ owner: initialOwner, view, register, editor, edit, addBu
     selectOwner("");
     selectStatus("");
   }
-  return <section aria-label={labels[register]} className="min-w-0 space-y-3 text-base [overflow-wrap:anywhere]">
+  const privacy = register === "requirements" && view.productPrivacy;
+  const layout = privacy ? "grid gap-3 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start xl:grid-rows-[auto_auto_auto_1fr]" : "space-y-3";
+  return <section aria-label={labels[register]} className={"min-w-0 text-base [overflow-wrap:anywhere] " + layout}>
     <div className="flex flex-wrap items-center gap-3">
       <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{register === "acceptance" ? "Acceptance criteria" : labels[register]}</h2>
       {register === "requirements" && (view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>)}
@@ -140,6 +143,9 @@ function RegisterList({ owner: initialOwner, view, register, editor, edit, addBu
       {editor && addKind && <button ref={addButton} className={control + " ml-auto h-11 px-3"}
         onClick={() => edit({ origin: register, kind: addKind, row: undefined })}>+ Add</button>}
     </div>
+    {privacy && <div className="min-w-0 xl:col-start-2 xl:row-span-4 xl:row-start-1">
+      <ProductPrivacy privacy={privacy} save={savePrivacy} />
+    </div>}
     {register === "signoffs" && <p>A condition listed here is not a signature.</p>}
     {!all.length ? <ProjectEmpty title="No entries yet"><p>{purpose[register]}</p></ProjectEmpty> : <>
       <div className="flex flex-wrap gap-2">

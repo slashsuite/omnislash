@@ -1,3 +1,4 @@
+import { readProductPrivacy, saveProductPrivacy } from "../src/scoping-privacy.ts";
 import { compareSnapshot, freezeRelease, listSnapshots, showSnapshot } from "../src/package-snapshot.ts";
 import { reviewPopia } from "../src/popia-review.ts";
 import { lastRefusal, refusePlan, scopedGateView, snapshotChecks } from "../src/scoped-gate.ts";
@@ -450,6 +451,8 @@ export async function freezeStory(s: Store) {
     return body({ ...tx, q });
   }) };
   await refused(failing, "Stage change failed");
+  const version = (await readProductPrivacy(s, id)).version;
+  await saveProductPrivacy(s, directory, pm.personId, { ...target, version, answer: "unsure" });
   const before = await counts(s);
   const first = await freeze();
   expect(await counts(s)).toEqual({ stage: 4, snapshots: 1, documents: 1, events: before.events + 1 });
@@ -457,6 +460,8 @@ export async function freezeStory(s: Store) {
   expect(doc).toMatchObject({ title: "Package " + id + " S-1", project_id: trackerId("test") });
   expect(doc!.body).toContain("S1 v1 Dispatch");
   const saved = await showSnapshot(s, first.id);
+  expect(JSON.stringify(saved.items)).not.toContain("product_privacy");
+  expect(JSON.stringify(saved.items)).not.toContain('"answer":"unsure"');
   expect(saved.items.filter(i => i.source === "record")).toHaveLength(9);
   expect(saved.items.find(i => i.key === "evidence")!.content).toMatchObject({
     rows: expect.arrayContaining([expect.objectContaining({ inputs: [{ store: "question", key: "Q1", revision: 1 }] })]),

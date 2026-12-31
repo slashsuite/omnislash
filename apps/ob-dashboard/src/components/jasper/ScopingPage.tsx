@@ -6,6 +6,7 @@ import { Tabs } from "@slashsuite/ui-react";
 import { type DeadlineView } from "./CheckDeadline.tsx";
 import { ScopingOverlap, type SaveOverlap } from "./ScopingOverlap.tsx";
 import { checkActions, type CheckContext } from "../../lib/check-actions.ts";
+import type { SavePrivacy } from "./ProductPrivacy.tsx";
 import { ScopingCost, type SaveCost } from "./ScopingCost.tsx";
 import { ScopingConditions, type SaveConditions } from "./ScopingConditions.tsx";
 import { ScopingPack, type SavePack } from "./ScopingPack.tsx";
@@ -78,7 +79,7 @@ function FreezePackage({ view, freeze }: { view: ScopingView; freeze: Freeze | u
   </div>;
 }
 
-export function ScopingPage({ freeze, evidenceActions, owner, register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions, savePack, saveStaffRule }: { freeze?: Freeze | undefined; evidenceActions?: EvidenceActions | undefined; saveStaffRule?: SaveStaffRule | undefined; savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; owner?: string | undefined; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ freeze, evidenceActions, owner, register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, savePrivacy, saveCost, saveOverlap, saveConditions, savePack, saveStaffRule }: { freeze?: Freeze | undefined; evidenceActions?: EvidenceActions | undefined; saveStaffRule?: SaveStaffRule | undefined; savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; owner?: string | undefined; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; savePrivacy?: SavePrivacy | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
   const page = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
   useEffect(() => {
@@ -182,7 +183,7 @@ export function ScopingPage({ freeze, evidenceActions, owner, register = "readin
         <Tabs label="Readiness sections" value={current} onChange={next => onSection?.(next as ReadinessSection)} items={tabs} />
       </div>
       <div hidden={register === "readiness" && current !== "checks"} className="space-y-6">
-        <ScopingRegisters owner={owner} key={h.initiative + "/" + h.release} register={register} view={view} editor={editor} />
+        <ScopingRegisters savePrivacy={savePrivacy} owner={owner} key={h.initiative + "/" + h.release} register={register} view={view} editor={editor} />
       </div>
     </div>
   );
