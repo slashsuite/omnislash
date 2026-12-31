@@ -130,7 +130,9 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
     }
     const count = verify(cancelled, older);
     verify(passed, newer);
-    verify(gate, fields(read(input, "actions/runs/" + gate.run)));
+    const gateRun = fields(read(input, "actions/runs/" + gate.run));
+    requireProof(id(gateRun.workflow_id) !== older.workflow_id);
+    verify(gate, gateRun);
     requireProof(suites.size === 3);
     const annotations = read(input, "check-runs/" + cancelled.job + "/annotations?per_page=100");
     requireProof(Array.isArray(annotations) && annotations.length === count && (count === 1 || count === 2));

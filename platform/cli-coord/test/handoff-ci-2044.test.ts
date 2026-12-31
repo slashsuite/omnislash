@@ -640,7 +640,7 @@ function titleHistory(branch = "feature") {
     const body = responses.get(path);
     if (!body || cmd.slice(0, -1).join(" ") !== "gh api --hostname github.com --include") return { ok: false, err: "unexpected request" };
     const data = body === history && ++histories > 1 && drift.history ? { ...history, total_count: 3 } : body;
-    return { ok: true, err: "", out: "HTTP/2.0 200 OK\r\n" + (drift.link ? "Link: <more>; rel=next\r\n" : "") + "\r\n" + JSON.stringify(data) };
+    return { ok: true, err: "", out: "HTTP/2.0 200 OK\r\n" + (drift.link && body === history ? "Link: <more>; rel=next\r\n" : "") + "\r\n" + JSON.stringify(data) };
   };
   return { sh, entries, history, annotations, pull, rows, drift, responses, run: () => guard({ ok: true, prs: [] }, { sh, branch }).run() };
 }
@@ -679,6 +679,8 @@ const changes: Record<string, (f: ReturnType<typeof titleHistory>) => void> = {
   "missing annotation": f => { f.annotations.pop(); },
   "wrong path": f => { f.annotations[0]!.path = "README.md"; },
   "other workflow": f => { f.entries[0]!.workflowRun.workflow_id++; },
+  "gate sharing title workflow": f => { f.entries[2]!.workflowRun.workflow_id = f.entries[0]!.workflowRun.workflow_id; },
+  "invalid gate workflow": f => { f.entries[2]!.workflowRun.workflow_id = 0; },
   "other app": f => { f.entries[1]!.check.app.id++; },
   "other suite": f => { f.entries[0]!.check.check_suite.id++; },
   "forged details": f => { f.rows[0]!.detailsUrl += "?extra"; },
