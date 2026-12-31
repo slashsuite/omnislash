@@ -8,6 +8,13 @@ import { popiaCheck6 } from "../src/popia.ts";
 import { popiaView, reviewPopia, type PopiaAction } from "../src/popia-review.ts";
 import { testId } from "./held-input-story.ts";
 
+export function sortPracticeRows<Row extends Record<string, string | number | null>>(rows: readonly Row[]): Row[] {
+  return rows
+    .map(row => ({ row, key: JSON.stringify(row, Object.keys(row).sort()) }))
+    .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    .map(({ row }) => row);
+}
+
 export async function popiaReviewStory(s: Store) {
   const { q, t } = s;
   const directory = { employment: async () => "active" as const };
@@ -56,8 +63,8 @@ export async function popiaReviewStory(s: Store) {
   await run(record, other, demo);
   const [doc] = await q.select().from(t.item).where(eq(t.item.title, "Log"));
   const practiceData = async () => [
-    await q.select().from(t.popiaItem).where(eq(t.popiaItem.initiative, practice.key)),
-    await q.select().from(t.popiaHistory).where(eq(t.popiaHistory.initiative, practice.key)),
+    sortPracticeRows(await q.select().from(t.popiaItem).where(eq(t.popiaItem.initiative, practice.key))),
+    sortPracticeRows(await q.select().from(t.popiaHistory).where(eq(t.popiaHistory.initiative, practice.key))),
     await q.select().from(t.item).where(eq(t.item.id, doc!.id)),
   ];
   const untouched = await practiceData();
