@@ -85,12 +85,14 @@ Require a successful exit and the final `SHA256SUMS`. Leave a failed tree aside 
 | Source | Bundle destination |
 | --- | --- |
 | `evidence/manager-exit.py` | `usr/local/lib/omnislash-deploy/manager-exit.py` |
-| `evidence/bridge.py`, `evidence/reconcile.py` | Same names under `usr/local/lib/omnislash-deploy/evidence/` |
+| `evidence/bridge.py`, `evidence/operator.py`, `evidence/reconcile.py` | Same names under `usr/local/lib/omnislash-deploy/evidence/` |
 | `publisher/bridge.ts`, `publisher/publisher.ts` | Same names under `usr/local/lib/omnislash-deploy/publisher/` |
 | `evidence/omnislash-deploy-evidence@.service` | `etc/systemd/system/omnislash-deploy-evidence@.service` |
 | `evidence/manager.conf` | `etc/systemd/system/omnislash-deploy.service.d/manager.conf` |
 
-Require only the seven regular files above, their directories and the root manifest. Reject links, missing or extra entries (including hidden files and empty directories), and modes other than 0755 for directories and 0644 for files. Recompute the manifest from the reviewed bytes in C order by destination path. Require exactly seven LF-terminated lines, each with a lowercase SHA-256 digest, two spaces and the relative destination. Then run `(cd "$parent/bundle" && sha256sum -c SHA256SUMS)`. Checksums alone cannot detect extras or establish provenance. Offline verification leaves ownership, service access, journal delivery and publication untested.
+Require only the eight regular files above, their directories and the root manifest. Reject links, missing or extra entries (including hidden files and empty directories), and modes other than 0755 for directories and 0644 for files. Recompute the manifest from the reviewed bytes in C order by destination path. Require exactly eight LF-terminated lines, each with a lowercase SHA-256 digest, two spaces and the relative destination. Then run `(cd "$parent/bundle" && sha256sum -c SHA256SUMS)`. Checksums alone cannot detect extras or establish provenance. Offline verification leaves ownership, service access, journal delivery and publication untested.
+
+The [isolated evidence reader](evidence/README.md#inactive-isolated-reader) is staged only. Keep it inactive. The existing DynamicUser collector does not meet its dedicated static identity requirement.
 
 ### Private deployment evidence
 

@@ -17,6 +17,7 @@ const files = new Map([
   [`${units}/${template}`, `evidence/${template}`],
   [`${units}/${unit}.d/manager.conf`, "evidence/manager.conf"],
   [`${lib}/evidence/bridge.py`, "evidence/bridge.py"],
+  [`${lib}/evidence/operator.py`, "evidence/operator.py"],
   [`${lib}/evidence/reconcile.py`, "evidence/reconcile.py"],
   [`${lib}/manager-exit.py`, "evidence/manager-exit.py"],
   [`${lib}/publisher/bridge.ts`, "publisher/bridge.ts"],
@@ -162,6 +163,7 @@ test("staged modules load in isolation and the unit resolves its collector offli
   run(["python3", "-I", "-B", "-c", [
     "import sys, runpy", "sys.path.insert(0, sys.argv[1])",
     "from evidence.bridge import reconcile_bytes", "from evidence.reconcile import reconcile",
+    "import evidence.operator",
     "runpy.run_path(sys.argv[1] + '/manager-exit.py')",
   ].join("\n"), library]);
   run([process.execPath, "-e", `

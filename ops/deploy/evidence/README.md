@@ -87,3 +87,36 @@ directory sync. Never poll visible files for readiness. After interruption,
 repeat reconciliation to validate and re-sync identical bytes. A conflicting
 file blocks delivery and needs investigation. Real permissions, journal
 delivery, operator handover and any external publication remain separate.
+
+## Inactive isolated reader
+
+The staged entry point is for a future trusted supervisor. Its fixed command is
+`/usr/bin/python3 -I -B /usr/local/lib/omnislash-deploy/evidence/operator.py`
+with an empty environment and no script arguments. Trust the isolated
+interpreter paths and the root-controlled package parent
+`/usr/local/lib/omnislash-deploy` only. Write exactly 40 lowercase ASCII
+hex digits followed by LF to stdin and close it. The reader checks at most
+42 bytes. The supervisor must enforce a deadline including EOF and bound
+both output pipes. An authenticated cross-user channel is separate work.
+
+The reader resolves unique local `omnislash` and `omnislash-recorder`
+entries directly from `/etc/passwd`. The recorder needs an independently
+provisioned dedicated static UID distinct from the reader and deployment
+owner, with no local aliases. Root, nobody and 61184 through 65519 are
+excluded. Independently verify the service actually owns and uses that
+identity before activation. A local entry or file owner cannot prove this.
+The current DynamicUser collector is unchanged and unsuitable for this reader.
+
+Provide read-only access to `/var/lib/omnislash-ci-deploy` (including the
+existing nonblocking lock), `/var/lib/omnislash` and
+`/var/lib/private/omnislash-deploy-evidence`. Pre-provision a separate
+reader-owned 0700 `/var/lib/omnislash-deploy-decisions`. Each request uses
+current UTC and `/usr/bin/journalctl` for one reconciliation. Accept only
+the direct synced bytes on stdout with zero exit and empty stderr. Failure
+is silent and nonzero. Never recover a result from a visible file.
+
+The reader has no publisher credentials or network authority. The offline
+test in `platform/cli-core/test/deploy-evidence-operator.test.ts` validates
+distinct synthetic IDs before mapping both to the test UID. Verify real
+cross-user mounts, journal access, output filesystem support, supervision,
+publisher integration and handover separately before any live use.
