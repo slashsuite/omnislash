@@ -594,7 +594,7 @@ function titleHistory(branch = "feature") {
   const web = "https://github.com/" + repo.full_name;
   const api = "https://api.github.com/repos/" + repo.full_name;
   const association = { number: 431, head: { ref: branch, sha: HEAD, repo }, base: { ref: "main", repo } };
-  const pull = { ...association, state: "open", html_url: web + "/pull/431" };
+  const pull = { ...association, state: "open", mergeable: true, merged: false, html_url: web + "/pull/431" };
   const time = (s: number) => `2026-01-01T00:00:${s}Z`;
   const entries = [0, 1, 2].map((i) => {
     const name = i === 2 ? "gate" : "title";
@@ -678,6 +678,10 @@ const changes: Record<string, (f: ReturnType<typeof titleHistory>) => void> = {
   "unrelated annotation": f => { f.annotations[1]!.message = "Action failed"; },
   "missing annotation": f => { f.annotations.pop(); },
   "wrong path": f => { f.annotations[0]!.path = "README.md"; },
+  "conflicting mergeability": f => { f.pull.mergeable = false; },
+  "merged PR": f => { f.pull.merged = true; },
+  "duplicate job with another name": f => { f.rows.push({ ...f.rows[0]!, name: "test", conclusion: "SUCCESS" }); },
+  "another job on title run": f => { f.rows.push({ ...f.rows[1]!, name: "test", detailsUrl: f.rows[1]!.detailsUrl + "0" }); },
   "other workflow": f => { f.entries[0]!.workflowRun.workflow_id++; },
   "gate sharing title workflow": f => { f.entries[2]!.workflowRun.workflow_id = f.entries[0]!.workflowRun.workflow_id; },
   "invalid gate workflow": f => { f.entries[2]!.workflowRun.workflow_id = 0; },

@@ -2023,7 +2023,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
     const repo = { id: 12, full_name: "slashsuite/omnislash" };
     const web = "https://github.com/" + repo.full_name;
     const root = "repos/" + repo.full_name + "/";
-    const pull = { number: 431, state: "open", html_url: web + "/pull/431", head: { ref: "2044", sha: HEAD, repo }, base: { ref: "main", repo } };
+    const pull = { number: 431, state: "open", mergeable: true, merged: false, html_url: web + "/pull/431", head: { ref: "2044", sha: HEAD, repo }, base: { ref: "main", repo } };
     const replies = new Map<string, unknown>([["pulls/431", pull]]);
     const runs = [1, 2, 3].map(id => {
       const name = id === 3 ? "gate" : "title";

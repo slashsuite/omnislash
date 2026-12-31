@@ -62,7 +62,18 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
     const checks = [cancelled, passed, gate];
     requireProof(new Set(checks.map(c => c.run)).size === 3 && new Set(checks.map(c => c.job)).size === 3);
 
+    // Other CI jobs can share the gate run. A title run has exactly one job.
+    for (const row of rows) {
+      if (checks.some(c => c.row === row)) continue;
+      requireProof(row.workflowName !== "pr-title");
+      const link = typeof row.detailsUrl === "string" && jobUrl.exec(row.detailsUrl);
+      if (link) {
+        requireProof(!checks.some(c => c.job === Number(link[2])));
+        requireProof(Number(link[1]) !== cancelled.run && Number(link[1]) !== passed.run);
+      }
+    }
     const pull = fields(read(input, "pulls/" + number));
+    requireProof(pull.mergeable === true && pull.merged === false && pull.mergeable_state !== "dirty");
     requireProof(pull.state === "open" && pull.html_url === pr.url);
     const repository = fields(fields(pull.base).repo);
     const repoId = id(repository.id);
