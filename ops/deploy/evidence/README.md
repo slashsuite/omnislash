@@ -47,3 +47,43 @@ linking via /proc/self/fd and directory fsync. Verify the effective sandbox,
 both existing handlers and actual monitor delivery for all three exits and
 rapid successive invocations in staging before enabling anything. Installation,
 activation and live verification are separate work.
+
+## Offline attempt reconciliation
+
+Run `bun test platform/cli-core/test/deploy-reconcile.test.ts` on Linux.
+The suite loads `reconcile.py` in isolated Python processes with temporary
+roots and a synthetic journal command. Nothing installs or schedules it.
+
+A trusted caller supplies `reconcile(sha, *, listener, state, manager, output,
+owner, recorder, now, journal)` with four distinct private absolute directory
+paths, the listener/deploy UID, the separate recorder UID, an aware UTC
+datetime and a trusted journalctl-compatible argument vector. Supply the
+actual private recorder directory, never a symlink. Keep ancestors trusted,
+directories 0700 and single-link files 0600. The output directory belongs to
+the caller. The listener lock must already exist. Keep journal access here.
+The reader filters by unit and invocation from deployment start through the
+current second, capped at 30 minutes for the 20-minute unit. It requires clean
+EOF within five seconds, 512 rows and 256 KiB, including unrelated messages.
+
+Only an accepted push with matching claim, receipt, normal exit and exactly
+one post-sync completion can produce a decision. Retry a null return with
+fresh evidence. Leave intents, manual dispatches, legacy files, conflicts
+and original records untouched. Never dispatch from this path.
+
+| Decision | Meaning |
+| --- | --- |
+| verified | Candidate build served and fresh passing smoke recorded |
+| stale-pin | Refused a different resolved revision |
+| deploy-failed | Controlled refusal or setup failure, including failed checkout rollback |
+| smoke-failed | Confirmed candidate failure, restoration unsafe |
+| recovery-failed | Confirmed candidate failure, attempted restoration unverified |
+| recovery-verified | Candidate failed, distinct previous build served and fresh passing smoke recorded |
+| unresolved | Terminal candidate uncertainty such as a runner error or unrecorded pass |
+
+Only verified denotes success. The receipt alone attests the previous SHA.
+The private file `<sha>-<runId>-<attempt>.json` contains only sha, runId,
+attempt and decision. Consume **only the successful return** after file and
+directory sync. Never poll visible files for readiness. After interruption,
+repeat reconciliation to validate and re-sync identical bytes. A conflicting
+file blocks delivery and needs investigation. Real permissions, journal
+delivery, operator handover and any external publication remain separate.
