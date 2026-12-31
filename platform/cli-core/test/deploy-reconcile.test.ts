@@ -240,3 +240,114 @@ os.listdir = fail`);
     expect(readdirSync(f.path("output"))).toHaveLength(failAt === 3 ? 1 : 0);
   }
 });
+
+test("journal limits include unrelated rows and the final newline", () => {
+  const f = fixture();
+  const other = f.line.replace(f.row.MESSAGE, "noise");
+  const rows = other.repeat(511) + f.line;
+  const exact = rows.replace("noise", "noise" + "x".repeat(262144 - Buffer.byteLength(rows)));
+  for (const text of [rows + other, exact.replace("noise", "noise!"),
+    f.line.replace("{", '{"MESSAGE":"noise",'), f.line + other.replace("noise", "deploy-complete?")]) {
+    f.put("journal", text);
+    f.reject();
+  }
+  f.put("journal", exact);
+  f.run("verified");
+});
+
+test("journal diagnostics, signals and nonzero exits silently withhold the decision", () => {
+  const f = fixture();
+  const valid = 'import os; os.write(1, open("journal", "rb").read())';
+  for (const reader of [
+    valid + '; os.close(1); os.write(2, b"PRIVATE")',
+    'import os; os.write(2, b"PRIVATE"*1000000); ' + valid,
+    valid + "; os.kill(os.getpid(), 9)", valid + "; os._exit(1)",
+  ]) {
+    f.put("reader", reader);
+    f.reject();
+  }
+});
+
+const clock = `
+import types
+complete = module["completion"]
+scope = complete.__globals__
+tick = 100
+scope["time"] = types.SimpleNamespace(monotonic=lambda: tick)
+spawn = scope["subprocess"].Popen
+`;
+
+test("invalid and elapsed deadlines refuse before spawning", () => {
+  const f = fixture();
+  f.reject(clock + `
+def forbidden(*args, **kwargs):
+    raise AssertionError("unexpected spawn")
+scope["subprocess"].Popen = forbidden
+def check(*args):
+    for value in (99, 100, float("inf"), float("-inf"), float("nan"), True, "101", []):
+        try:
+            complete(*args, deadline=value)
+        except ValueError:
+            continue
+        raise AssertionError("accepted deadline")
+    open("checked", "w").close()
+    raise ValueError
+scope["completion"] = check
+`);
+  expect(readFileSync(f.path("checked"), "utf8")).toBe("");
+});
+
+test("one deadline covers spawn through the last decoded row", () => {
+  for (const [deadline, end, accepted] of [[200, 104.9, true], [200, 105, false], [102, 102, false]] as const) {
+    const f = fixture();
+    const inject = clock + `
+def launch(*args, **kwargs):
+    global tick
+    proc = spawn(*args, **kwargs)
+    tick += 1
+    return proc
+scope["subprocess"].Popen = launch
+def parse(line):
+    global tick
+    row = module["decode"](line)
+    tick = ${end}
+    open("parsed", "w").close()
+    return row
+def check(*args):
+    scope["decode"] = parse
+    complete(*args, deadline=${deadline})
+scope["completion"] = check
+`;
+    if (accepted) f.run("verified", inject);
+    else f.reject(inject);
+    expect(readFileSync(f.path("parsed"), "utf8")).toBe("");
+  }
+});
+
+test("a short journal timeout closes both descriptors and reaps the child after EOF", () => {
+  const f = fixture();
+  f.put("reader", `import os, time
+os.write(1, open("journal", "rb").read())
+os.close(1)
+os.close(2)
+open("closed", "w").close()
+time.sleep(30)`);
+  const start = performance.now();
+  f.reject(`
+import time
+complete = module["completion"]
+def check(*args):
+    before = set(os.listdir("/proc/self/fd"))
+    try:
+        complete(*args, deadline=time.monotonic() + 0.4)
+    finally:
+        assert set(os.listdir("/proc/self/fd")) == before
+        try:
+            os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            open("reaped", "w").close()
+complete.__globals__["completion"] = check
+`);
+  expect(performance.now() - start).toBeLessThan(2500);
+  for (const name of ["closed", "reaped"]) expect(readFileSync(f.path(name), "utf8")).toBe("");
+});

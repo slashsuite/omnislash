@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import math
 import os
 import re
 import select
@@ -127,34 +128,54 @@ def classify(r, sha, start, finish):
     return "deploy-failed"
 
 
-def completion(command, invocation, request, code, start, finish, now):
+def completion(command, invocation, request, code, start, finish, now, *, deadline=None):
+    ceiling = time.monotonic() + 5
+    if deadline is not None:
+        require(type(deadline) in (int, float) and math.isfinite(deadline))
+        ceiling = min(ceiling, deadline)
+
+    def remaining():
+        seconds = ceiling - time.monotonic()
+        require(seconds > 0)
+        return seconds
+
     since = int(start.timestamp())
     until = min(int(now.timestamp()) + 1, since + 1800)
     args = [*command, "--no-pager", "--quiet", "--output=json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
             f"--since=@{since}", f"--until=@{until}",
             "_SYSTEMD_UNIT=" + UNIT, "_SYSTEMD_INVOCATION_ID=" + invocation]
-    deadline = time.monotonic() + 5
     raw = bytearray()
-    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          stdin=subprocess.DEVNULL) as proc:
-        try:
-            while True:
-                remaining = deadline - time.monotonic()
-                require(remaining > 0 and select.select([proc.stdout], [], [], remaining)[0])
-                chunk = os.read(proc.stdout.fileno(), 8192)
-                if not chunk:
-                    break
-                raw.extend(chunk)
-                require(len(raw) <= 262144)
-            require(proc.wait(timeout=deadline - time.monotonic()) == 0)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
+    remaining()
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            stdin=subprocess.DEVNULL)
+    try:
+        with proc.stdout, proc.stderr:
+            pipes = [proc.stderr, proc.stdout]
+            while pipes:
+                ready, _, _ = select.select(pipes, [], [], remaining())
+                require(ready)
+                for pipe in ready:
+                    remaining()
+                    chunk = os.read(pipe.fileno(), 1 if pipe is proc.stderr else 8192)
+                    if not chunk:
+                        pipes.remove(pipe)
+                    else:
+                        require(pipe is proc.stdout)
+                        raw.extend(chunk)
+                        require(len(raw) <= 262144)
+        require(proc.wait(timeout=remaining()) == 0)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=0.5)
+
+    remaining()
     require(raw.endswith(b"\n"))
     rows = raw[:-1].split(b"\n", 512)
     require(len(rows) <= 512)
     found = []
     for line in rows:
+        remaining()
         row = decode(line)
         require(row["_SYSTEMD_UNIT"] == UNIT and row["_SYSTEMD_INVOCATION_ID"] == invocation)
         message = row["MESSAGE"]
@@ -166,6 +187,7 @@ def completion(command, invocation, request, code, start, finish, now):
             require(finish <= logged <= now and logged.timestamp() <= until)
             found.append(message)
     require(found == [f"deploy-complete request={request} exit={code}"])
+    remaining()
 
 
 class Evidence(ExitStack):
