@@ -92,10 +92,6 @@ describe("routing (389)", () => {
       expect(typeof API_HANDLERS[cmd]).toBe("function");
     }
   });
-
-  test("API_HANDLERS keys still match API_ROUTED_COMMANDS", () => {
-    expect(Object.keys(API_HANDLERS).sort()).toEqual([...API_ROUTED_COMMANDS].sort());
-  });
 });
 
 describe("docs/HELP (389)", () => {

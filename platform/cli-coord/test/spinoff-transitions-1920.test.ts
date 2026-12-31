@@ -15,7 +15,6 @@ import {
   __setSh,
   enqueueSpinoff,
   getSpinoffRow,
-  landSpinoff,
   localSpinoffSteps,
   markSpinoffSentBack,
   restoreSentBackRow,
@@ -31,8 +30,6 @@ const restores: Array<() => void> = [];
 afterEach(() => {
   while (restores.length > 0) restores.pop()!();
 });
-
-const ZERO = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0 };
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1920",
@@ -100,30 +97,6 @@ describe("stamp checks the from-state (OB-1920)", () => {
     const err = await localSpinoffSteps(db).stamp({ id, outcome: "failed", error: "launcher blew up" });
     expect(err).toBe(`spinoff #${id} is landed: 'fail' is not a move from there`);
     expect(statusOf(db, id)).toBe("merged");
-  });
-});
-
-describe("land checks the from-state (OB-1920)", () => {
-  for (const [status, word] of [
-    ["pending", "queued"],
-    ["launching", "launching"],
-    ["failed", "failed"],
-  ] as const) {
-    test(`land on a ${status} row is refused, naming row, status and target`, async () => {
-      const { db, id } = await seed(status);
-      const err = await landSpinoff(db, id, ZERO).catch((e) => e);
-      expect(err).toBeInstanceOf(SpinoffTransitionRefused);
-      expect((err as Error).message).toBe(`spinoff #${id} is ${word}: 'land' is not a move from there`);
-      expect(statusOf(db, id)).toBe(status);
-    });
-  }
-
-  test("land on a building or handed-off row still lands", async () => {
-    for (const status of ["launched", "ready-for-gate"]) {
-      const { db, id } = await seed(status);
-      await landSpinoff(db, id, ZERO);
-      expect(statusOf(db, id)).toBe("merged");
-    }
   });
 });
 

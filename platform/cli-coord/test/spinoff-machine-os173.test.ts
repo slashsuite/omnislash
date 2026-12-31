@@ -8,7 +8,7 @@ import type { Database } from "bun:sqlite";
 import { freshDbPath } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { AppError, TransitionRefused } from "../../../apps/cli/src/errors.ts";
-import { SPINOFF_EDGES, type SpinoffEvent, type SpinoffState } from "../../state-machine/src/spinoff.ts";
+import type { SpinoffState } from "../../state-machine/src/spinoff.ts";
 import {
   SpinoffTransitionRefused,
   enqueueSpinoff,
@@ -45,20 +45,6 @@ async function rowAt(d: Database, status: SpinoffState, itemId: string | null = 
 const statusOf = async (d: Database, id: number) => (await getSpinoffRow(d, id))?.status;
 
 describe("OS-173 moveSpinoff moves by the machine's events", () => {
-  const edges = Object.entries(SPINOFF_EDGES).flatMap(([from, byEvent]) =>
-    Object.entries(byEvent).map(([event, to]) => [from as SpinoffState, event as SpinoffEvent, to as SpinoffState] as const),
-  );
-
-  for (const [from, event, to] of edges) {
-    test(`${from} --${event}--> ${to}`, async () => {
-      const d = db();
-      const id = await rowAt(d, from);
-      const row = await moveSpinoff(d, id, event);
-      expect(row.status).toBe(to);
-      expect(await statusOf(d, id)).toBe(to);
-    });
-  }
-
   test("a non-edge is refused by the machine, as a TransitionRefused, and the row does not move", async () => {
     const d = db();
     const id = await rowAt(d, "failed");

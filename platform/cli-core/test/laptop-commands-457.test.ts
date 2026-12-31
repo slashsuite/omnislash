@@ -12,15 +12,6 @@ const TOKEN = "test-token-do-not-log";
 
 const RETIRED = ["replica", "pg-export", "init"] as const;
 const SERVER_ONLY = ["web"] as const;
-const MAC_MUST_NOT_INSTALL = [
-  "web",
-  "cert-renew",
-  "backup",
-  "sync",
-  "gmail-sync",
-  "cal-sync",
-  "alerts",
-] as const;
 
 function stub() {
   const calls: ApiRequest[] = [];
@@ -68,9 +59,6 @@ describe("Mac daemon install holds only the client jobs since the drain retired 
   test("macDaemonJobs is role-tick and settle-sweep", () => {
     const mac = macDaemonJobs("/Users/nobody").map((j) => j.job);
     expect(mac).toEqual(["role-tick", "settle-sweep"]);
-    for (const job of MAC_MUST_NOT_INSTALL) {
-      expect(mac, job).not.toContain(job);
-    }
   });
 
   test("daemonJobs still declares the server fleet (health / units)", () => {
@@ -86,9 +74,6 @@ describe("Mac daemon install holds only the client jobs since the drain retired 
     expect(r.code).toBe(0);
     const jobs = JSON.parse(r.out).jobs as Array<{ job: string }>;
     expect(jobs.map((j) => j.job)).toEqual(["role-tick", "settle-sweep"]);
-    for (const job of MAC_MUST_NOT_INSTALL) {
-      expect(jobs.find((j) => j.job === job), job).toBeUndefined();
-    }
   });
 });
 
