@@ -2,6 +2,7 @@ import { afterEach, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { IsolatedRunner } from "../../../ops/deploy/publisher/bridge.ts";
 
 const script = resolve(import.meta.dir, "../../../ops/deploy/evidence/reconcile.py");
 export const sha = "a".repeat(40), previous = "b".repeat(40), invocationId = "c".repeat(32);
@@ -16,14 +17,24 @@ afterEach(() => {
 
 const driver = `
 import runpy, sys, os, json, datetime, fcntl
-module = runpy.run_path(sys.argv[1])
 uid = os.geteuid()
 config = dict(listener=os.path.abspath("listener"), state=os.path.abspath("state"),
               manager=os.path.abspath("manager"), output=os.path.abspath("output"),
               owner=uid, recorder=uid, now=datetime.datetime.fromtimestamp(1767268810, datetime.timezone.utc),
               journal=[sys.executable,"-I","-c",open("reader").read()])
+`;
+
+const direct = driver + `
+module = runpy.run_path(sys.argv[1])
 exec(sys.argv[3])
 print(json.dumps(module["reconcile"](sys.argv[2], **config)))
+`;
+
+const isolated = driver + `
+sys.path.insert(0, os.path.dirname(os.path.dirname(sys.argv[1])))
+from evidence.bridge import reconcile_bytes
+exec(sys.argv[3])
+sys.stdout.buffer.write(reconcile_bytes(sys.argv[2], **config))
 `;
 
 export function fixture(exit = 0, outcome = "pass") {
@@ -59,8 +70,22 @@ export function fixture(exit = 0, outcome = "pass") {
 assert sys.argv[1:] == ["--no-pager","--quiet","--output=json","--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
   "--since=@1767268800","--until=@1767268811","_SYSTEMD_UNIT=${unit}","_SYSTEMD_INVOCATION_ID=${invocationId}"]
 sys.stdout.buffer.write(open("journal", "rb").read())`);
+  function runner(inject = ""): IsolatedRunner {
+    return bounds => {
+      const p = Bun.spawnSync(["/usr/bin/python3", "-I", "-B", "-c", isolated, script, sha, inject], {
+        ...bounds, cwd: root, env: {}, stdin: "ignore", killSignal: "SIGKILL",
+      });
+      const timedOut = p.exitedDueToTimeout !== false;
+      const overflow = p.exitedDueToMaxBuffer !== false;
+      return {
+        exitCode: p.exitCode, signal: p.signalCode ?? null, eof: p.success && !timedOut && !overflow,
+        timedOut, overflow,
+        stdout: p.stdout, stderr: p.stderr,
+      };
+    };
+  }
   function run(decision: string | null, inject = "", pin = sha) {
-    const p = Bun.spawnSync(["python3", "-I", "-c", driver, script, pin, inject], { cwd: root });
+    const p = Bun.spawnSync(["python3", "-I", "-c", direct, script, pin, inject], { cwd: root });
     expect(p.stderr.toString()).toBe("");
     expect(p.exitCode).toBe(0);
     const expected = decision && { sha, runId: 42, attempt: 2, decision };
@@ -77,7 +102,7 @@ sys.stdout.buffer.write(open("journal", "rb").read())`);
     run(null, inject);
     expect(readdirSync(path("output"))).toEqual([]);
   }
-  return { path, put, reservation, claim, receipt, manager, result, push, record, data, row, line, run, reject };
+  return { path, put, reservation, claim, receipt, manager, result, push, record, data, row, line, run, runner, reject };
 }
 
 

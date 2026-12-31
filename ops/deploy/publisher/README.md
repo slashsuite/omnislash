@@ -11,6 +11,20 @@ Only the synced return value of the private reconciler qualifies. A visible outp
 precede directory sync. Never read that file to authorize a write. The publisher needs no
 checkout, journal, deployment credentials or environment configuration.
 
+Use `publish(operator, reconciliation(run))`. Each callback invocation calls the trusted
+synchronous runner once with only `{ maxBuffer: 1024, timeout: 10000 }` (bytes and milliseconds).
+The runner owns the isolated interpreter, fixed code and private inputs, starts with an
+empty environment and accepts no caller command or paths. It must enforce the limits
+during capture, terminate on overflow or timeout, and report both pipes at EOF only
+after complete capture. Reject uncertainty and keep all diagnostics private.
+
+On the evidence side, write only the bytes from `reconcile_bytes(sha, **dependencies)`
+to stdout. No decision produces zero bytes. A decision requires clean exit, empty
+stderr and exactly one compact, sorted ASCII JSON object followed by LF. The bridge
+checks the four fields and compares the original bytes, rejecting duplicate keys and
+trailing data. The publisher still checks the current push independently. Only the
+tests supply a process adapter. There is no installed runner or command.
+
 - Pin the dedicated App, installation, organization, repository and App bot numeric IDs
   outside the checkout. Verify the bot separately during installation. Supply a fresh
   authenticated current main push envelope for the fixed CI workflow on every call to

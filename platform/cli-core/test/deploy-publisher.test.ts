@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { reconciliation, type IsolatedRunner } from "../../../ops/deploy/publisher/bridge.ts";
 import { publish } from "../../../ops/deploy/publisher/publisher.ts";
 import { fixture, outcomes, sha } from "./deploy-reconcile-fixture.ts";
 
@@ -66,17 +67,18 @@ function setup() {
 test("only a synced result can authorize the fixed repository status", () => {
   const f = fixture();
   const h = setup();
-  const result = f.run(null, `sync=os.fsync
+  const failed = f.runner(`sync=os.fsync
 def fail(fd):
     if os.path.samefile(fd, "output"): raise OSError("PRIVATE")
     sync(fd)
 os.fsync=fail`);
+  expect(publish(h.op, reconciliation(failed))).toBe("withheld");
   expect(readdirSync(f.path("output"))).toHaveLength(1);
-  expect(h.run(result)).toBe("withheld");
+  expect(h.signatures).toHaveLength(0);
   expect(h.calls).toHaveLength(0);
-  const synced = f.run("verified");
+  const fresh = f.runner();
   let reads = 0;
-  expect(publish(h.op, () => { reads++; return synced; })).toBe("confirmed");
+  expect(publish(h.op, reconciliation(bounds => { reads++; return fresh(bounds); }))).toBe("confirmed");
   expect(reads).toBe(1);
   expect(h.signatures).toEqual([[14, start / 1000 - 60, start / 1000 + 480]]);
   const list = repo + "/commits/" + sha + "/statuses?per_page=100&page=1";
@@ -91,6 +93,51 @@ os.fsync=fail`);
   ]);
   expect(h.writes).toEqual([body]);
   expect(readFileSync(join(h.directory, sha + "-42-2"), "utf8")).toBe("verified");
+  expect(publish(h.op, reconciliation(f.runner()))).toBe("confirmed");
+  h.statuses.splice(0);
+  expect(publish(h.op, reconciliation(f.runner()))).toBe("uncertain");
+  expect(h.writes).toHaveLength(1);
+});
+
+test("only canonical bytes from a complete bounded invocation reach the operator", () => {
+  const h = setup();
+  const fields = { attempt: 2, decision: "verified", runId: 42, sha };
+  const line = JSON.stringify(fields) + "\n";
+  const clean = { stdout: Buffer.from(line), stderr: Buffer.alloc(0), exitCode: 0, signal: null,
+    timedOut: false, overflow: false, eof: true };
+  const seen: unknown[] = [];
+  expect(reconciliation(bounds => { seen.push(bounds); return clean; })()).toEqual(proof);
+  expect(seen).toEqual([{ maxBuffer: 1024, timeout: 10_000 }]);
+  function reject(run: IsolatedRunner) {
+    const callback = reconciliation(run);
+    expect(callback()).toBeNull();
+    expect(publish(h.op, callback)).toBe("withheld");
+  }
+  for (const bytes of ["", "null\n", "{bad", line.slice(0, -2), line.trim(), line + "\n", line + line,
+    " ".repeat(1025) + line, "\ufeff" + line, line.replace("42", "42.0"), JSON.stringify(proof) + "\n",
+    '{"attempt":2,' + line.slice(1), line.replace("verified", "verif\\u0069ed"),
+    ...[{ raw: "PRIVATE" }, { sha: sha.toUpperCase() }, { attempt: false }, { runId: 0 },
+      { decision: "constructor" }, { attempt: 2 ** 53 }].map(change => JSON.stringify({ ...fields, ...change }) + "\n"),
+  ]) reject(() => ({ ...clean, stdout: Buffer.from(bytes) }));
+  for (const fault of [{ stderr: Buffer.from("PRIVATE") }, { eof: false }, { exitCode: 1 }, { exitCode: null },
+    { signal: "SIGKILL" }, { timedOut: true }, { overflow: true }]) reject(() => ({ ...clean, ...fault }));
+  reject(() => { throw new Error("PRIVATE"); });
+  expect(h.signatures).toHaveLength(0);
+  expect(h.calls).toHaveLength(0);
+});
+
+test("private errors emit nothing and a synced decision cannot override current push identity", () => {
+  const f = fixture();
+  const h = setup();
+  const error = f.runner("config.clear()")({ maxBuffer: 1024, timeout: 10_000 });
+  expect(error).toMatchObject({ exitCode: 0, eof: true });
+  expect(error.stdout.byteLength + error.stderr.byteLength).toBe(0);
+  for (const change of [{ sha: "b".repeat(40) }, { runId: 41 }, { attempt: 3 }]) {
+    h.op.current = () => ({ ...push, ...change });
+    expect(publish(h.op, reconciliation(f.runner()))).toBe("withheld");
+  }
+  expect(h.signatures).toHaveLength(0);
+  expect(h.calls).toHaveLength(0);
 });
 
 test("only the exact current main push and closed producer vocabulary qualify", () => {
@@ -224,13 +271,14 @@ test("interruption before send leaves an irrevocable reservation, including a ze
 
 test("a concurrent publisher cannot write during the reserved send", () => {
   const h = setup();
+  const f = fixture();
   const request = h.op.request;
   let concurrent: string | undefined;
   h.op.request = req => {
-    if (req.url === url) concurrent = publish({ ...h.op, request }, () => proof);
+    if (req.url === url) concurrent = publish({ ...h.op, request }, reconciliation(f.runner()));
     return request(req);
   };
-  expect(h.run()).toBe("confirmed");
+  expect(publish(h.op, reconciliation(f.runner()))).toBe("confirmed");
   expect(concurrent).toBe("uncertain");
   expect(h.writes).toHaveLength(1);
 });
@@ -275,8 +323,7 @@ async function verify(rows: unknown[], result: string) {
 test("only verified passes the disabled hosted step with actual reconciler output", async () => {
   for (const { f, decision } of [{ f: fixture(), decision: "verified" }, ...outcomes()]) {
     const h = setup();
-    const result = f.run(decision);
-    expect(h.run(result)).toBe("confirmed");
+    expect(publish(h.op, reconciliation(f.runner()))).toBe("confirmed");
     expect(h.writes).toHaveLength(1);
     await verify(h.statuses, decision);
     if (decision === "verified") {
