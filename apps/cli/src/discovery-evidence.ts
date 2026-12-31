@@ -77,6 +77,7 @@ function proof(row: Item, entries: Entry[]): Proof | null {
   ordered.sort((a, b) => a.patch.revision - b.patch.revision);
   let mark = 0, discovery = 0, record = 0;
   let signed = false;
+  let evidence: string[] = [], exceptions: string[] = [];
   const state: Record<string, unknown> = {
     applicable: null, evidence: "[]", reason: null, recorded_by: null, recorded_at: null,
     decision: null, exception: 0, exception_evidence: "[]", decided_by: null, decided_role: null,
@@ -96,6 +97,10 @@ function proof(row: Item, entries: Entry[]): Proof | null {
       case "record":
         if (signed || actor_role !== "pm" || patch.recorded_by !== actor || patch.recorded_at !== at ||
           !exact(patch, ["revision", "applicable", "reason", "evidence", "recorded_by", "recorded_at"])) return null;
+        evidence = parse(patch.evidence);
+        if (!Array.isArray(evidence) || !evidence.every(text) ||
+          (patch.reason !== null && typeof patch.reason !== "string") ||
+          (patch.applicable === 1 ? !evidence.length : patch.applicable !== 0 || !text(patch.reason))) return null;
         record = patch.revision;
         break;
       case "reopen":
@@ -110,6 +115,13 @@ function proof(row: Item, entries: Entry[]): Proof | null {
         if (signed || !["io", "deputy_io"].includes(actor_role) || patch.decided_role !== actor_role ||
           patch.decided_by !== actor || patch.decided_at !== at ||
           !exact(patch, ["revision", "decision", "exception", "exception_evidence", "decided_by", "decided_role", "decided_at"])) return null;
+        exceptions = parse(patch.exception_evidence);
+        if (!Array.isArray(exceptions) || !exceptions.every(text) ||
+          (patch.exception === 0 ? exceptions.length !== 0 :
+            patch.exception !== 1 || !exceptions.length || patch.decision !== "cleared") ||
+          !text(state.recorded_by) ||
+          (actor_role === "deputy_io" && actor.trim().toLowerCase() === state.recorded_by.trim().toLowerCase()) ||
+          (patch.decision !== "adverse" && patch.decision !== (state.applicable === 1 ? "cleared" : "not_applicable"))) return null;
         signed = true;
         break;
       default: return null;
@@ -117,12 +129,8 @@ function proof(row: Item, entries: Entry[]): Proof | null {
     Object.assign(state, patch);
   }
   if (Object.entries(state).some(([k, v]) => row[k as keyof Item] !== v)) return null;
-  const evidence = parse(row.evidence), exceptions = parse(row.exception_evidence);
-  const approved = signed && record > 0 && row.recorded_by?.trim().toLowerCase() !== row.decided_by?.trim().toLowerCase() &&
-    Array.isArray(evidence) && evidence.every(text) && Array.isArray(exceptions) && exceptions.every(text) &&
-    (row.exception === 0 ? !exceptions.length : row.exception === 1 && exceptions.length > 0 && row.decision === "cleared") &&
-    (row.applicable === 1 ? row.decision === "cleared" && evidence.length > 0 :
-      row.applicable === 0 && row.decision === "not_applicable" && text(row.reason));
+  const approved = signed && record > 0 && row.decision !== "adverse" &&
+    row.recorded_by?.trim().toLowerCase() !== row.decided_by?.trim().toLowerCase();
   return { mark, record, approved, references: approved ? [...evidence, ...exceptions] : [] };
 }
 

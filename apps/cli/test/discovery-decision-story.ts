@@ -161,6 +161,13 @@ export async function discoveryStory(s: Store) {
   await review(first);
   await check(true);
   const h = t.popiaHistory;
+  const signaturesForFirst = await q.select().from(h).where(and(eq(h.pop_id, first), eq(h.action, "sign")));
+  const originalSign = signaturesForFirst.find(e => JSON.parse(e.payload).revision === 4)!;
+  const contradictory = JSON.stringify({ ...JSON.parse(originalSign.payload), decision: "not_applicable" });
+  await q.update(h).set({ payload: contradictory }).where(eq(h.payload, originalSign.payload));
+  await check(false);
+  await q.update(h).set({ payload: originalSign.payload }).where(eq(h.payload, contradictory));
+  await check(true);
   const mark = and(eq(h.initiative, key), eq(h.release, target.release), eq(h.pop_id, first), eq(h.action, "mark"));
   const [original] = await q.select().from(h).where(mark);
   await q.update(h).set({ payload: '{"revision":99,' + original!.payload.slice(1) }).where(mark);
