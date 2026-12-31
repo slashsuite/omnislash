@@ -19,9 +19,12 @@ const files = new Map([
   [`${lib}/evidence/bridge.py`, "evidence/bridge.py"],
   [`${lib}/evidence/operator.py`, "evidence/operator.py"],
   [`${lib}/evidence/reconcile.py`, "evidence/reconcile.py"],
+  [`${lib}/evidence/supervisor.py`, "evidence/supervisor.py"],
   [`${lib}/manager-exit.py`, "evidence/manager-exit.py"],
   [`${lib}/publisher/bridge.ts`, "publisher/bridge.ts"],
+  [`${lib}/publisher/client.py`, "publisher/client.py"],
   [`${lib}/publisher/publisher.ts`, "publisher/publisher.ts"],
+  [`${lib}/publisher/runner.ts`, "publisher/runner.ts"],
 ]);
 
 const roots: string[] = [];

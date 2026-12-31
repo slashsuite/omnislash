@@ -35,8 +35,11 @@ payload = {
     f"{lib}/evidence/bridge.py": "evidence/bridge.py",
     f"{lib}/evidence/operator.py": "evidence/operator.py",
     f"{lib}/evidence/reconcile.py": "evidence/reconcile.py",
+    f"{lib}/evidence/supervisor.py": "evidence/supervisor.py",
     f"{lib}/publisher/bridge.ts": "publisher/bridge.ts",
+    f"{lib}/publisher/client.py": "publisher/client.py",
     f"{lib}/publisher/publisher.ts": "publisher/publisher.ts",
+    f"{lib}/publisher/runner.ts": "publisher/runner.ts",
     f"{units}/{template}": f"evidence/{template}",
     f"{units}/omnislash-deploy.service.d/manager.conf": "evidence/manager.conf",
 }

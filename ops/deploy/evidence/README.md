@@ -90,14 +90,14 @@ delivery, operator handover and any external publication remain separate.
 
 ## Inactive isolated reader
 
-The staged entry point is for a future trusted supervisor. Its fixed command is
+The staged supervisor starts the isolated reader. Its fixed command is
 `/usr/bin/python3 -I -B /usr/local/lib/omnislash-deploy/evidence/operator.py`
 with an empty environment and no script arguments. Trust the isolated
 interpreter paths and the root-controlled package parent
 `/usr/local/lib/omnislash-deploy` only. Write exactly 40 lowercase ASCII
 hex digits followed by LF to stdin and close it. The reader checks at most
 42 bytes. The supervisor must enforce a deadline including EOF and bound
-both output pipes. An authenticated cross-user channel is separate work.
+both output pipes. The local channel below enforces those limits.
 
 The reader resolves unique local `omnislash` and `omnislash-recorder`
 entries directly from `/etc/passwd`. The recorder needs an independently
@@ -120,3 +120,33 @@ test in `platform/cli-core/test/deploy-evidence-operator.test.ts` validates
 distinct synthetic IDs before mapping both to the test UID. Verify real
 cross-user mounts, journal access, output filesystem support, supervision,
 publisher integration and handover separately before any live use.
+
+## Inactive local channel
+
+A future trusted operator starts one
+`/usr/bin/python3 -I -B /usr/local/lib/omnislash-deploy/evidence/supervisor.py`
+as `omnislash-reader` with effective group `omnislash-publisher`, from
+`/` with an empty environment. Wait for listen readiness before starting
+the publisher once. No dispatcher, grants or service changes are included.
+Require Linux pidfds, child subreaping and Unix stream peer credentials.
+
+Pre-provision a trusted, reader-owned `/run/omnislash-evidence` with mode
+0710, group `omnislash-publisher`, no additional ACLs or default ACLs,
+and no other writers or concurrent supervisors. Verify exclusive group
+membership and mounts externally. Both processes check local passwd and
+group files, four distinct static identities, the publisher's dedicated
+primary group and the directory. Each checks the opposite UID with
+`SO_PEERCRED` before exchanging data. The supervisor binds a new
+`decision.sock` with permissions masked off, sets 0660 before listening
+and removes only its own inode. Investigate stale entries externally.
+
+The eight-second monotonic budget includes accept, exact request and EOF,
+reader capture and reply. The supervisor drains both pipes concurrently,
+requires empty stderr, clean exit and complete stdout, then returns a
+two-byte big-endian length and 1–1024 bytes followed by EOF. It terminates
+the reader session's process group and reaps adopted children with a
+separate 750 ms cleanup allowance. Use external service containment and
+a hard deadline for uncatchable death, stuck kernel calls and descendants
+outside the group. The offline socket suite uses real kernel credentials
+under one UID after checking synthetic accounts. Live separation remains
+unverified.
