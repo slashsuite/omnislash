@@ -648,6 +648,8 @@ function titleHistory(branch = "feature") {
 test("verified title replacement keeps both job identities in either rollup order", () => {
   for (const reverse of [false, true]) {
     const f = titleHistory();
+    f.rows.push({ ...f.rows[2]!, name: "test", detailsUrl: f.rows[2]!.detailsUrl.replace("/job/202", "/job/203") });
+    f.rows.push({ ...f.rows[2]!, name: "smoke", conclusion: "SKIPPED", detailsUrl: f.rows[2]!.detailsUrl.replace("/job/202", "/job/204") });
     if (reverse) {
       f.rows.reverse();
       f.history.workflow_runs.reverse();
@@ -680,7 +682,9 @@ const changes: Record<string, (f: ReturnType<typeof titleHistory>) => void> = {
   "wrong path": f => { f.annotations[0]!.path = "README.md"; },
   "conflicting mergeability": f => { f.pull.mergeable = false; },
   "merged PR": f => { f.pull.merged = true; },
-  "duplicate job with another name": f => { f.rows.push({ ...f.rows[0]!, name: "test", conclusion: "SUCCESS" }); },
+  "duplicate job with another name": f => { f.rows.push({ ...f.rows[0]!, name: "test", workflowName: "ci", conclusion: "SUCCESS" }); },
+  "duplicate job with query": f => { f.rows.push({ ...f.rows[0]!, name: "test", workflowName: "ci", conclusion: "SUCCESS", detailsUrl: f.rows[0]!.detailsUrl + "?check_suite_focus=true" }); },
+  "duplicate job with fragment": f => { f.rows.push({ ...f.rows[0]!, name: "test", workflowName: "ci", conclusion: "SUCCESS", detailsUrl: f.rows[0]!.detailsUrl + "#step" }); },
   "another job on title run": f => { f.rows.push({ ...f.rows[1]!, name: "test", detailsUrl: f.rows[1]!.detailsUrl + "0" }); },
   "other workflow": f => { f.entries[0]!.workflowRun.workflow_id++; },
   "gate sharing title workflow": f => { f.entries[2]!.workflowRun.workflow_id = f.entries[0]!.workflowRun.workflow_id; },

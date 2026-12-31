@@ -59,18 +59,21 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
     const cancelled = candidate(fields(titles.find(r => r.conclusion === "CANCELLED")), "pr-title", "CANCELLED");
     const passed = candidate(fields(titles.find(r => r.conclusion === "SUCCESS")), "pr-title", "SUCCESS");
     const gate = candidate(gates[0]!, "ci", "SUCCESS");
-    const checks = [cancelled, passed, gate];
-    requireProof(new Set(checks.map(c => c.run)).size === 3 && new Set(checks.map(c => c.job)).size === 3);
+    requireProof(new Set([cancelled.run, passed.run, gate.run]).size === 3);
 
-    // Other CI jobs can share the gate run. A title run has exactly one job.
+    // A noncanonical link could alias a job already counted, even with a different name.
+    const jobs = new Set<number>();
     for (const row of rows) {
-      if (checks.some(c => c.row === row)) continue;
-      requireProof(row.workflowName !== "pr-title");
+      if (row.__typename === "StatusContext") continue;
+      requireProof(row.__typename === "CheckRun");
       const link = typeof row.detailsUrl === "string" && jobUrl.exec(row.detailsUrl);
-      if (link) {
-        requireProof(!checks.some(c => c.job === Number(link[2])));
-        requireProof(Number(link[1]) !== cancelled.run && Number(link[1]) !== passed.run);
-      }
+      requireProof(link);
+      const job = id(Number(link[2]));
+      requireProof(!jobs.has(job));
+      jobs.add(job);
+      if (row === cancelled.row || row === passed.row) continue;
+      const run = id(Number(link[1]));
+      requireProof(row.workflowName !== "pr-title" && run !== cancelled.run && run !== passed.run);
     }
     const pull = fields(read(input, "pulls/" + number));
     requireProof(pull.mergeable === true && pull.merged === false && pull.mergeable_state !== "dirty");
