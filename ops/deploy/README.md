@@ -84,3 +84,13 @@ systemd-run --wait --pipe --collect -p User=omnislash -p Group=omnislash \
 ```
 
 Inspect the output and verify the changed or unchanged evidence in step 4 before restoring automation. Stop on lock contention or uncertainty.
+
+## Hosted deployment reporting
+
+The independent `deploy-smoke` job on main pushes only reads individual commit statuses. It never starts or retries a deployment. It skips by default and a skip makes no verification claim. Before cutover, verify the publishing App’s actual numeric Bot user ID and its status on a real push. Set repository variable `OMNISLASH_DEPLOY_BOT_ID` to that ID, then set `OMNISLASH_DEPLOY_REPORTING` to `true`. A missing or invalid ID fails enabled runs. Delete the reporting flag or set it to `false` to disable future checks.
+
+Only the newest `omnislash/deploy/<run_id>/<run_attempt>` status on the exact SHA counts. Only the configured Bot’s `success` with `verified` passes. The publisher must verify the service exit, journal and receipt for the current build and fresh Jasper smoke. A manual deployment or earlier attempt cannot satisfy this check.
+
+- `deploy-failed`, `smoke-failed`, `recovery-verified` and `recovery-failed` all fail the push check, even after successful recovery.
+- `stale-pin`, `superseded` and `unresolved` are distinct errors. Missing or pending evidence waits up to 25 minutes. A push superseded before reservation can leave no record and end unresolved.
+- Untrusted, malformed or incomplete evidence and exhausted request budgets fail the check. Read the SHA, run, attempt and result in the job log.

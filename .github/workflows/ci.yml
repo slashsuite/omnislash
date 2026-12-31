@@ -93,3 +93,98 @@ jobs:
           java-version: '17'
       - run: bash platform/state-machine/model/tlc.sh
         if: steps.changes.outputs.run == 'true'
+
+  deploy-smoke:
+    if: >-
+      github.repository == 'slashsuite/omnislash' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.OMNISLASH_DEPLOY_REPORTING == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    permissions:
+      statuses: read
+    steps:
+      - name: Check deployment and Jasper smoke
+        shell: node {0}
+        env:
+          TOKEN: ${{ github.token }}
+          BOT_ID: ${{ vars.OMNISLASH_DEPLOY_BOT_ID }}
+        run: |
+          const { TOKEN, BOT_ID, GITHUB_SHA: sha, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = process.env
+          const repo = 'https://api.github.com/repos/slashsuite/omnislash'
+          const context = `omnislash/deploy/${run}/${attempt}`
+          const deadline = Date.now() + 25 * 60_000
+          const interval = 15_000
+
+          function verdict(status) {
+            if (status.url !== `${repo}/statuses/${sha}` || status.creator?.type !== 'Bot' ||
+                status.creator.id !== Number(BOT_ID)) return 'invalid-evidence'
+            const { state, description } = status
+            if (state === 'pending') return 'pending'
+            if (state === 'success' && description === 'verified') return 'verified'
+            if (state === 'failure' && ['deploy-failed', 'smoke-failed', 'recovery-verified', 'recovery-failed'].includes(description)) return description
+            if (state === 'error' && ['stale-pin', 'superseded', 'unresolved'].includes(description)) return description
+            return 'invalid-evidence'
+          }
+
+          async function poll() {
+            const seen = new Set()
+            for (let page = 1; page <= 10; page++) {
+              const remaining = deadline - Date.now()
+              if (remaining <= 0) return 'unresolved'
+              const signal = AbortSignal.timeout(Math.min(interval, remaining))
+              const response = await fetch(`${repo}/commits/${sha}/statuses?per_page=100&page=${page}`, {
+                headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/vnd.github+json' },
+                redirect: 'manual', signal
+              })
+              const { status, headers } = response
+              const retry = headers.get('retry-after')
+              const limited = headers.get('x-ratelimit-remaining') === '0'
+              if (status === 429 || status >= 500 || (status === 403 && (retry || limited))) {
+                const reset = limited || status === 429 ? headers.get('x-ratelimit-reset') : null
+                const after = retry && !/^\d+$/.test(retry) ? Date.parse(retry) : Date.now() + Number(retry) * 1000
+                if (status === 429 && !retry && !reset) return Date.now() + 60_000
+                return Math.max(after, Number(reset) * 1000)
+              }
+              if (status !== 200) return 'request-failed'
+              const rows = await response.json()
+              signal.throwIfAborted()
+              if (!Array.isArray(rows) || rows.length > 100 ||
+                  (rows.length < 100 && headers.get('link')?.includes('rel="next"'))) return 'invalid-evidence'
+              for (const row of rows) {
+                if (!Number.isSafeInteger(row?.id) || row.id <= 0 || seen.has(row.id) ||
+                    typeof row.context !== 'string' || !row.context) return 'invalid-evidence'
+                seen.add(row.id)
+              }
+              // GitHub lists newest first. A different writer can invalidate an older success.
+              const match = rows.find(row => row.context === context)
+              if (match) return verdict(match)
+              if (rows.length < 100) return 'pending'
+            }
+            return 'invalid-evidence'
+          }
+
+          async function check() {
+            if (!/^[1-9]\d*$/.test(BOT_ID) || !Number.isSafeInteger(Number(BOT_ID))) return 'invalid-bot'
+            let failures = 0
+            while (Date.now() < deadline) {
+              const result = await poll().catch(error =>
+                ['TimeoutError', 'AbortError', 'TypeError'].includes(error.name) ? 0 : 'invalid-evidence')
+              if (Date.now() >= deadline) return 'unresolved'
+              let delay = interval
+              if (typeof result === 'number') {
+                if (++failures >= 3 || !Number.isFinite(result)) return 'unresolved'
+                delay = Math.max(interval, result - Date.now())
+              } else if (result === 'pending') {
+                failures = 0
+              } else return result
+              if (Date.now() + delay >= deadline) return 'unresolved'
+              await new Promise(resolve => setTimeout(resolve, delay))
+            }
+            return 'unresolved'
+          }
+
+          check().then(result => {
+            console.log(`SHA ${sha} run ${run} attempt ${attempt} result ${result}`)
+            if (result !== 'verified') process.exitCode = 1
+          })
