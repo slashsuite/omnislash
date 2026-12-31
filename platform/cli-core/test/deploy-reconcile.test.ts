@@ -58,7 +58,7 @@ function fixture(exit = 0, outcome = "pass") {
   put("reader", `import sys
 assert sys.argv[1:] == ["--no-pager","--quiet","--output=json","--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
   "--since=@1767268800","--until=@1767268811","_SYSTEMD_UNIT=${unit}","_SYSTEMD_INVOCATION_ID=${invocationId}"]
-print(open("journal").read(), end="")`);
+sys.stdout.buffer.write(open("journal", "rb").read())`);
   function run(decision: string | null, inject = "", pin = sha) {
     const p = Bun.spawnSync(["python3", "-I", "-c", driver, script, pin, inject], { cwd: root });
     expect(p.stderr.toString()).toBe("");
@@ -167,9 +167,11 @@ test("completion cannot predate finish or lie in the future, but delivery can la
 
 test("bounded journal requires a single literal completion with trusted metadata and clean EOF", () => {
   const f = fixture();
+  const unrelated = f.line.replace(f.row.MESSAGE, "private");
   for (const text of ["", f.line.trim(), f.line.repeat(2), f.line + f.line.replace("exit=0", "exit=1"),
     f.line.replace(unit, "other"), f.line.replace(invocationId, sha), f.line.replace(requestId, "PRIVATE"),
-    f.line.replace(f.row.MESSAGE, "x".repeat(262144)) + f.line, f.line.replace(f.row.MESSAGE, "private").repeat(512) + f.line]) {
+    f.line.replace(f.row.MESSAGE, "x".repeat(262144)) + f.line, unrelated.repeat(512) + f.line,
+    unrelated.replace("\n", "\r").repeat(512) + f.line]) {
     f.put("journal", text);
     f.reject();
   }

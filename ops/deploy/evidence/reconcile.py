@@ -150,9 +150,11 @@ def completion(command, invocation, request, code, start, finish, now):
         finally:
             if proc.poll() is None:
                 proc.kill()
-    require(raw.endswith(b"\n") and raw.count(b"\n") <= 512)
+    require(raw.endswith(b"\n"))
+    rows = raw[:-1].split(b"\n", 512)
+    require(len(rows) <= 512)
     found = []
-    for line in raw.splitlines():
+    for line in rows:
         row = decode(line)
         require(row["_SYSTEMD_UNIT"] == UNIT and row["_SYSTEMD_INVOCATION_ID"] == invocation)
         message = row["MESSAGE"]
