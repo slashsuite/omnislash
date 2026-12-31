@@ -47,7 +47,7 @@ static `omnislash-recorder` user and group with no aliases or shared IDs.
 Exclude root, nobody, the dynamic UID range 61184–65519, the deploy owner
 and the reader. Check effective service identity separately.
 
-Inspect the trusted path without following links. Both collector and reader
+Inspect the trusted path without following links. Both collector and recorder endpoint
 use `/var/lib/omnislash-deploy-evidence` directly. If present, require a real
 0700 directory owned by the recorder user and group and only single-link
 regular 0600 records with that ownership. Stop on any symlink, including a
@@ -63,6 +63,36 @@ linking via /proc/self/fd and directory fsync. Verify the effective sandbox,
 both existing handlers and actual monitor delivery for all three exits and
 rapid successive invocations in staging before enabling anything. Installation,
 activation and live verification are separate work.
+
+## Offline manager exchange
+
+The seventeen staged payloads include `evidence.manager_source`, a library
+only. Run `bun test platform/cli-core/test/deploy-manager-source.test.ts`.
+The fixtures use separate processes and kernel credentials with a test-only
+UID mapping. They cannot establish cross-user isolation.
+
+A future trusted launcher must arrange a real Linux Unix-domain
+`SOCK_SEQPACKET` connect and accept in separate processes under distinct,
+verified static identities. Pass each endpoint once to `read(conn, invocation,
+validate, *, reader, recorder, deadline)` or `serve(conn, *, reader, recorder,
+deadline)`. Both close their connection. Pin the two UIDs locally and share
+an absolute monotonic deadline within the supervisor's eight-second budget.
+A supervisor must still bound blocking filesystem calls and local validation.
+
+Both ends check the opposite UID with SO_PEERCRED. Only the recorder opens
+the fixed private path. It syncs the file and directory and checks their
+names before sending the seven provisional fields. The reader validates the
+canonical packet for the requested invocation. Its trusted callback must
+return exactly True to request CHECK. The recorder rechecks the pinned
+evidence before OK. Missing acknowledgement or any failure leaves the
+attempt unresolved. Never retry within the exchange or use a detached copy.
+
+OK covers only the instant of the final check. Neither the callback nor
+returned facts authorize publication. Before integration, couple the exchange
+to the full transaction under the original listener lock, including late
+collision checks, receipt and time comparisons and authoritative journal
+evidence. Identity provisioning, service containment and live proof remain
+separate. Direct offline reconciliation below is unchanged.
 
 ## Offline attempt reconciliation
 

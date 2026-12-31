@@ -19,6 +19,7 @@ const files = new Map([
   [`${units}/${reader}`, `evidence/${reader}`],
   [`${units}/${unit}.d/manager.conf`, "evidence/manager.conf"],
   [`${lib}/evidence/bridge.py`, "evidence/bridge.py"],
+  [`${lib}/evidence/manager_source.py`, "evidence/manager_source.py"],
   [`${lib}/evidence/operator.py`, "evidence/operator.py"],
   [`${lib}/evidence/reconcile.py`, "evidence/reconcile.py"],
   [`${lib}/evidence/supervisor.py`, "evidence/supervisor.py"],
@@ -61,6 +62,7 @@ function fixture() {
 }
 
 function verify(root: string) {
+  assert.equal(files.size, 17);
   const dirs = new Set(["."]);
   for (const path of files.keys()) {
     for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) dirs.add(dir);
@@ -179,6 +181,7 @@ test("staged modules load in isolation and the unit resolves its collector offli
     "import sys, runpy", "sys.path.insert(0, sys.argv[1])",
     "from evidence.bridge import reconcile_bytes", "from evidence.reconcile import reconcile",
     "import evidence.operator",
+    "from evidence.manager_source import read, serve",
     "runpy.run_path(sys.argv[1] + '/publisher/github_http.py')",
     "runpy.run_path(sys.argv[1] + '/manager-exit.py')",
   ].join("\n"), library]);
