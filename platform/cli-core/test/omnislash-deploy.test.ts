@@ -535,3 +535,27 @@ test("failed revision lookup discards git output and reports refusal", () => {
   expect(r.code).toBe(1);
   expect(job.result(1, r.log)).toMatchObject({ resolvedSha: null, outcome: "refused" });
 });
+
+test("request lookup errors cannot select an unpinned deployment", () => {
+  const f = fixture();
+  for (const parent of ["pg", "nonexistent"]) {
+    const r = f.run("", { OMNISLASH_DEPLOY_REQUEST_FILE: join(f.root, parent, "deploy-request") });
+    expect(r.code).toBe(1);
+    expect(r.calls).not.toMatch(/git fetch|ob deploy record|--test-journey/);
+    expect(r.log).not.toContain("deploy-complete");
+  }
+});
+
+test("termination before request removal cannot publish a terminal result", () => {
+  const f = fixture();
+  const job = submit(f);
+  const hook = join(f.root, "interrupt");
+  writeFileSync(hook, `unset BASH_ENV
+trap 'if [[ $BASH_COMMAND == "rm "* && -n $request_id ]]; then trap - DEBUG; kill -TERM "$$"; fi' DEBUG
+`);
+  const r = job.run("", { BASH_ENV: hook });
+  expect(r.log).not.toContain("deploy-complete");
+  expect(existsSync(job.request)).toBe(true);
+  expect(existsSync(job.path)).toBe(false);
+  expect(r.calls).not.toContain("git fetch");
+});

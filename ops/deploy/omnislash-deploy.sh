@@ -273,7 +273,15 @@ read_request() {
   bounded 5 python3 - "$request" "$state" <<'PY'
 import json, os, re, stat, sys
 path, state = sys.argv[1:]
-with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+parent, name = os.path.split(path)
+directory_fd = os.open(parent or ".", os.O_DIRECTORY | os.O_NOFOLLOW)
+if not name: sys.exit(1)
+try:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+except FileNotFoundError:
+    print("absent")
+    sys.exit()
+with open(fd, "rb") as f:
     info = os.fstat(f.fileno())
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: sys.exit(1)
     raw = f.read(513)
@@ -352,7 +360,11 @@ PY
 finish() {
   local code=$?
   trap - EXIT
-  if [[ $code != 0 && $code != 3 ]]; then code=1; fi
+  # Bash can run EXIT with the last command's status during signal delivery.
+  case "$code:$outcome" in
+    0:pass|3:stale) ;;
+    *) code=1 ;;
+  esac
   if publish "$code"; then
     log "deploy-complete request=$request_id exit=$code" || code=1
   else
@@ -378,12 +390,13 @@ request_id="" verified="" target_sha="" outcome=setup-error restoration=none
 # build, deployment decision, journey, smoke recording, journey start and finish
 candidate=("" "" "" "" "" "")
 recovery=("" "" "" "" "" "")
-if [[ -e $request || -L $request ]]; then
-  parsed=$(read_request) || { log "invalid deployment request"; exit 1; }
+parsed=$(read_request) || { log "invalid deployment request"; exit 1; }
+if [[ $parsed != absent ]]; then
   read -r requested request_id <<<"$parsed"
   if [[ -n $request_id ]]; then
     [[ $TARGET == omnislash ]] || exit 1
     began=""
+    trap 'trap - EXIT; rm -rf -- "$tmp"; exit 1' HUP INT QUIT TERM
     trap finish EXIT
     began=$(now)
   fi
