@@ -1,8 +1,8 @@
 # Offline deployment status publisher
 
-This library has no entry point, network client, key, service or workflow activation.
+This staged library has no dispatcher, network client, key, service or workflow activation.
 The tests supply a synchronous synthetic GitHub transport. Run them from the repository root with
-`bun test platform/cli-core/test/deploy-{publisher,reconcile}.test.ts` on Linux.
+`bun test platform/cli-core/test/deploy-{evidence-socket,publisher,reconcile}.test.ts` on Linux.
 
 ## Trust boundary
 
@@ -22,8 +22,17 @@ On the evidence side, write only the bytes from `reconcile_bytes(sha, **dependen
 to stdout. No decision produces zero bytes. A decision requires clean exit, empty
 stderr and exactly one compact, sorted ASCII JSON object followed by LF. The bridge
 checks the four fields and compares the original bytes, rejecting duplicate keys and
-trailing data. The publisher still checks the current push independently. Only the
-tests supply a process adapter. There is no installed runner or command.
+trailing data. The publisher still checks the current push independently. The staged adapter is
+`publish(operator, reconciliation(decisionRunner(sha)))`. Supply the full
+lowercase SHA from the trusted push. Run as `omnislash-publisher` only
+after the [one-shot supervisor](../evidence/README.md#inactive-local-channel)
+is listening. Keep raw evidence, journal and deployment paths inaccessible.
+
+The runner starts `/usr/bin/python3 -I -B /usr/local/lib/omnislash-deploy/publisher/client.py`
+in `/`. The client authenticates the reader, writes the SHA plus LF,
+half-closes and requires one complete length-prefixed frame and EOF within
+nine seconds. Bun caps capture and kills the client at 9.5 seconds, leaving
+margin within the bridge deadline. Nothing installs or activates this path.
 
 - Pin the dedicated App, installation, organization, repository and App bot numeric IDs
   outside the checkout. Verify the bot separately during installation. Supply a fresh
