@@ -192,6 +192,15 @@ const repo = "/repos/slashsuite/omnislash";
 const status = repo + "/statuses/" + sha;
 const listing = repo + "/commits/" + sha + "/statuses?per_page=100&page=1";
 
+const ref = "GET " + repo + "/git/ref/heads/main";
+const reads = [ref, "GET " + repo + "/actions/workflows/422445647/runs?branch=main&event=push&head_sha=" + sha + "&per_page=100", ref];
+const lookup = [...reads, "POST /app/installations/13/access_tokens", "GET /installation/repositories?per_page=100", "GET " + listing];
+const writeAndRead = [...lookup, ...reads, "POST " + status, "GET " + listing];
+
+function requests(calls: string) {
+  return Array.from(calls.matchAll(/(GET|POST) ([^ ]+) HTTP/g), m => m[1] + " " + m[2]);
+}
+
 test("staged command signs only after reconciliation, posts once and confirms both terminal outcomes", async () => {
   for (const { f, decision } of [{ f: fixture(), decision: "verified" }, [...outcomes()][1]!]) {
     const h = staged(f);
@@ -199,12 +208,7 @@ test("staged command signs only after reconciliation, posts once and confirms bo
     const row = { ...payload, id: 16, creator: { type: "Bot", id: 15 }, url: "https://api.github.com" + status };
     await h.execute(0, [...before, ...current, row, [row]]);
     const calls = h.calls();
-    const ref = "GET " + repo + "/git/ref/heads/main";
-    const reads = [ref, "GET " + repo + "/actions/workflows/422445647/runs?branch=main&event=push&head_sha=" + sha + "&per_page=100", ref];
-    expect(Array.from(calls.matchAll(/(GET|POST) ([^ ]+) HTTP/g), m => m[1] + " " + m[2])).toEqual([
-      ...reads, "POST /app/installations/13/access_tokens", "GET /installation/repositories?per_page=100",
-      "GET " + listing, ...reads, "POST " + status, "GET " + listing,
-    ]);
+    expect(requests(calls)).toEqual(writeAndRead);
     expect(calls).toContain(JSON.stringify(payload));
     expect(calls).toContain(JSON.stringify({ repository_ids: [12], permissions }));
     const auth = Array.from(calls.matchAll(/Authorization: Bearer (\S+)/g), m => m[1]!);
@@ -284,6 +288,26 @@ test("failed directory sync, prior attempt and substituted decision never reach 
 });
 
 for (const target of ["clock", "pins.json", "inventory.json"]) {
+  const match = { context: "omnislash/deploy/42/2", state: "success", description: "verified",
+    id: 16, creator: { type: "Bot", id: 15 }, url: "https://api.github.com" + status };
+
+  test("withhold an existing match spanning a change to " + target, async () => {
+    const h = staged();
+    await h.execute(1, [...before.slice(0, 5), [match]], 5, target);
+    expect(requests(h.calls())).toEqual(lookup);
+    expect(h.intent()).toBe(false);
+  });
+
+  test("keep intent without replay when final match spans a change to " + target, async () => {
+    const h = staged();
+    await h.execute(2, [...before, ...current, match, [match]], 10, target);
+    expect(requests(h.calls())).toEqual(writeAndRead);
+    expect(h.intent()).toBe(true);
+    await h.execute(2, before);
+    expect(requests(h.calls())).toEqual([...writeAndRead, ...lookup]);
+    expect(h.intent()).toBe(true);
+  });
+
   test("discard public reads spanning a change to " + target + " on either side of reservation", async () => {
     const first = staged();
     await first.execute(1, current, 1, target);

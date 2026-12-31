@@ -48,11 +48,12 @@ Replace synthetic positive safe integer IDs with independently verified values.
 ```
 
 After local reconciliation each public main-tip, workflow-run and main-tip sequence
-uses verified TLS without credentials. The command reopens both inputs before and
-after each sequence, before signing and before every authenticated exchange. Even
-replacement with identical bytes invalidates the invocation. Keep evidence stable
-through readback. The only outputs are `confirmed` (0, delivery including a failure
-status), `withheld` (1) and `uncertain` (2).
+uses verified TLS without credentials. The command reopens both inputs before
+signing and before and after each public sequence and each authenticated exchange,
+including status readback. Even replacement with identical bytes invalidates the
+invocation. Keep evidence stable through readback. The only outputs are
+`confirmed` (0, delivery including a failure status), `withheld` (1) and
+`uncertain` (2).
 
 ## Trust boundary
 
