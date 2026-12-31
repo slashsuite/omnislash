@@ -6,7 +6,7 @@ import { loadScoping, missingPackageParts } from "./scoping-facts.ts";
 import { scopingEdit } from "./scoping-guard.ts";
 import { trackerId } from "./scoping-plan.ts";
 import { isScopingTracker, trackerNames } from "./team.ts";
-import { and, count, inArray, desc, eq, getTableColumns, max, ne, or, sql } from "drizzle-orm";
+import { and, count, inArray, desc, eq, getTableColumns, isNull, max, min, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
@@ -85,12 +85,36 @@ export async function writeSnapshot(s: Store, stamp: WriteStamp,
   return { ...snapshot, item_count: items.length };
 }
 
+function snapshotOwner(s: Store, releaseId: string, key: string, seq: number) {
+  const { initiative: a, initiativeRelease: r, planningDetail: d, item, project: owner } = s.t;
+  if (!/^(TEST|PRJ)-[0-9]+$/.test(key) || releaseId !== `${key}/R${seq}`) return undefined;
+  const workspace = key.startsWith("TEST-") ? "test" : "live";
+  const reserved = trackerId(workspace);
+  const collision = s.q.select({ id: owner.id }).from(owner)
+    .where(and(eq(owner.name, reserved), ne(owner.id, reserved)));
+  const eligible = or(notInArray(owner.id, Object.keys(trackerNames)), and(
+    eq(owner.id, reserved), eq(owner.name, reserved), notExists(collision),
+    eq(owner.display_name, trackerNames[reserved]), eq(owner.kind, "side"), eq(owner.status, "active"),
+    isNull(owner.team_name), isNull(owner.key), isNull(owner.git_remote),
+  ));
+  // Count every plan across releases, including rows with no usable project.
+  const planning = s.q.select({ id: min(item.project_id) }).from(d)
+    .leftJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, key))
+    .having(and(eq(count(item.project_id), count()), eq(min(item.project_id), max(item.project_id))));
+  return s.q.select({ id: owner.id }).from(owner)
+    .innerJoin(a, and(eq(a.key, key), eq(a.workspace, workspace)))
+    .innerJoin(r, and(eq(r.initiative_key, a.key), eq(r.id, releaseId), eq(r.seq, seq)))
+    .where(and(inArray(owner.id, planning), ne(owner.id, ""), ne(owner.status, "moving"), eligible));
+}
+
 export async function listSnapshots(s: Store, releaseId: string) {
   const { initiativeRelease: r, packageSnapshot: p, snapshotItem: t, item: i } = s.t;
-  const [release] = await s.q.select({ id: r.id }).from(r).where(eq(r.id, releaseId));
+  const [release] = await s.q.select({ key: r.initiative_key, seq: r.seq }).from(r).where(eq(r.id, releaseId));
   if (!release) throw new AppError(`no release '${releaseId}'`);
+  const owner = snapshotOwner(s, releaseId, release.key, release.seq);
   return s.q.select({ ...getTableColumns(p), doc_ref: i.ref, item_count: count(t.key) }).from(p)
-    .leftJoin(i, eq(i.id, p.doc_item_id)).leftJoin(t, and(eq(t.snapshot_id, p.id), inArray(t.source, ["planning", "popia"])))
+    .leftJoin(i, and(eq(i.id, p.doc_item_id), owner ? inArray(i.project_id, owner) : sql`false`, eq(i.type, "reference")))
+    .leftJoin(t, and(eq(t.snapshot_id, p.id), inArray(t.source, ["planning", "popia"])))
     .where(eq(p.release_id, releaseId)).groupBy(p.id, i.ref).orderBy(desc(p.n));
 }
 

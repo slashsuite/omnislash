@@ -3,12 +3,15 @@ import { eq } from "drizzle-orm";
 import type { Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { POPIA } from "../src/popia.ts";
-import { showSnapshot } from "../src/package-snapshot.ts";
+import { planAdd } from "../src/commands/plan.ts";
+import { createItem } from "../src/items.ts";
+import { ensureTracker, trackerId } from "../src/scoping-plan.ts";
+import { listSnapshots, showSnapshot } from "../src/package-snapshot.ts";
 import { moveRelease } from "../src/releases.ts";
 import { refusePlan, scopedGateView, snapshotChecks } from "../src/scoped-gate.ts";
 import { setCompanyRole } from "../src/staff.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
-import { at, ceo, key } from "./staff-story.ts";
+import { at, ceo, initiative, key } from "./staff-story.ts";
 
 // The same four the Scoping page marks; the other checks show their real gaps on both pages.
 const UNRECORDED = ["check-7", "check-8", "check-10", "recheck"];
@@ -93,4 +96,57 @@ export async function scopedGateStory(s: Store) {
   await moveRelease(s, releaseId, { fromStage: 3, toStage: 4 });
   expect(await refusePlan(s, { directory }, { personId: ioId }, input)).toMatchObject({ stage: 3 });
   expect(await events("release.refused")).toHaveLength(2);
+  await crossedDocuments(s, personId);
+}
+
+async function crossedDocuments(s: Store, personId: number) {
+  const { initiative: initiatives, initiativeRelease: release, item, packageSnapshot, project } = s.t;
+  async function fixture(workspace: "live" | "test") {
+    const projectId = trackerId(workspace);
+    await ensureTracker(s, workspace);
+    const code = (workspace === "test" ? "TEST" : "PRJ") + "-1";
+    await initiative(s, code, 1);
+    await s.q.update(initiatives).set({ workspace }).where(eq(initiatives.key, code));
+    const releaseId = code + "/R1";
+    expect(await listSnapshots(s, releaseId)).toEqual([]);
+    expect((await scopedGateView(s, releaseId)).snapshot).toBeNull();
+    const doc = await createItem(s, { type: "reference", projectId, title: "Package" });
+    const ref = (workspace === "test" ? "LOCAL" : "FIXTURE") + "-1";
+    await s.q.update(item).set({ ref }).where(eq(item.id, doc));
+    const add = (n: number, document: string) => s.q.insert(packageSnapshot).values({
+      id: releaseId + "/S-" + n, release_id: releaseId, n, doc_item_id: document, doc_version: 1,
+      frozen_by: "person:" + personId, frozen_at: at, person_id: personId,
+    });
+    await add(1, doc);
+    expect((await listSnapshots(s, releaseId))[0]?.doc_ref).toBeNull();
+    const plan = await planAdd(s, { project: projectId, initiative: code, release: "R1", kind: "scope", title: "Scope" });
+    expect((await scopedGateView(s, releaseId)).snapshot).toMatchObject({ n: 1, doc_ref: ref });
+    return { releaseId, doc, ref, add, code, projectId, plan };
+  }
+  const test = await fixture("test"), live = await fixture("live");
+  await test.add(2, live.doc);
+  const history = () => listSnapshots(s, test.releaseId);
+  const rows = await history();
+  const view = await scopedGateView(s, test.releaseId);
+  expect([rows.map(row => row.doc_ref), view.snapshot?.doc_ref]).toEqual([[null, test.ref], null]);
+  expect(view.snapshot).toMatchObject({ n: 2, doc_version: 1, item_count: 0 });
+  const hidden = async () => expect((await history()).map(row => row.doc_ref)).toEqual([null, null]);
+  await s.q.update(item).set({ type: "task" }).where(eq(item.id, test.doc));
+  await hidden();
+  await s.q.update(item).set({ type: "reference" }).where(eq(item.id, test.doc));
+  await s.q.update(initiatives).set({ workspace: "live", seq: 2 }).where(eq(initiatives.key, test.code));
+  await hidden();
+  await s.q.update(initiatives).set({ workspace: "test", seq: 1 }).where(eq(initiatives.key, test.code));
+  await s.q.update(release).set({ seq: 2 }).where(eq(release.id, test.releaseId));
+  await hidden();
+  await s.q.update(release).set({ seq: 1 }).where(eq(release.id, test.releaseId));
+  await s.q.update(item).set({ project_id: live.projectId }).where(eq(item.id, test.plan.id));
+  await hidden();
+  await s.q.update(item).set({ project_id: test.projectId }).where(eq(item.id, test.plan.id));
+  await s.q.update(project).set({ git_remote: "unexpected" }).where(eq(project.id, test.projectId));
+  await hidden();
+  await s.q.update(project).set({ git_remote: null }).where(eq(project.id, test.projectId));
+  expect((await history())[1]?.doc_ref).toBe(test.ref);
+  await s.q.insert(project).values({ id: "duplicate", name: test.projectId, kind: "side", created_at: at });
+  await hidden();
 }
