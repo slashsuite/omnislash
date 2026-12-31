@@ -1,4 +1,4 @@
-import { begin, observe, timed } from "./stall-observer.ts";
+import { attachCluster, begin, observe, timed, type Phase } from "./stall-observer.ts";
 import { existsSync } from "node:fs";
 import { SQL } from "bun";
 import { type Cluster, socketPath, startCluster } from "./cluster.ts";
@@ -120,6 +120,17 @@ export function observePgStall() {
   return observe(state?.cluster);
 }
 
+let observeDrain = false;
+
+async function observed<T>(phase: Phase, work: () => Promise<T>): Promise<T> {
+  const finish = observe(state?.cluster, phase);
+  try {
+    return await work();
+  } finally {
+    await finish();
+  }
+}
+
 /** Wait for the postmaster's socket, then connect. */
 async function connect(cluster: Cluster, database: string): Promise<SQL> {
   const deadline = Date.now() + 30_000;
@@ -146,7 +157,8 @@ async function connect(cluster: Cluster, database: string): Promise<SQL> {
 
 async function build(): Promise<HarnessState> {
   const cluster = startCluster();
-  const admin = await connect(cluster, "postgres");
+  attachCluster(cluster);
+  const admin = await timed("connect", () => connect(cluster, "postgres"));
   return { cluster, admin, pools: new Map(), poolCount: 0 };
 }
 
@@ -205,7 +217,7 @@ async function buildPool(
   // Named after the schema, so a template can never outlive the schema it was built from. The prefix goes
   // first: the cut to 60 characters can only take the end of the id, never what tells two pools apart.
   const templateDb = `${TEMPLATE_DB}_${prefix}${schema.id.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`.slice(0, 60);
-  await h.admin.unsafe(`CREATE DATABASE ${templateDb}`);
+  await timed("templateCreate", () => h.admin.unsafe(`CREATE DATABASE ${templateDb}`));
   try {
     return await fillTemplate(h, schema, reset, prefix, templateDb);
   } catch (err) {
@@ -222,7 +234,7 @@ async function fillTemplate(
   prefix: string,
   templateDb: string,
 ): Promise<SchemaPool> {
-  const tpl = await connect(h.cluster, templateDb);
+  const tpl = await timed("templateConnect", () => connect(h.cluster, templateDb));
   let tables: string[];
   let shape: string;
   let seeded: string[] = [];
@@ -230,7 +242,7 @@ async function fillTemplate(
   let seededExpect = "";
   let sequences: { name: string; start: string }[] = [];
   try {
-    await schema.apply(tpl);
+    await timed("apply", () => schema.apply(tpl));
     tables = ((await tpl.unsafe(
       `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
     )) as { tablename: string }[]).map((r) => r.tablename);
@@ -313,17 +325,16 @@ async function harness(): Promise<HarnessState> {
 }
 
 async function poolFor(h: HarnessState, schema: PgSchemaSource): Promise<SchemaPool> {
-  let pool = h.pools.get(schema.id);
-  if (!pool) {
-    const reset: ResetMode = schema === FIXTURE_SCHEMA ? "stats" : "probe";
-    h.poolCount += 1;
-    pool = timed("build", () => buildPool(h, schema, reset, reset === "stats" ? "" : `${h.poolCount}_`));
-    h.pools.set(schema.id, pool);
-    // A failed build is not cached: the next caller gets the real error again rather than a dead promise.
-    pool.catch(() => {
-      if (h.pools.get(schema.id) === pool) h.pools.delete(schema.id);
-    });
-  }
+  const cached = h.pools.get(schema.id);
+  if (cached) return timed("cached", () => cached);
+  const reset: ResetMode = schema === FIXTURE_SCHEMA ? "stats" : "probe";
+  h.poolCount += 1;
+  const pool = timed("build", () => buildPool(h, schema, reset, reset === "stats" ? "" : `${h.poolCount}_`));
+  h.pools.set(schema.id, pool);
+  // A failed build is not cached: the next caller gets the real error again rather than a dead promise.
+  pool.catch(() => {
+    if (h.pools.get(schema.id) === pool) h.pools.delete(schema.id);
+  });
   return await timed("wait", () => pool);
 }
 
@@ -356,6 +367,7 @@ export interface PgLease {
 const leased = new Set<() => Promise<void>>();
 
 export interface FreshPgDbOptions {
+  observe?: "document" | "export" | undefined;
   /**
    * The schema the database carries. Default: the harness's current one (`pgSchema()`, 325's fixture),
    * reset the 325 way. Pass `REAL_SCHEMA` (real-schema.ts) for the real migration chain; that pool is
@@ -382,6 +394,11 @@ class PooledSchemaChanged extends Error {}
  * at a time only ever creates one.
  */
 export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
+  if (opts.observe === "document") observeDrain = true;
+  return opts.observe ? observed(opts.observe, () => acquire(opts)) : acquire(opts);
+}
+
+async function acquire(opts: FreshPgDbOptions): Promise<PgLease> {
   const h = await harness();
   const schema = opts.schema ?? pgSchema();
   const pool = await poolFor(h, schema);
@@ -397,8 +414,8 @@ export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
       const placeholder: PooledDb = { name, sql: undefined as unknown as SQL, busy: true };
       pool.slots.push(placeholder);
       try {
-        await h.admin.unsafe(`CREATE DATABASE ${name} TEMPLATE ${pool.templateDb} STRATEGY file_copy`);
-        placeholder.sql = await connect(h.cluster, name);
+        await timed("slotCreate", () => h.admin.unsafe(`CREATE DATABASE ${name} TEMPLATE ${pool.templateDb} STRATEGY file_copy`));
+        placeholder.sql = await timed("slotConnect", () => connect(h.cluster, name));
       } catch (err) {
         acquired(err);
         pool.slots.splice(pool.slots.indexOf(placeholder), 1);
@@ -428,7 +445,7 @@ export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
     const finish = begin("release");
     try {
       await timed("reset", () => pool.reset === "probe"
-        ? probeReset(h, pool, taken)
+        ? probeReset(h, pool, taken, opts.observe !== undefined)
         : resetDatabase(taken.sql, external ? pool.allTables : undefined));
       finish();
     } catch (err) {
@@ -459,7 +476,7 @@ export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
       external = true;
       return pgOptions(h.cluster.socketDir, taken.name);
     },
-    release: doRelease,
+    release: opts.observe === "document" ? () => observed("cleanup", doRelease) : doRelease,
   };
 }
 
@@ -563,23 +580,23 @@ async function resetDatabase(sql: SQL, tables?: string[]): Promise<void> {
  * 10ms and 2 KiB of WAL, TRUNCATE of the dirty tables 21ms and 45 KiB, TRUNCATE of every table 52ms and
  * 225 KiB, against 255ms and 2.2 MiB for the old create, migrate and drop (see the OB-2022 PR).
  */
-async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb): Promise<void> {
+async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb, redact: boolean): Promise<void> {
   const sql = slot.sql;
   // The lease's own connection outlives the lease: put its session back first, so a transaction, a
   // setting (search_path), a temp table or an advisory lock the test left on it reaches neither this
   // probe nor the next test. Not DISCARD ALL, which would drop the prepared statements Bun keeps for it.
-  await sql.unsafe(`ROLLBACK`);
-  await sql.unsafe(`RESET ALL; DISCARD TEMP; SELECT pg_advisory_unlock_all()`);
-  const ended = (await sql.unsafe(
+  await timed("rollback", () => sql.unsafe(`ROLLBACK`));
+  await timed("session", () => sql.unsafe(`RESET ALL; DISCARD TEMP; SELECT pg_advisory_unlock_all()`));
+  const ended = (await timed("terminate", () => sql.unsafe(
     `SELECT pg_terminate_backend(pid, 10000) AS ok, state, left(query, 80) AS query FROM pg_stat_activity
       WHERE datname = current_database() AND pid <> pg_backend_pid()`,
-  )) as { ok: boolean; state: string | null; query: string }[];
+  ))) as { ok: boolean; state: string | null; query: string }[];
   // OB-1960: a backend ended mid-query belongs to a test that was still waiting on it when it timed out or
   // threw (or that never awaited it). Bun runs this release at once and lets the test's body carry on, so
   // that body's next await fails with "terminating connection due to administrator command" or
   // "Connection closed" and surfaces as an unhandled error BETWEEN tests, named for no test. Say whose it is.
   const midQuery = ended.filter((r) => r.ok && r.state === "active");
-  if (midQuery.length > 0) {
+  if (midQuery.length > 0 && !redact) {
     process.stderr.write(
       `pg harness: ended ${midQuery.length} backend(s) mid-query on ${slot.name} (${midQuery.map((r) => r.query).join("; ")}). ` +
         `The test that held them timed out, threw or did not await its query. ` +
@@ -587,9 +604,9 @@ async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb): Pr
         `orphaned body, not a new failure.\n`,
     );
   }
-  const shape = ((await sql.unsafe(SHAPE_SQL)) as { shape: string }[])[0]!.shape;
+  const shape = ((await timed("shape", () => sql.unsafe(SHAPE_SQL))) as { shape: string }[])[0]!.shape;
   const seeded = pool.seededCheckSql
-    ? ((await sql.unsafe(pool.seededCheckSql)) as { fingerprint: string }[])[0]!.fingerprint
+    ? ((await timed("seed", () => sql.unsafe(pool.seededCheckSql))) as { fingerprint: string }[])[0]!.fingerprint
     : "";
   if (shape !== pool.shape || seeded !== pool.seededExpect) {
     pool.slots.splice(pool.slots.indexOf(slot), 1);
@@ -603,17 +620,17 @@ async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb): Pr
       `a test ${what}; a test that changes the schema or migration state takes its own database: freshPgStore({ changesSchema: true }), or freshPgDatabase({ empty: true }) plus applyPgChain`,
     );
   }
-  const dirty = pool.probeSql ? ((await sql.unsafe(pool.probeSql)) as { t: string }[]).map((r) => r.t) : [];
+  const dirty = pool.probeSql ? ((await timed("probe", () => sql.unsafe(pool.probeSql))) as { t: string }[]).map((r) => r.t) : [];
   if (dirty.length > 0) {
     // One transaction, one commit flush. `replica` skips the foreign-key triggers: every table that holds a
     // row is emptied here and the rest are empty already, so no reference survives to check.
-    await sql.unsafe(
+    await timed("delete", () => sql.unsafe(
       `BEGIN; SET LOCAL session_replication_role = replica; ${dirty
         .map((t) => `DELETE FROM ${quoteIdent(t)};`)
         .join(" ")} COMMIT;`,
-    );
+    ));
   }
-  if (pool.sequenceResetSql) await sql.unsafe(pool.sequenceResetSql);
+  if (pool.sequenceResetSql) await timed("sequences", () => sql.unsafe(pool.sequenceResetSql));
 }
 
 /**
@@ -635,6 +652,12 @@ export function trackPgRelease(release: () => Promise<void>): () => void {
  * failure is the cluster going away, which the next lease recovers from.
  */
 export async function releasePgLeases(): Promise<void> {
+  const watch = observeDrain;
+  observeDrain = false;
+  return watch && leased.size ? observed("cleanup", drain) : drain();
+}
+
+async function drain(): Promise<void> {
   let changed: unknown;
   const drained = begin("drain");
   for (const release of Array.from(leased)) {

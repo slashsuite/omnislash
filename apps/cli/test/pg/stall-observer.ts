@@ -1,14 +1,34 @@
 import { readFileSync } from "node:fs";
 import type { Cluster } from "./cluster.ts";
 
-type Stage = "fixture" | "prefix" | "chain" | "insert" | "assert" | "cleanup" | "create" | "connect" |
-  "register" | "close" | "drop" | "build" | "wait" | "acquire" | "reset" | "invalidate" | "release" |
-  "drain" | "shutdown" | "stop" | "exit" | "signal" | "heartbeat" | "complete";
-type Result = "begin" | "end" | "error" | "connection" | "timeout";
+const stages = [
+  "templateCreate", "templateConnect", "apply", "recorded", "bare", "cached",
+  "slotCreate", "slotConnect", "rollback", "session", "terminate", "shape", "seed",
+  "probe", "delete", "sequences", "fixture", "prefix", "chain", "insert", "assert", "cleanup", "create", "connect",
+  "register", "close", "drop", "build", "wait", "acquire", "reset", "invalidate", "release",
+  "drain", "shutdown", "stop", "exit", "signal", "heartbeat", "complete",
+] as const;
+type Stage = typeof stages[number];
+const results = ["begin", "end", "error", "connection", "timeout"] as const;
+type Result = typeof results[number];
 type Emit = (stage: Stage, result: Result, value?: number, span?: number) => void;
 let emit: Emit | undefined;
 let nextSpan = 0;
 let observedPid: number | undefined;
+type Fixture = Pick<Cluster, "pid" | "dir">;
+let attach: ((cluster: Fixture) => void) | undefined;
+
+export function attachCluster(cluster: Fixture) {
+  attach?.(cluster);
+}
+
+export const schedules = {
+  migration: [12000, 18000, 20500, 25000, 31000],
+  document: [3000],
+  cleanup: [3000],
+  export: [60000],
+} as const;
+export type Phase = keyof typeof schedules;
 
 function category(error: unknown): Result {
   try {
@@ -47,9 +67,11 @@ export function clusterEvent(pid: number, event: "stop" | "exit" | "signal", cod
 
 // Both sides sample Linux boot time. Anchor the parent's high-resolution relative stamps once,
 // even if it never gets a second turn on the event loop. /proc/uptime has 10 ms resolution.
-export function observe(cluster?: Pick<Cluster, "pid" | "dir">): () => void {
+export function observe(cluster?: Fixture, phase: Phase = "migration") {
   if (process.platform !== "linux" || emit) return idle;
   try {
+    const schedule = schedules[phase];
+    const limit = schedule[schedule.length - 1]! + 1000;
     const start = performance.now();
     const boot = Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000;
     if (!Number.isFinite(boot) || performance.now() - start > 25) return idle;
@@ -67,6 +89,7 @@ export function observe(cluster?: Pick<Cluster, "pid" | "dir">): () => void {
       clearInterval(pulse);
       if (emit === send) {
         emit = undefined;
+        attach = undefined;
         observedPid = undefined;
       }
       try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* already closed */ }
@@ -83,15 +106,24 @@ export function observe(cluster?: Pick<Cluster, "pid" | "dir">): () => void {
       write([Math.round(performance.now() - start), stage, result, value, span]);
     };
     const pulse = setInterval(() => {
-      if (performance.now() - start >= 32_000) close();
+      if (performance.now() - start >= limit) close();
       else send("heartbeat", "end");
     }, 250).unref();
     void child.exited.then(close, close);
     observedPid = cluster?.pid;
     emit = send;
-    write([process.pid, boot, cluster?.pid, cluster?.dir, summary && summary.length <= 4096 ? summary : null]);
+    attach = ({ pid, dir }) => {
+      observedPid = pid;
+      write([pid, dir]);
+    };
+    write([process.pid, boot, cluster?.pid, cluster?.dir, summary && summary.length <= 4096 ? summary : null, phase, schedule]);
     return () => {
       send("complete", "end");
+      if (phase !== "migration") {
+        close();
+        // Reap before the next phase can start, including back-to-back fast leases.
+        return child.exited.then(idle, idle);
+      }
       // Keep observing subsequent leases if the runner has already hit the suspect budget.
       if (performance.now() - start < 19_000) close();
     };
@@ -100,12 +132,36 @@ export function observe(cluster?: Pick<Cluster, "pid" | "dir">): () => void {
   }
 }
 
+// Only aggregates cross the socket. Keep checkpointer processes out of client totals.
+export const activityQuery = `WITH activity AS (
+  SELECT *, state = 'active' AND query ~* '^[[:space:]]*CREATE[[:space:]]+DATABASE([[:space:]]|$)' AS creating
+  FROM pg_stat_activity WHERE pid <> pg_backend_pid()
+)
+SELECT count(*) AS total,
+  count(*) FILTER (WHERE state='active') AS active,
+  count(*) FILTER (WHERE state='idle') AS idle,
+  count(*) FILTER (WHERE state LIKE 'idle in transaction%') AS transaction,
+  count(*) FILTER (WHERE wait_event_type='Lock') AS lock,
+  count(*) FILTER (WHERE wait_event_type='LWLock') AS lightweight,
+  count(*) FILTER (WHERE wait_event_type='IO') AS io,
+  count(*) FILTER (WHERE wait_event_type='Client') AS client,
+  count(*) FILTER (WHERE wait_event_type='IPC') AS ipc,
+  coalesce(sum(cardinality(pg_blocking_pids(pid))),0) AS blockers,
+  count(*) FILTER (WHERE creating) AS creating,
+  count(*) FILTER (WHERE creating AND wait_event_type='IPC' AND wait_event='CheckpointStart') AS "checkpointStart",
+  count(*) FILTER (WHERE creating AND wait_event_type='IPC' AND wait_event='CheckpointDone') AS "checkpointDone",
+  count(*) FILTER (WHERE creating AND wait_event_type='IPC' AND wait_event NOT IN ('CheckpointStart','CheckpointDone')) AS "otherIpc",
+  (SELECT count(*) FROM activity WHERE backend_type='checkpointer') AS checkpointers
+FROM activity WHERE backend_type='client backend'`;
+
 // A separate interpreter keeps sampling even during a synchronous Bun stall. No DB client,
 // config files, subprocesses or TCP fallback. Only send a trust startup packet after checking
 // the kernel's peer credentials on the connected socket. Never forward interpreter errors.
-const observer = String.raw`
+export const observer = String.raw`
 import os, sys, time, select, signal, socket, struct, json, stat, re, collections
 signal.alarm(35)
+stages = set(${JSON.stringify(stages)})
+results = set(${JSON.stringify(results)})
 def read(path):
     with open(path) as f:
         return f.read(4096)
@@ -132,12 +188,8 @@ def receive(s, n):
     return data
 
 # Fixed count columns only. No text from the wire enters the report.
-columns = dict(active="state='active'", idle="state='idle'", transaction="state like 'idle in transaction%'",
-               lock="wait_event_type='Lock'", lightweight="wait_event_type='LWLock'",
-               io="wait_event_type='IO'", client="wait_event_type='Client'", ipc="wait_event_type='IPC'")
-query = ("SELECT count(*), " + ", ".join("count(*) FILTER (WHERE "+x+")" for x in columns.values()) +
-         ", coalesce(sum(cardinality(pg_blocking_pids(pid))),0) FROM pg_stat_activity "
-         "WHERE backend_type='client backend' AND pid<>pg_backend_pid()").encode()+b"\0"
+columns = "total active idle transaction lock lightweight io client ipc blockers creating checkpointStart checkpointDone otherIpc checkpointers".split()
+query = b"""${activityQuery}"""+b"\0"
 
 def counts(s):
     startup = struct.pack("!I",196608)+b"user\0ob\0database\0postgres\0\0"
@@ -158,7 +210,9 @@ def counts(s):
         if kind == b"D" and sent:
             row = {}
             i = 2
-            for key in ["total",*columns,"blockers"]:
+            if struct.unpack_from("!H",data)[0] != len(columns):
+                raise ValueError()
+            for key in columns:
                 n = struct.unpack_from("!I",data,i)[0]
                 if not 1 <= n <= 8:
                     raise ValueError()
@@ -169,7 +223,7 @@ def counts(s):
     raise ValueError()
 
 def health(out):
-    if not pid or pid <= 1 or not root or not re.fullmatch(r"/(?:[\w.-]+/)*ob-cli-pg/ob-pg-[a-f0-9]{12}",root):
+    if type(pid) is not int or pid <= 1 or not root or not re.fullmatch(r"/(?:[\w.-]+/)*ob-cli-pg/ob-pg-[a-f0-9]{12}",root):
         return
     if os.path.realpath(root) != root:
         return
@@ -209,7 +263,7 @@ def health(out):
         out["query"] = "ok"
 
 def sample():
-    out = dict(at=elapsed(),pid=pid,present=None,socket=None,query=None)
+    out = dict(phase=phase,at=elapsed(),pid=pid if type(pid) is int else None,present=None,socket=None,query=None,backends=None)
     signal.setitimer(signal.ITIMER_REAL,0.8)
     try:
         health(out)
@@ -244,10 +298,14 @@ def sample():
             pass
 
 def run():
-    global parent,boot,pid,root,summary,initial,pulse,events,pending,life
-    parent,boot,pid,root,summary = json.loads(sys.stdin.buffer.readline(8192))
+    global phase,parent,boot,pid,root,summary,initial,pulse,events,pending,life
+    parent,boot,pid,root,summary,phase,schedule = json.loads(sys.stdin.buffer.readline(8192))
+    if phase not in ("migration","document","cleanup","export"):
+        return
     if parent != os.getppid() or not -35 <= elapsed() < 5000:
         return
+    limit = schedule[-1]+1000
+    signal.alarm(limit//1000+3)
     initial = memory()
     events = collections.deque(maxlen=32)
     pending = {}
@@ -258,11 +316,19 @@ def run():
     signal.signal(signal.SIGTERM,lambda *_: life.update(term=elapsed()))
     signal.signal(signal.SIGALRM,timeout)
     os.set_blocking(0,False)
-    for due in (12000,18000,20500,25000,31000):
+    for due in schedule:
         while os.getppid() == parent:
-            line = sys.stdin.buffer.readline(256)
+            line = sys.stdin.buffer.readline(8192)
             if line:
-                at,stage,result,value,span = json.loads(line)
+                frame = json.loads(line)
+                if len(frame) == 2:
+                    pid,root = frame
+                    continue
+                at,stage,result,value,span = frame
+                if stage not in stages or result not in results or type(at) is not int or (value is not None and type(value) is not int):
+                    continue
+                if stage == "complete" and phase != "migration":
+                    return
                 if stage == "heartbeat":
                     pulse = at
                 else:
@@ -280,10 +346,10 @@ def run():
                 break
             if select.select([0],[],[],min(left/1000,0.25))[0] and not sys.stdin.buffer.peek(1):
                 return
-        if os.getppid() != parent or elapsed()>32000:
+        if os.getppid() != parent or elapsed()>limit:
             return
         sample()
-        signal.setitimer(signal.ITIMER_REAL,max(0.01,34-elapsed()/1000))
+        signal.setitimer(signal.ITIMER_REAL,max(0.01,(limit+2000-elapsed())/1000))
 
 try:
     run()

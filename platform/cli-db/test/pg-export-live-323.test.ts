@@ -93,9 +93,12 @@ describe("the export against a real Postgres 17 (323)", () => {
 		db.close();
 	});
 
+	let first = true;
 	beforeEach(async () => {
 		// No migration ledger: the exporter's target is a database `ob` has never opened (OB-2022).
-		const database = await leaseRealPgDb({ ledger: false });
+		const observe = first ? "export" : undefined;
+		first = false;
+		const database = await leaseRealPgDb({ ledger: false, observe });
 		pg = client(database.sql);
 		// A pooled copy of a template holding the real 321 baseline plus its forward migrations (OB-2022),
 		// applied exactly as the server ships the chain, one statement per chunk (the ob 223 rule). This is also the first time it has met Postgres 17: 321

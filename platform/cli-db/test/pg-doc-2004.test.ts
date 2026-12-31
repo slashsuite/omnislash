@@ -17,7 +17,7 @@ describe("reference documents on Postgres (OB-2004)", () => {
   test(
     "absent from queryItems({open}) and openItemsFor; an edit then a history read returns the previous body",
     async () => {
-      const lease = await leaseRealPgDb();
+      const lease = await leaseRealPgDb({ observe: "document" });
       const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
       try {
         await registerTestProject(store, { name: "personal", kind: "home" });
@@ -59,7 +59,7 @@ describe("reference documents on Postgres (OB-2004)", () => {
   test(
     "only one concurrent save can replace the same expected version",
     async () => {
-      const lease = await leaseRealPgDb();
+      const lease = await leaseRealPgDb({ observe: "document" });
       const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
       try {
         await registerTestProject(store, { name: "personal", kind: "home" });
@@ -82,7 +82,7 @@ describe("reference documents on Postgres (OB-2004)", () => {
   test(
     "two edits at once keep two distinct versions, and two notes at once keep both notes",
     async () => {
-      const lease = await leaseRealPgDb();
+      const lease = await leaseRealPgDb({ observe: "document" });
       const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
       try {
         await registerTestProject(store, { name: "personal", kind: "home" });
@@ -107,7 +107,7 @@ describe("reference documents on Postgres (OB-2004)", () => {
 });
 
 test("a concurrent freeze guards edits, notes and deletion until commit", async () => {
-  const lease = await leaseRealPgDb();
+  const lease = await leaseRealPgDb({ observe: "document" });
   const connect = () => openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   const store = await connect(), writer = await connect();
   try {
