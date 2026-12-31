@@ -128,7 +128,7 @@ A future trusted operator starts one
 as `omnislash-reader` with effective group `omnislash-publisher`, from
 `/` with an empty environment. Wait for listen readiness before starting
 the publisher once. No dispatcher, grants or service changes are included.
-Require Linux pidfds, child subreaping and Unix stream peer credentials.
+Require Linux inotify, pidfds, child subreaping and Unix stream peer credentials.
 
 Pre-provision a trusted, reader-owned `/run/omnislash-evidence` with mode
 0710, group `omnislash-publisher`, no additional ACLs or default ACLs,

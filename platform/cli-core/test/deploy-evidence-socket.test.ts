@@ -170,9 +170,20 @@ test("each end independently refuses the wrong kernel peer before invoking the r
   }
 });
 
+test("a replacement before the first inode snapshot is never claimed", () => {
+  for (const create of ['open(ENDPOINT, "w").close()', "other = socket.socket(socket.AF_UNIX); other.bind(ENDPOINT)"]) {
+    const f = staged();
+    writeFileSync(f.server, read(f.server).replace("server.bind(ENDPOINT)",
+      `server.bind(ENDPOINT)\n        os.unlink(ENDPOINT)\n        ${create}`));
+    f.call(f.server);
+    expect(existsSync(f.socket)).toBe(true);
+    expect(lstatSync(f.socket).mode & 0o777).toBe(0);
+  }
+});
+
 test("request needs exact bytes and EOF, replacement survives cleanup", async () => {
   const f = staged();
-  writeFileSync(f.server, read(f.server).replace("request = receive", "deadline = monotonic() + 0.3\n                request = receive"));
+  writeFileSync(f.server, read(f.server).replace("request = receive", "deadline = monotonic() + 0.3\n                    request = receive"));
   for (const request of ['b"x"', 'b"a"*40+b"\\n!"', 'b"a"*40+b"\\n"', 'b""']) {
     const finish = await f.start();
     const p = Bun.spawnSync([...python, "-c", `
@@ -188,7 +199,7 @@ assert s.recv(1) == b""`]);
     expect(existsSync(f.socket)).toBe(false);
   }
   expect(readdirSync(f.path("output"))).toEqual([]);
-  writeFileSync(f.server, read(f.server).replace("server.accept()", 'server.accept()\n            os.unlink(ENDPOINT)\n            open(ENDPOINT, "w").close()'));
+  writeFileSync(f.server, read(f.server).replace("server.accept()", 'server.accept()\n                os.unlink(ENDPOINT)\n                open(ENDPOINT, "w").close()'));
   const finish = await f.start();
   f.call();
   await finish();
@@ -220,23 +231,25 @@ os.unlink("${f.socket}")`]);
 
 test("bounded capture rejects pipe and process failures and reaps the entire session", async () => {
   const f = staged();
-  const source = read(f.server).replace("return capture(proc, request, deadline)", "return capture(proc, request, monotonic() + 0.4)");
+  const original = read(f.server);
+  const source = original.replace("return capture(proc, request, deadline)", "return capture(proc, request, monotonic() + 0.4)");
   for (const fault of ['os.write(1,b"x"*1024)', 'os.write(2,b"private")', "sys.exit(2)",
     "os.kill(os.getpid(), 9)", "time.sleep(30)", "if not os.fork(): time.sleep(30)", "interrupt"]) {
-    writeFileSync(f.server, fault === "interrupt" ? source.replace("proc = subprocess.Popen(",
+    writeFileSync(f.server, fault === "interrupt" ? original.replace("proc = subprocess.Popen(",
       "proc = launch(").replace("def decision(", `def launch(*args, **kwargs):
     p = subprocess.Popen(*args, **kwargs)
     signal.raise_signal(signal.SIGTERM)
     return p
 
-def decision(`) : source);
+def decision(`).replace("signal.signal(signal.SIGALRM, interrupt)",
+        "signal.raise_signal(signal.SIGTERM)\n        signal.signal(signal.SIGALRM, interrupt)") : source);
     writeFileSync(f.operator, `import os, sys, time
 assert os.getcwd() == "/" and len(sys.argv) == 1 and sys.flags.isolated and sys.flags.dont_write_bytecode
 assert sys.stdin.buffer.read() == b"${sha}\\n"
 os.write(1, b"x")
 ${fault === "interrupt" ? "time.sleep(30)" : fault}`);
     writeFileSync(f.server, read(f.server).replace("os.killpg(proc.pid,", `open("${f.path("pid")}", "w").write(str(proc.pid))
-                    os.killpg(proc.pid,`));
+            os.killpg(proc.pid,`));
     const finish = await f.start();
     const start = performance.now();
     f.call();
