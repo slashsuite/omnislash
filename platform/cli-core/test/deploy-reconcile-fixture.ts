@@ -75,9 +75,11 @@ sys.stdout.buffer.write(open("journal", "rb").read())`);
       const p = Bun.spawnSync(["/usr/bin/python3", "-I", "-B", "-c", isolated, script, sha, inject], {
         ...bounds, cwd: root, env: {}, stdin: "ignore", killSignal: "SIGKILL",
       });
+      const timedOut = p.exitedDueToTimeout !== false;
+      const overflow = p.exitedDueToMaxBuffer !== false;
       return {
-        exitCode: p.exitCode, signal: p.signalCode ?? null, eof: p.success,
-        timedOut: p.exitedDueToTimeout !== false, overflow: p.exitedDueToMaxBuffer !== false,
+        exitCode: p.exitCode, signal: p.signalCode ?? null, eof: p.success && !timedOut && !overflow,
+        timedOut, overflow,
         stdout: p.stdout, stderr: p.stderr,
       };
     };

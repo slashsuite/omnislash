@@ -33,7 +33,6 @@ export function reconciliation(run: IsolatedRunner) {
       if (!positive(attempt) || !positive(runId) || typeof decision !== "string" || !decisions.has(decision) ||
           typeof sha !== "string" || !/^[a-f0-9]{40}$/.test(sha)) return null;
 
-      // Rebuild in Python's sorted order. Even duplicate keys must change the bytes.
       const result = { attempt, decision, runId, sha };
       return bytes.equals(Buffer.from(JSON.stringify(result) + "\n")) ? result : null;
     } catch {
