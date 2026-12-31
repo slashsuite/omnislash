@@ -290,6 +290,21 @@ if (not raw.lstrip().startswith(b"{") or len(pairs) != 3 or set(data) != {"versi
         or not re.fullmatch("[0-9a-f]{40}", data["sha"])
         or not re.fullmatch("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", data["requestId"])):
     sys.exit(1)
+# An interrupted directory sync can leave a visible result. Never execute it again.
+directory = os.path.join(state, "deploy-results")
+try:
+    info = os.lstat(directory)
+except FileNotFoundError:
+    pass
+else:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        sys.exit(1)
+    try:
+        os.lstat(os.path.join(directory, data["requestId"] + ".json"))
+    except FileNotFoundError:
+        pass
+    else:
+        sys.exit(1)
 print(data["sha"], data["requestId"])
 PY
 }
@@ -378,8 +393,9 @@ if [[ -e $request || -L $request ]]; then
 fi
 clean || refuse dirty
 GIT_TERMINAL_PROMPT=0 bounded 60 git fetch --prune origin main || refuse fetch
-target_sha=$(bounded 10 git rev-parse origin/main) || refuse revision
-[[ $target_sha =~ ^[0-9a-f]{40}$ ]] || refuse revision
+resolved=$(bounded 10 git rev-parse origin/main) || refuse revision
+[[ $resolved =~ ^[0-9a-f]{40}$ ]] || refuse revision
+target_sha=$resolved
 if [[ -n $pin && ( ! $pin =~ ^[0-9a-f]{7,40}$ || $target_sha != "$pin"* ) ]]; then
   refuse pin 3
 fi

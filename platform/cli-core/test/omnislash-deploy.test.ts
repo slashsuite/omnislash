@@ -73,6 +73,7 @@ echo 'trace cookie' >&2
 case "\${0##*/} $*" in
   'git '*)
     [[ $MODE != restore || $1 != reset ]] || exit 1
+    if [[ $MODE == revision && $1 == rev-parse && $2 == origin/main ]]; then echo origin/main; exit 128; fi
     exec /usr/bin/git "$@";;
   'mv '*)
     [[ $MODE != marker || $(cat "$2") != "$BEFORE" ]] || exit 1
@@ -486,6 +487,8 @@ os.fsync = fail_directory
   expect(JSON.parse(raw).exit).toBe(intended);
   const replay = submit(f, pin, job.requestId).run();
   expect(replay.code).toBe(1);
+  expect(replay.calls).not.toMatch(/--test-journey|git fetch|ob deploy record/);
+  expect(existsSync(job.request)).toBe(true);
   expect(replay.log).not.toContain("deploy-complete");
   expect(readFileSync(job.path, "utf8")).toBe(raw);
 });
@@ -524,4 +527,11 @@ for (const mode of ["accepted", "timeout", "error"]) test("installed result prec
   if (mode === "accepted") expect(await kick).toMatchObject({ kicked: true });
   else await expect(kick).rejects.toThrow("deployment unresolved");
   expect(completed).toBe(true);
+});
+
+test("failed revision lookup discards git output and reports refusal", () => {
+  const job = submit(fixture());
+  const r = job.run("revision");
+  expect(r.code).toBe(1);
+  expect(job.result(1, r.log)).toMatchObject({ resolvedSha: null, outcome: "refused" });
 });

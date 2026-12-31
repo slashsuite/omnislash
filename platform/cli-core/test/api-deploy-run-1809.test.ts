@@ -345,6 +345,18 @@ describe("the server: POST /deploys/run", () => {
 		}
 	});
 
+	test("failure between durable claim and request publication consumes the identity", async () => {
+		const id = crypto.randomUUID();
+		// Only the temporary name with the random suffix exceeds the filesystem component limit.
+		requestFile = join(dir, "x".repeat(250));
+		expect((await api()(correlated(id))).status).toBe(409);
+		expect(existsSync(requestFile)).toBe(false);
+		expect(JSON.parse(readFileSync(join(dir, "deploy-claims", id), "utf8"))).toMatchObject({ requestId: id, sha: full });
+		requestFile = join(dir, "deploy-request");
+		expect((await api()(correlated(id))).status).toBe(409);
+		expect(ran).toEqual([["systemctl", "is-active", "omnislash-deploy.service"]]);
+	});
+
 	test("interruption after publication preserves both files", async () => {
 		const id = crypto.randomUUID();
 		const res = await api({ queued: async () => { throw Error(); } })(correlated(id));
