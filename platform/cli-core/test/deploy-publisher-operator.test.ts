@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import "../../../ops/deploy/publisher/signer.ts";
 import {
   chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync,
   symlinkSync, unlinkSync, writeFileSync,
