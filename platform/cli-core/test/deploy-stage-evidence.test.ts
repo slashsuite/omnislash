@@ -55,8 +55,8 @@ function verify(root: string) {
   for (const path of files.keys()) {
     for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) dirs.add(dir);
   }
-  const expected = [...dirs, ...files.keys(), "SHA256SUMS"].sort();
-  assert.deepEqual([".", ...readdirSync(root, { recursive: true })].sort(), expected);
+  const expected = new Set([...dirs, ...files.keys(), "SHA256SUMS"]);
+  assert.deepEqual(new Set([".", ...readdirSync(root, { recursive: true })]), expected);
   for (const path of expected) {
     const stat = lstatSync(join(root, path));
     assert(dirs.has(path) ? stat.isDirectory() : stat.isFile());
