@@ -143,8 +143,18 @@ publisher integration and handover separately before any live use.
 A future trusted operator starts one
 `/usr/bin/python3 -I -B /usr/local/lib/omnislash-deploy/evidence/supervisor.py`
 as `omnislash-reader` with effective group `omnislash-publisher`, from
-`/` with an empty environment. Wait for listen readiness before starting
-the publisher once. No dispatcher, grants or service changes are included.
+`/`. The supervisor now requires one environment variable, `NOTIFY_SOCKET`,
+supplied only by the trusted launcher as an absolute filesystem socket path.
+It removes the variable before channel checks. Keep the isolated reader and
+publisher environments empty.
+
+For future `Type=notify` ordering, start the publisher once the manager receives
+`READY=1`. The supervisor sends one nonblocking Unix datagram after listening
+and rechecking the socket inode, owner, group and mode, before accept. Missing,
+relative, abstract or unusable targets and full queues fail silently without
+retry. Readiness says only that the channel is listening. It proves neither a
+decision nor deployment success. Never probe the single connection.
+No dispatcher, grants or service changes are included.
 Require Linux inotify, pidfds, child subreaping and Unix stream peer credentials.
 
 Pre-provision a trusted, reader-owned `/run/omnislash-evidence` with mode
@@ -157,7 +167,7 @@ primary group and the directory. Each checks the opposite UID with
 `decision.sock` with permissions masked off, sets 0660 before listening
 and removes only its own inode. Investigate stale entries externally.
 
-The eight-second monotonic budget includes accept, exact request and EOF,
+The eight-second monotonic budget includes notification, accept, exact request and EOF,
 reader capture and reply. The supervisor drains both pipes concurrently,
 requires empty stderr, clean exit and complete stdout, then returns a
 two-byte big-endian length and 1–1024 bytes followed by EOF. It terminates
