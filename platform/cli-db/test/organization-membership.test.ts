@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { applyMigrations, readMigrations } from "../../../apps/cli/src/db.ts";
 import { readMigrations as pgChain, runMigrations } from "../../../apps/cli/src/db/pg/migrate.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
-import { createSigninSession, findSigninSession } from "../../../apps/cli/src/jasper-signin.ts";
+import { createSigninSession, digest, findSigninSession } from "../../../apps/cli/src/jasper-signin.ts";
 import { freshDbPath, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
 
@@ -22,7 +22,7 @@ async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M
     VALUES (42, 'legacy', 'person@example.test', 'Sam', 'example.test', '${now}', '${now}')`);
   await query(`INSERT INTO signin_identity VALUES ('${identity.issuer}', 'legacy', 42, 'person@example.test', '${now}', NULL)`);
   await query(`INSERT INTO signin_session (token_sha256, person_id, created_at, expires_at)
-    VALUES ('digest', 42, '${now}', '2026-12-31T10:00:00.000Z')`);
+    VALUES ('${digest("existing")}', 42, '${now}', '2026-12-31T10:00:00.000Z')`);
   await query(`INSERT INTO initiative (key, seq, title, business, created_at) VALUES ('demo', 1, 'Demo', 'Demo', '${now}')`);
   await query(`INSERT INTO initiative_release (id, initiative_key, seq, stage, state, opened_at, stage_entered_at)
     VALUES ('release', 'demo', 1, 1, 'active', '${now}', '${now}')`);
@@ -35,7 +35,6 @@ async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M
     await query("SELECT * FROM snapshot_signature"), await query("SELECT * FROM signin_identity"),
   ];
   const before = await read();
-  // The previous application can still open the database with its shorter journal.
   for (const steps of [chain, chain, legacy]) {
     await migrate(steps);
     expect(await read()).toEqual(before);
@@ -52,11 +51,16 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       try {
         db.exec("PRAGMA foreign_keys = ON");
         await upgrade(readMigrations(), steps => applyMigrations(db, steps), async statement => db.query(statement).all());
+        expect((await findSigninSession(db, "existing", person.hd, Date.parse(now)))?.personId).toBe(42);
       } finally { db.close(); }
     } else {
       const pg = await freshPgDatabase({ empty: true });
       try {
         await upgrade(pgChain(), steps => runMigrations(pg.sql, steps), async statement => await pg.sql.unsafe(statement));
+        const reader = await openStore({ kind, connection: { ...pg.options }, migrate: false });
+        try {
+          expect((await findSigninSession(reader, "existing", person.hd, Date.parse(now)))?.personId).toBe(42);
+        } finally { await reader.close(); }
       } finally { await pg.drop(); }
     }
   }, spawnBudget(3));
@@ -91,6 +95,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
         await expect(q.insert(work).values({ ...binding, ...invalid }).execute()).rejects.toThrow();
       }
       await q.insert(work).values([binding, { ...binding, subject: "Ab" }]);
+      await expect(q.delete(work).execute()).rejects.toThrow();
       await expect(q.insert(members).values({ ...episode, person_id: other }).execute()).rejects.toThrow();
       await q.insert(members).values([episode, { ...episode, id: "shared", organization_key: "two" }]);
       const rejoin = { ...episode, id: "next", subject: "Ab" };
@@ -127,7 +132,6 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       await expect(q.update(members).set({ removed_at: null }).where(eq(members.id, "first")).execute()).rejects.toThrow();
       await expect(q.delete(org).where(eq(org.key, "three")).execute()).rejects.toThrow();
       await expect(q.delete(members).execute()).rejects.toThrow();
-      await expect(q.delete(work).execute()).rejects.toThrow();
       await expect(store.txn("rollback enrollment", async tx => {
         await tx.q.insert(org).values({ key: "rollback", display_name: "Test" });
         await tx.q.insert(members).values(episode);
