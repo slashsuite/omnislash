@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Ctx } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
+import { watchPgStalls } from "../pg-stall-log.ts";
 import { openRunLogs, runLogged, safeName, stderrLine } from "../gate-log.ts";
 import { print } from "../output.ts";
 
@@ -103,14 +104,23 @@ export function gateEnv(env: Record<string, string | undefined>): Record<string,
 const runStepLive: RunStep = (step, root, log, warn) =>
   runLogged(
     log,
-    (fd) =>
-      Bun.spawn(["bash", "-c", step.run], {
-        cwd: root,
-        env: { ...gateEnv(process.env), ...step.env },
-        stdin: "ignore",
-        stdout: fd,
-        stderr: fd,
-      }),
+    (fd) => {
+      const stop = watchPgStalls(step.name, process.env);
+      try {
+        const child = Bun.spawn(["bash", "-c", step.run], {
+          cwd: root,
+          env: { ...gateEnv(process.env), ...step.env },
+          stdin: "ignore",
+          stdout: fd,
+          stderr: fd,
+        });
+        void child.exited.then(stop, stop);
+        return child;
+      } catch (error) {
+        stop();
+        throw error;
+      }
+    },
     warn,
   );
 

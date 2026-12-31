@@ -1,6 +1,7 @@
 import { activityQuery, observer, schedules, timed } from "../../../apps/cli/test/pg/stall-observer.ts";
-import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { watchPgStalls } from "../../../apps/cli/src/pg-stall-log.ts";
+import { describe, expect, jest, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { SQL } from "bun";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -381,9 +382,19 @@ def advance(r,w,x,delay):
     return [],[],[]
 select.select = advance
 `;
+  const root = mkdtempSync(join(tmpdir(), "pg-summary-"));
+  const summary = join(root, "summary");
   const run = (phase: keyof typeof schedules, complete?: number, overlap = false) => {
+    writeFileSync(summary, "");
+    const live: number[] = [];
+    const stop = watchPgStalls("moon", {
+      GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash", GITHUB_STEP_SUMMARY: summary,
+    }, (line) => {
+      live.push(JSON.parse(line.slice("pg-stall-live ".length)).at);
+      return line.length;
+    });
     const frames = [
-      [process.pid, 0, null, null, null, phase, schedules[phase]],
+      [process.pid, 0, null, null, summary, phase, schedules[phase]],
       ...Array.from({ length: 45 }, (_, i) => [i, "slotConnect", "begin", null, i]),
       [46, "canary", "begin", null, 46],
       [47, "connect", "canary", null, 47],
@@ -394,8 +405,11 @@ select.select = advance
     const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + (complete ? `\nnow = ${complete / 1000}\n` : "") + observer], {
       stdin: Buffer.from(frames.map((f) => JSON.stringify(f)).join("\n") + "\n"),
     });
+    jest.advanceTimersByTime(250);
+    stop();
     expect(child.exitCode).toBe(0);
-    return child.stderr.toString().split("\n").filter(Boolean).map((line) => {
+    expect(readFileSync(summary, "utf8")).toBe(child.stderr.toString());
+    const times = child.stderr.toString().split("\n").filter(Boolean).map((line) => {
       expect(line).not.toContain("canary");
       expect(line.length).toBeLessThanOrEqual(4095);
       expect(line.startsWith("pg-stall ")).toBe(true);
@@ -410,16 +424,24 @@ select.select = advance
       expect(sample.pending).toHaveLength(32);
       return sample.at;
     });
+    expect(live).toEqual(times);
+    return times;
   };
-  expect(run("migration")).toEqual([12000, 18000, 20500, 25000, 31000]);
-  expect(run("document")).toEqual([3000]);
-  expect(run("cleanup")).toEqual([3000]);
-  expect(run("export")).toEqual([60000]);
-  expect(run("document", 50)).toEqual([]);
-  expect(run("export", 50)).toEqual([]);
-  expect(run("document", 3100)).toEqual([3100]);
-  expect(run("export", 60100)).toEqual([60100]);
-  expect(run("migration", 1000, true)).toEqual([3000, 12000, 18000, 20500, 25000, 31000]);
+  jest.useFakeTimers();
+  try {
+    expect(run("migration")).toEqual([12000, 18000, 20500, 25000, 31000]);
+    expect(run("document")).toEqual([3000]);
+    expect(run("cleanup")).toEqual([3000]);
+    expect(run("export")).toEqual([60000]);
+    expect(run("document", 50)).toEqual([]);
+    expect(run("export", 50)).toEqual([]);
+    expect(run("document", 3100)).toEqual([3100]);
+    expect(run("export", 60100)).toEqual([60100]);
+    expect(run("migration", 1000, true)).toEqual([3000, 12000, 18000, 20500, 25000, 31000]);
+  } finally {
+    jest.useRealTimers();
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test.skipIf(process.platform !== "linux")("a fast migration hands observation to a single lease child", () => {

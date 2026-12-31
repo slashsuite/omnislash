@@ -1,11 +1,12 @@
 // The gate keeps each step's whole output in a log, names the failed step's log, and no log problem or background
 // child changes the verdict or holds the gate open.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { appendFileSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { gateLine, runGate } from "../src/commands/gate.ts";
 import { pruneRunLogs } from "../src/gate-log.ts";
+import { watchPgStalls } from "../src/pg-stall-log.ts";
 import { defaultReviewReaders } from "../src/review-readers.ts";
 import { reviewRun, type ReviewRunDeps } from "../src/review-run.ts";
 
@@ -189,4 +190,256 @@ describe("log upkeep", () => {
     expect(o.result.steps.every((s) => s.log === undefined)).toBe(true);
     expect(lines.filter((l) => l.includes("warning"))).toHaveLength(1);
   });
+});
+
+const sample = {
+  phase: "migration", at: 12000, end: 12001, pid: 12345, present: null, socket: null, query: null,
+  backends: null, pulse: 250, memoryDeltaBytes: null, oomDelta: null, oomKillDelta: null,
+  pending: [[42, "slotConnect", 12345]], events: [[42, "slotConnect", "begin", 12345]], lifecycle: {},
+};
+const safe = {
+  phase: "migration", at: 12000, end: 12001, pulse: 250, present: null, socket: null, query: null,
+  backends: null, pending: [[42, "slotConnect"]],
+};
+const frame = (fields = {}) => "pg-stall " + JSON.stringify({ ...sample, ...fields }) + "\n";
+
+// Reap even grandchildren on cancellation. Only the disposable gate gets a new session.
+const supervise = `
+import ctypes, json, os, signal, subprocess, sys, time
+from pathlib import Path
+assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0 # PR_SET_CHILD_SUBREAPER
+out = Path(os.environ["OUT"])
+err = out / "stderr"
+p = subprocess.Popen(["bun", sys.argv[1], "gate", "run", "--json"], start_new_session=True,
+                     stdout=(out / "stdout").open("wb"), stderr=err.open("wb"))
+group = p.pid
+verified = os.getpgid(group) == os.getsid(group) == group != os.getpgrp()
+def reap():
+    p.poll()
+    if p.returncode is None:
+        return False
+    try:
+        while os.waitpid(-1, os.WNOHANG)[0]:
+            pass
+        return False
+    except ChildProcessError:
+        return True
+try:
+    assert verified
+    for _ in range(500):
+        if any(line.startswith("pg-stall-live ") for line in err.read_text().splitlines(keepends=True) if line.endswith("\\n")):
+            break
+        if p.poll() is not None:
+            break
+        time.sleep(.02)
+    live = err.read_text()
+    assert (out / "waiting").exists() and (out / "summary").stat().st_size, live
+    samples = [json.loads(line.removeprefix("pg-stall-live ")) for line in live.splitlines() if line.startswith("pg-stall-live ")]
+    assert samples == [json.loads(sys.argv[3])], live
+    assert "buffered-marker" not in live, live
+    assert p.poll() is None
+    if sys.argv[2] != "cancel":
+        (out / "go").touch()
+        assert p.wait(timeout=5) == int(sys.argv[2])
+finally:
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if reap():
+            break
+        try:
+            if verified:
+                os.killpg(group, sig)
+            else:
+                p.send_signal(sig)
+        except ProcessLookupError:
+            pass
+        for _ in range(100):
+            if reap():
+                break
+            time.sleep(.01)
+    assert reap(), "fixture descendant survived"
+`;
+
+for (const outcome of ["0", "1", "cancel"]) {
+  test.skipIf(process.platform !== "linux")(`live sample before buffered Moon task finishes (${outcome})`, async () => {
+    mkdirSync(join(dir, ".moon"));
+    writeFileSync(join(dir, ".moon/workspace.yml"), "projects: {fixture: '.'}\ntelemetry: false\n");
+    writeFileSync(join(dir, "moon.yml"), "tasks:\n  check:\n    command: 'bash worker'\n");
+    writeFileSync(join(dir, "worker"), `set -eu
+echo buffered-marker >&2
+touch "$OUT/waiting"
+printf '%s' '${frame()}' >> "$GITHUB_STEP_SUMMARY"
+for ((i=0;i<750;i++)); do
+  if test -e "$OUT/go"; then exit ${outcome === "1" ? 1 : 0}; fi
+  sleep .02
+done
+exit 2`);
+    steps(["moon", '"$MOON_BIN_FIXTURE" run --output-style buffer :check']);
+    const summary = join(out, "summary");
+    writeFileSync(summary, "");
+    const proc = Bun.spawn(["/usr/bin/python3", "-I", "-c", supervise, CLI, outcome, JSON.stringify(safe)], {
+      cwd: dir, stderr: "pipe", env: {
+        PATH: process.env.PATH, HOME: out, OUT: out, MOON_OFFLINE: "true",
+        MOON_BIN_FIXTURE: join(import.meta.dir, "../../../node_modules/.bin/moon"),
+        GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash", GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+    const error = await new Response(proc.stderr).text();
+    if (await proc.exited) throw new Error(error);
+    if (outcome !== "cancel") {
+      expect(JSON.parse(readFileSync(join(out, "stdout"), "utf8"))).toMatchObject({
+        ok: outcome === "0", steps: [{ name: "moon", code: Number(outcome) }],
+      });
+      expect(readFileSync(join(out, "stderr"), "utf8")).toContain("buffered-marker");
+    }
+  }, 22000);
+}
+
+const hosted = { GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash" };
+const totals = {
+  total: 1, active: 1, idle: 0, transaction: 0, lock: 0, lightweight: 0, io: 0, client: 0, ipc: 1,
+  blockers: 0, creating: 1, checkpointStart: 1, checkpointDone: 0, otherIpc: 0, checkpointers: 1,
+};
+
+describe("step summary tail", () => {
+  let path: string;
+  let lines: string[];
+  const collect = (line: string) => {
+    lines.push(line);
+    return line.length;
+  };
+  const append = (data: string) => {
+    appendFileSync(path, data);
+    jest.advanceTimersByTime(250);
+  };
+  beforeEach(() => {
+    path = join(out, "summary");
+    lines = [];
+    jest.useFakeTimers();
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  test("only complete appended observer records, rebuilt without identifiers or arbitrary text", () => {
+    writeFileSync(path, frame() + "partial");
+    const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect);
+    try {
+      append(frame() + "unrelated\npg-stall {\n" + "x".repeat(5000));
+      append(frame() + frame({ events: ["canary".repeat(700)] }));
+      for (const invalid of [
+        { extra: 1 }, { phase: "canary" }, { pulse: -1 }, { at: 1.5 }, { end: 1e9 }, { present: 1 },
+        { socket: "canary" }, { query: {} }, { pending: [[1, "canary", null]] }, { pending: [[-1, "wait", 1]] },
+        { pending: Array(33).fill([1, "wait", null]) }, { backends: { ...totals, extra: 0 } },
+        { backends: { ...totals, blockers: null } }, { backends: { ...totals, creating: 1e9 } },
+      ]) append(frame(invalid));
+      const valid = frame({ events: ["canary"], lifecycle: { exit: "canary" }, pending: [[42, "slotConnect", 12345]] });
+      append(valid.slice(0, -1));
+      expect(lines).toEqual([]);
+      append("\n" + frame({ pulse: null }) + frame({ pulse: 0, present: true, socket: "ok", query: "ok", backends: totals }));
+      expect(lines).toEqual([
+        safe, { ...safe, pulse: null }, { ...safe, pulse: 0, present: true, socket: "ok", query: "ok", backends: totals },
+      ].map((row) => "pg-stall-live " + JSON.stringify(row) + "\n"));
+    } finally {
+      stop();
+    }
+  });
+
+  test("per-turn and cumulative input limits, truncation and failed writes stop polling", () => {
+    const start = (emit = collect) => {
+      writeFileSync(path, "");
+      return watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, emit);
+    };
+    start();
+    append("x".repeat(65535) + "\n" + frame());
+    expect(lines).toHaveLength(0);
+    jest.advanceTimersByTime(250);
+    expect(lines).toHaveLength(1);
+    writeFileSync(path, "");
+    jest.advanceTimersByTime(250);
+    append(frame());
+    expect(lines).toHaveLength(1);
+    start();
+    append("x".repeat(1024 * 1024 - 1) + "\n" + frame());
+    jest.advanceTimersByTime(5000);
+    expect(lines).toHaveLength(1);
+    start(() => { throw new Error("write failed"); });
+    append(frame());
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("separate record and byte budgets", () => {
+    writeFileSync(path, "");
+    const env = { ...hosted, GITHUB_STEP_SUMMARY: path };
+    watchPgStalls("moon", env, collect);
+    append(frame().repeat(33));
+    expect(lines).toHaveLength(32);
+    lines = [];
+    watchPgStalls("moon", env, collect);
+    append(frame({ backends: totals, pending: Array(32).fill([11000, "templateConnect", null]) }).repeat(32));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThan(32);
+    expect(lines.join("").length).toBeLessThanOrEqual(32768);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("only the hosted moon step with a regular summary starts a reader", () => {
+    const link = path + ".link";
+    const fifo = path + ".fifo";
+    writeFileSync(path, "");
+    symlinkSync(path, link);
+    expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+    for (const value of ["", "relative", path + "\0", path + ".missing", dir, link, fifo]) {
+      watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: value }, collect);
+    }
+    const env = { ...hosted, GITHUB_STEP_SUMMARY: path };
+    watchPgStalls("other", env, collect);
+    watchPgStalls("moon", { ...env, GITHUB_ACTIONS: "false" }, collect);
+    watchPgStalls("moon", { ...env, GITHUB_REPOSITORY: "other" }, collect);
+    append(frame());
+    expect(lines).toEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+test.skipIf(process.platform !== "linux")("the surviving gate closes the summary and clears polling on exit and spawn error", () => {
+  const summary = join(out, "summary");
+  writeFileSync(summary, "");
+  steps(["moon", "true"]);
+  const probe = `
+    import { runGate } from ${JSON.stringify(join(import.meta.dir, "../src/commands/gate.ts"))};
+    import { readdirSync, readlinkSync, writeFileSync } from "node:fs";
+    import assert from "node:assert/strict";
+    const open = () => readdirSync("/proc/self/fd").some(fd => {
+      try { return readlinkSync("/proc/self/fd/" + fd) === process.env.GITHUB_STEP_SUMMARY; }
+      catch { return false; }
+    });
+    const timers = new Set();
+    const { setInterval, clearInterval } = globalThis;
+    let starts = 0;
+    globalThis.setInterval = (...args) => {
+      const timer = setInterval(...args);
+      if (open()) {
+        starts++;
+        timers.add(timer);
+      }
+      return timer;
+    };
+    globalThis.clearInterval = timer => {
+      timers.delete(timer);
+      clearInterval(timer);
+    };
+    const run = () => runGate(process.cwd(), { force: true, log() {} });
+    assert.equal((await run()).result.ok, true);
+    assert.equal(starts, 1);
+    assert.equal(open(), false);
+    assert.equal(timers.size, 0);
+    writeFileSync("gate.json", JSON.stringify({ steps: [{ name: "moon", run: "true", env: { PATH: process.cwd() } }] }));
+    await assert.rejects(run, /ENOENT|not found/);
+    assert.equal(starts, 2);
+    assert.equal(open(), false);
+    assert.equal(timers.size, 0);
+  `;
+  const child = Bun.spawnSync(["bun", "-e", probe], {
+    cwd: dir, env: { PATH: process.env.PATH, ...hosted, GITHUB_STEP_SUMMARY: summary },
+  });
+  expect(child.stderr.toString()).toBe("");
+  expect(child.exitCode).toBe(0);
 });
