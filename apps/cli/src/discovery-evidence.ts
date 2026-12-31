@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 
 export const POPIA = {
@@ -52,7 +52,7 @@ export function validAnswer(input: Answer) {
     text(input.information) && text(input.purpose) && Array.isArray(input.selected) && input.selected.length > 0 &&
     new Set(input.selected).size === input.selected.length && [...input.selected].every(id => ids.includes(id));
   if (!exact(input, ["answer", "scope", "reason"]) || !text(input.reason)) return false;
-  if (input.answer === "unsure") return /^[^?\r\n]+\?$/u.test(input.reason.trim());
+  if (input.answer === "unsure") return text(/^([^?\r\n]+)\?$/u.exec(input.reason.trim())?.[1]);
   return input.answer === "withdrawn" || (input.answer === "no" && s.additional === "none" &&
     s.externalIdentifiers === "none" && (s.routine === "none" || s.routine === "documented"));
 }
@@ -66,7 +66,7 @@ function hash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-type Proof = { mark: number; record: number; approved: boolean };
+type Proof = { mark: number; record: number; approved: boolean; references: string[] };
 function proof(row: Item, entries: Entry[]): Proof | null {
   // Timestamps can tie. A missing or duplicate revision makes the mark and approval history ambiguous.
   const ordered = entries.map(e => ({ ...e, patch: parse(e.payload) }));
@@ -120,7 +120,7 @@ function proof(row: Item, entries: Entry[]): Proof | null {
     (row.exception === 0 ? !exceptions.length : row.exception === 1 && exceptions.length > 0 && row.decision === "cleared") &&
     (row.applicable === 1 ? row.decision === "cleared" && evidence.length > 0 :
       row.applicable === 0 && row.decision === "not_applicable" && text(row.reason));
-  return { mark, record, approved };
+  return { mark, record, approved, references: approved ? [...evidence, ...exceptions] : [] };
 }
 
 export async function discoveryScope(s: Store, { initiative, release }: Target, revision: number, rows: Map<string, Item>, lock = false) {
@@ -139,7 +139,6 @@ export async function discoveryScope(s: Store, { initiative, release }: Target, 
     if (!ids.includes(id) || !p) return null;
     proofs.set(id, p);
   }
-  // Opening an unmarked checklist and later independent reviews leave the declaration current.
   const marks = ids.map(id => [id, rows.get(id)?.discovery ?? 0, proofs.get(id)?.mark ?? 0]);
   const fingerprint = hash([initiative, release, revision, items, marks]);
   const revisions = Object.fromEntries(ids.map(id => [id, rows.get(id)?.revision ?? 0]));
@@ -174,5 +173,15 @@ export async function discoveryResult(s: Store, target: Target, checklist?: Map<
   const approved = (key: string) => current.proofs.get(key)!.approved;
   const allowed = selected.every(key => Number.isSafeInteger(revisions[key]) && revisions[key] >= 0 &&
     current.proofs.get(key)!.record > revisions[key] && approved(key)) && marked.every(r => approved(r.pop_id));
-  return { allowed, collection: allowed && marked.length > 0 };
+  if (!allowed) return denied;
+  const required = [...selected, ...marked.map(r => r.pop_id)];
+  const references = new Set(required.flatMap(key => current.proofs.get(key)!.references));
+  if (references.size) {
+    const i = s.t.item;
+    const query = s.q.select({ id: i.id }).from(i).where(inArray(i.id, [...references])).orderBy(i.id);
+    const found = s.kind === "postgres"
+      ? await (query as unknown as { for(mode: "key share"): Promise<Awaited<typeof query>> }).for("key share") : await query;
+    if (found.length !== references.size) return denied;
+  }
+  return { allowed, collection: marked.length > 0 };
 }

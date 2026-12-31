@@ -73,6 +73,7 @@ export async function discoveryStory(s: Store) {
     { ...no, reason: "\u0085" }, { ...no, scope: { ...fictional, routine: "documented" } },
     { ...no, scope: { ...fictional, externalIdentifiers: "yes" } }, { ...no, scope: { ...fictional, additional: "unknown" } },
     { ...no, scope: { ...fictional, routine: "uncovered" } }, { ...no, answer: "unsure", reason: "Who? Why?" },
+    { ...no, answer: "unsure", reason: "\u0085?" },
     { ...yes, information: "" }, { ...yes, purpose: " " }, { ...yes, selected: [] },
     { ...yes, selected: [first, first] }, { ...yes, selected: ["other"] },
   ] satisfies Answer[]) await expect(save(decision)).rejects.toThrow("Invalid discovery");
@@ -135,6 +136,10 @@ export async function discoveryStory(s: Store) {
   await check(false);
   await review(second);
   await check(true);
+  await check(true);
+  await q.delete(t.item).where(eq(t.item.id, evidence));
+  await check(false);
+  await review(first);
   await check(true);
   await save({ ...yes, purpose: "Compare routes" });
   await check(false);
