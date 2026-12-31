@@ -158,8 +158,11 @@ with patch.object(m.Evidence, "record", changed):
 
 test("both endpoints authenticate before disclosure or access and reject unsafe pins", () => {
   exercise(String.raw`
-for bad in [0, 65534, 61184, 65519, -1, 2**32-1, True, 101, 303]:
-    exchange(lambda c: reject(lambda: m.read(c, ident, bool, **pins(recorder=bad))), silent)
+# Give unsafe pins a matching kernel peer so only the UID policy can reject them.
+with patch.object(m, "mapped", lambda pin: os.getuid()):
+    for bad in [0, 65534, 61184, 65519, -1, 2**32-1, True, 101]:
+        exchange(lambda c: reject(lambda: m.read(c, ident, bool, **pins(recorder=bad))), silent)
+exchange(lambda c: reject(lambda: m.read(c, ident, bool, **pins(recorder=303))), silent)
 def wrong_peer(conn):
     with patch.object(m.Evidence, "root", side_effect=AssertionError), patch.object(m, "receive", side_effect=AssertionError):
         reject(lambda: m.serve(conn, **pins(reader=303)))
