@@ -64,6 +64,48 @@ function project(line: string) {
 const runner = /^pg-progress runner (enter|acquired|ready|error|test|drain|between|shutdown|finished|exhausted) (0|[1-9]\d{0,4})\n$/;
 const observer = /^pg-progress observer (attempt|busy|clock|spawn|pipe|ready|exit|disarm|reuse|exhausted)\n$/;
 
+const kinds = {
+  E: "empty", R: "reset", I: "independent", T: "tracked", S: "store", F: "retire", Z: "return",
+  C: "close", D: "drop", B: "rollback", A: "session", K: "terminate", H: "shape",
+  L: "seed", P: "probe", X: "delete", Q: "sequences", W: "storeClose",
+} as const;
+
+// An index is recoverable only from an uninterrupted generation. Never
+// resynchronise mid-drain, even on a syntactically valid callback begin.
+function drainReader(generation: number) {
+  let sequence = 0;
+  let index = 0;
+  let callback = "";
+  let step = "";
+  let terminal = false;
+  return (line: string) => {
+    const match = /^D([0-9a-z]{1,4})[.]([0-9a-z]{1,3})([A-Z])([+!-])\n$/.exec(line);
+    if (!match || match[1] !== generation.toString(36) || match[2] !== (++sequence).toString(36)) return;
+    const code = match[3]!;
+    const edge = match[4]!;
+    const kind = kinds[code as keyof typeof kinds];
+    if (!kind) return;
+    if (code === "Z") {
+      if (callback || edge === "+" || sequence === 1) return;
+    } else if ("ERITSF".includes(code)) {
+      if (edge === "+") {
+        if (callback || terminal || (code === "E" && index) || (code === "F" && !index)) return;
+        callback = code;
+        if (code === "E" || code === "F") terminal = true;
+        else index++;
+      } else {
+        if (callback !== code || step) return;
+        callback = "";
+      }
+    } else {
+      const allowed = callback === "R" ? "BAKHLPXQ" : callback === "I" ? "CD" : callback === "S" ? "W" : "";
+      if (!allowed.includes(code) || (edge === "+" ? !!step : step !== code)) return;
+      step = edge === "+" ? code : "";
+    }
+    return { generation, index, kind, edge: edge === "+" ? "begin" : edge === "-" ? "end" : "error" };
+  };
+}
+
 export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line: string) => writeSync(2, line),
   now = () => performance.now()) {
   let fd: number | undefined;
@@ -99,18 +141,43 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
     let snapshots = 0;
     const state = { runner: "unknown", ordinal: 0, observer: "unknown", exhausted: false };
 
+    let readDrain: ReturnType<typeof drainReader> | undefined;
+    let transition: ReturnType<ReturnType<typeof drainReader>>;
+    let changed = 0;
+    let highest = 0;
+    let compact = false;
+
+    function invalidate() {
+      readDrain = undefined;
+      transition = undefined;
+    }
+
     function accept(line: string) {
       if (line.length > 128 || line.length > progress) return false;
       const run = runner.exec(line);
       const child = observer.exec(line);
-      if (!run && !child) return false;
+      if (!run && !child) {
+        const event = readDrain?.(line);
+        if (!event) return false;
+        compact = true;
+        transition = event;
+        changed = now();
+        if (event.kind === "return") readDrain = undefined;
+      }
       if (run) {
+        const ordinal = Number(run[2]);
+        if (run[1] !== "between" || transition?.kind !== "return" || transition.generation !== ordinal) invalidate();
+        if (run[1] === "drain" && ordinal > highest && ordinal >= state.ordinal && !state.exhausted) {
+          readDrain = drainReader(ordinal);
+        }
+        highest = Math.max(highest, run[1] === "test" ? ordinal - 1 : ordinal);
         state.runner = run[1]!;
-        state.ordinal = Number(run[2]);
+        state.ordinal = ordinal;
       }
       if (child) state.observer = child[1]!;
       progress -= line.length;
       state.exhausted ||= progress < "pg-progress observer exit\n".length || state.runner === "exhausted" || state.observer === "exhausted";
+      if (state.exhausted) invalidate();
       last = now();
       return true;
     }
@@ -119,7 +186,8 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
       if (last === undefined || snapshots >= 20) return;
       const at = now();
       if (at < nextSnapshot) return;
-      const live = "pg-progress-live " + JSON.stringify({ ...state, ageSeconds: Math.floor((at - last) / 1000) }) + "\n";
+      const lastDrain = recordBytes ? undefined : transition && { ...transition, ageSeconds: Math.floor((at - changed) / 1000) };
+      const live = "pg-progress-live " + JSON.stringify({ ...state, lastDrain, ageSeconds: Math.floor((at - last) / 1000) }) + "\n";
       if (emit(live) !== live.length) return stop();
       snapshots++;
       nextSnapshot = at + 90_000;
@@ -156,7 +224,10 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
           if (!part.endsWith("\n")) continue;
           // Classify only complete records. The hard limit includes every fragment,
           // even when a record is dropped or never terminated.
-          if (skip || !accept(line)) remaining -= recordBytes;
+          if (skip || !accept(line)) {
+            if (skip || !line.startsWith("pg-stall ")) invalidate();
+            remaining -= recordBytes;
+          }
           recordBytes = 0;
           if (remaining < 0) break;
           const live = skip || !samples ? undefined : project(line);
@@ -171,8 +242,11 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
           output -= live.length;
           samples--;
         }
-        publish();
         if (remaining < 0 || (skip && recordBytes >= remaining)) hardLimit = 0;
+        if (!hardLimit) invalidate();
+        // A backed-up compact stream may span polls. Do not spend the next
+        // snapshot on a callback whose completion is already in the file.
+        if (!compact || offset === size || !hardLimit) publish();
         if (!hardLimit && (last === undefined || snapshots >= 20)) stop();
       } catch {
         stop();

@@ -10,6 +10,7 @@
 // NEVER THE LIVE DATABASE: the harness cluster has no TCP listener at all, so a test can only reach it
 // through a unix socket in a directory the test process just created. There is no host on which the
 // Mac's Postgres or the server's could be dialled by accident.
+import type { DrainTrace } from "./stall-observer.ts";
 import type { SQL } from "bun";
 import { freshPgDatabase, trackPgRelease } from "./harness.ts";
 import { applyPgChain, leaseRealPgDb } from "./real-schema.ts";
@@ -46,7 +47,7 @@ export async function freshPgStore(opts: { changesSchema?: boolean } = {}): Prom
   });
   let released = false;
   let untrack = () => {};
-  const release = async () => {
+  const release = async (trace?: DrainTrace) => {
     if (released) return;
     released = true;
     untrack();
@@ -59,15 +60,18 @@ export async function freshPgStore(opts: { changesSchema?: boolean } = {}): Prom
     try {
       await lease.release();
     } finally {
-      await store.close().catch(() => {});
+      trace?.("storeClose", "+");
+      let failed = false;
+      await store.close().catch(() => { failed = true; });
+      trace?.("storeClose", failed ? "!" : "-");
     }
   };
   // OB-1960: the harness's `afterEach` releases the lease of a test that threw or timed out, which resets
   // the database under this store; its client was never closed and was left holding dead connections. The
   // harness now runs this release too (after the lease's own, which is already registered, so the order
   // above holds). A test that releases itself untracks it first.
-  untrack = trackPgRelease(release);
-  return { store, sql: lease.sql, release };
+  untrack = trackPgRelease(release, "store");
+  return { store, sql: lease.sql, release: () => release() };
 }
 
 /** A database of the test's own with the real chain in it, released by dropping it. */

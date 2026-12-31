@@ -1,4 +1,4 @@
-import { attachCluster, begin, observe, observeLease, timed, type LeasePhase } from "./stall-observer.ts";
+import { attachCluster, begin, drainTimer, type DrainTrace, observe, observeLease, timed, type LeasePhase } from "./stall-observer.ts";
 import { existsSync } from "node:fs";
 import { SQL } from "bun";
 import { type Cluster, socketPath, startCluster } from "./cluster.ts";
@@ -122,12 +122,19 @@ export function observePgStall() {
 
 let observeDrain = false;
 
-async function observed<T>(phase: LeasePhase, work: () => Promise<T>): Promise<T> {
+async function observed<T>(phase: LeasePhase, work: () => Promise<T>, trace?: DrainTrace): Promise<T> {
   const finish = await observeLease(phase, state?.cluster);
   try {
     return await work();
   } finally {
-    await finish();
+    trace?.("retire", "+");
+    let retired = false;
+    try {
+      await finish();
+      retired = true;
+    } finally {
+      trace?.("retire", retired ? "-" : "!");
+    }
   }
 }
 
@@ -364,7 +371,8 @@ export interface PgLease {
   release(): Promise<void>;
 }
 
-const leased = new Set<() => Promise<void>>();
+type Release = (trace?: DrainTrace) => Promise<void>;
+const leased = new Map<Release, "reset" | "independent" | "tracked" | "store">();
 
 export interface FreshPgDbOptions {
   observe?: "document" | "export" | undefined;
@@ -439,13 +447,13 @@ async function acquire(opts: FreshPgDbOptions): Promise<PgLease> {
 
   let external = false;
   let released = false;
-  const doRelease = async () => {
+  const doRelease = async (trace?: DrainTrace) => {
     if (released) return;
     released = true;
     const finish = begin("release");
     try {
       await timed("reset", () => pool.reset === "probe"
-        ? probeReset(h, pool, taken, opts.observe !== undefined)
+        ? probeReset(h, pool, taken, opts.observe !== undefined, trace)
         : resetDatabase(taken.sql, external ? pool.allTables : undefined));
       finish();
     } catch (err) {
@@ -463,7 +471,7 @@ async function acquire(opts: FreshPgDbOptions): Promise<PgLease> {
       leased.delete(doRelease);
     }
   };
-  leased.add(doRelease);
+  leased.set(doRelease, "reset");
 
   return {
     sql: taken.sql,
@@ -476,7 +484,7 @@ async function acquire(opts: FreshPgDbOptions): Promise<PgLease> {
       external = true;
       return pgOptions(h.cluster.socketDir, taken.name);
     },
-    release: opts.observe === "document" ? () => observed("cleanup", doRelease) : doRelease,
+    release: opts.observe === "document" ? () => observed("cleanup", doRelease) : () => doRelease(),
   };
 }
 
@@ -508,22 +516,23 @@ export async function freshPgDatabase(opts: FreshDatabaseOptions = {}): Promise<
   await timed("create", () => h.admin.unsafe(`CREATE DATABASE ${name} TEMPLATE ${template} STRATEGY file_copy`));
   const sql = await timed("connect", () => connect(h.cluster, name));
   let dropped = false;
-  const drop = async () => {
+  const drop = async (trace?: DrainTrace) => {
+    const measure = drainTimer(trace);
     if (dropped) return;
     dropped = true;
-    await timed("close", () => sql.end()).catch(() => {});
-    await timed("drop", () => h.admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)).catch(() => {});
+    await measure("close", () => sql.end()).catch(() => {});
+    await measure("drop", () => h.admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)).catch(() => {});
     leased.delete(drop);
   };
   const registered = begin("register");
-  leased.add(drop);
+  leased.set(drop, "independent");
   registered();
   return {
     sql,
     name,
     url: pgUrl(h.cluster.socketDir, name),
     options: pgOptions(h.cluster.socketDir, name),
-    drop,
+    drop: () => drop(),
   };
 }
 
@@ -580,7 +589,8 @@ async function resetDatabase(sql: SQL, tables?: string[]): Promise<void> {
  * 10ms and 2 KiB of WAL, TRUNCATE of the dirty tables 21ms and 45 KiB, TRUNCATE of every table 52ms and
  * 225 KiB, against 255ms and 2.2 MiB for the old create, migrate and drop (see the OB-2022 PR).
  */
-async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb, redact: boolean): Promise<void> {
+async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb, redact: boolean, trace?: DrainTrace): Promise<void> {
+  const timed = drainTimer(trace);
   const sql = slot.sql;
   // The lease's own connection outlives the lease: put its session back first, so a transaction, a
   // setting (search_path), a temp table or an advisory lock the test left on it reaches neither this
@@ -639,8 +649,8 @@ async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb, red
  * function that forgets it again, for the test that released the resource itself. `release` must be
  * idempotent; it runs after the leases tracked before it, so it sees the database already reset.
  */
-export function trackPgRelease(release: () => Promise<void>): () => void {
-  leased.add(release);
+export function trackPgRelease(release: Release, kind: "tracked" | "store" = "tracked"): () => void {
+  leased.set(release, kind);
   return () => {
     leased.delete(release);
   };
@@ -651,19 +661,33 @@ export function trackPgRelease(release: () => Promise<void>): () => void {
  * changed the schema fails the test that left it, the same as a release the test made itself; any other
  * failure is the cluster going away, which the next lease recovers from.
  */
-export async function releasePgLeases(): Promise<void> {
+export async function releasePgLeases(trace?: DrainTrace): Promise<void> {
   const watch = observeDrain;
   observeDrain = false;
-  return watch && leased.size ? observed("cleanup", drain) : drain();
+  return watch && leased.size ? observed("cleanup", () => drain(trace), trace) : drain(trace);
 }
 
-async function drain(): Promise<void> {
+async function drain(trace?: DrainTrace): Promise<void> {
   let changed: unknown;
   const drained = begin("drain");
-  for (const release of Array.from(leased)) {
-    await release().catch((err) => {
-      if (err instanceof PooledSchemaChanged) changed ??= err;
-    });
+  if (!leased.size) {
+    trace?.("empty", "+");
+    trace?.("empty", "-");
+  }
+  for (const [release, kind] of Array.from(leased)) {
+    trace?.(kind, "+");
+    let failed = false;
+    try {
+      const pending = kind === "tracked" ? release() : release(trace);
+      await pending.catch((err) => {
+        failed = true;
+        if (err instanceof PooledSchemaChanged) changed ??= err;
+      });
+    } catch (error) {
+      trace?.(kind, "!");
+      throw error;
+    }
+    trace?.(kind, failed ? "!" : "-");
   }
   if (changed) {
     drained(changed);

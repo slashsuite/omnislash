@@ -228,6 +228,7 @@ try:
     assert verified
     phase = sys.argv[3]
     summary = out / "summary"
+    late = phase in ("rollback", "storeClose")
     for _ in range(500):
         live = err.read_text()
         if p.poll() is not None or ((out / "waiting").exists() and
@@ -239,8 +240,15 @@ try:
         assert not summary.read_text() and "pg-progress-live " not in live
     else:
         snapshots = [json.loads(line.removeprefix("pg-progress-live ")) for line in live.splitlines() if line.startswith("pg-progress-live ")]
-        assert len(snapshots) == 1 and snapshots[0]["runner"] == phase, (live, summary.read_text())
+        assert len(snapshots) == 1 and snapshots[0]["runner"] == ("drain" if late else phase), (live, summary.read_text())
         assert "canary" not in live and "canary" not in summary.read_text()
+        if late:
+            snap = snapshots[0]
+            assert snap["ordinal"] == 501 and not snap["exhausted"], snap
+            event = snap["lastDrain"]
+            assert event["generation"] == 501 and event["index"] == (1 if phase == "rollback" else 2), snap
+            assert event["kind"] == phase and event["edge"] == "begin", snap
+            assert summary.stat().st_size <= 128 * 1024
         if phase == "test":
             raw = [json.loads(line[9:]) for line in summary.read_text().splitlines() if line.startswith("pg-stall ")]
             assert len(raw) == 1 and raw[0]["phase"] == "document" and raw[0]["at"] >= 3000
@@ -257,6 +265,13 @@ try:
         assert p.wait(timeout=5) == int(sys.argv[2])
         if phase == "acquired":
             assert "pg-progress runner error 0" in summary.read_text()
+        if late:
+            assert (out / "order").read_text() == "reset close "
+            tail = summary.read_text().split("pg-progress runner drain 501\\n")[1]
+            assert "pg-progress runner between 501" in tail
+            assert [line[-2:] for line in tail.splitlines() if line.startswith("D")] == [
+                "R+", "B+", "B-", "A+", "A-", "K+", "K-", "H+", "H-", "L+", "L-", "P+", "P-", "Q+", "Q-",
+                "R-", "S+", "W+", "W-", "S-", "Z-"], tail
         if phase == "drain":
             assert all("pg-progress runner " + stage + " 1" in summary.read_text()
                        for stage in ("between", "shutdown", "finished"))
@@ -283,8 +298,71 @@ finally:
     assert reap(), "fixture descendant survived"
 `;
 
+// Stage the stream until the hold so the first 90-second snapshot cannot
+// race warmup. All writes, including the prefix, spend the same runner budget.
+function lateDrain(pg: string, phase: string) {
+  writeFileSync(join(dir, "bunfig.toml"), `[test]
+preload = ["./setup.ts", "${dirname(pg)}/preload.ts", "${pg}/warm.ts"]`);
+  writeFileSync(join(dir, "setup.ts"), `
+    process.env.GITHUB_STEP_SUMMARY = process.env.OUT + "/staged";
+    await Bun.write(process.env.GITHUB_STEP_SUMMARY, "");
+  `);
+  writeFileSync(join(dir, "worker.test.ts"), `
+    import { test } from "bun:test";
+    import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+    import { drainProgress, runnerProgress } from "${pg}/stall-observer.ts";
+    import { freshPgStore } from "${pg}/store.ts";
+    const { OUT } = process.env;
+    for (let cycle = 0; cycle < 100; cycle++) {
+      for (const kinds of [["empty"], ["reset"], ["store"], ["independent"], ["reset", "store"]]) {
+        runnerProgress("test");
+        runnerProgress("drain");
+        const trace = drainProgress();
+        for (const kind of kinds) {
+          trace(kind, "+");
+          const steps = {
+            reset: ["rollback", "session", "terminate", "shape", "seed", "probe", "delete", "sequences"],
+            store: ["storeClose"], independent: ["close", "drop"],
+          };
+          for (const step of steps[kind] ?? []) {
+            trace(step, "+");
+            trace(step, "-");
+          }
+          trace(kind, "-");
+        }
+        if (kinds.includes("reset")) {
+          trace("retire", "+");
+          trace("retire", "-");
+        }
+        trace("return", "-");
+        runnerProgress("between");
+      }
+    }
+    test("canary", async () => {
+      console.error("buffered-marker");
+      const { sql, store } = await freshPgStore();
+      for (const [object, key, name] of [[sql, "unsafe", "rollback"], [store, "close", "storeClose"]]) {
+        const original = object[key].bind(object);
+        object[key] = async (...args) => {
+          object[key] = original;
+          appendFileSync(OUT + "/order", name === "rollback" ? "reset " : "close ");
+          if (name === "${phase}") {
+            const path = OUT + "/summary";
+            appendFileSync(path, readFileSync(process.env.GITHUB_STEP_SUMMARY));
+            process.env.GITHUB_STEP_SUMMARY = path;
+            writeFileSync(OUT + "/waiting", "");
+            for (let i = 0; i < 750 && !existsSync(OUT + "/go"); i++) await Bun.sleep(20);
+          }
+          return original(...args);
+        };
+      }
+    }, 18000);
+  `);
+}
+
 for (const [phase, outcome] of [
   ["enter", "0"], ["acquired", "1"], ["test", "cancel"], ["drain", "0"], ["other", "0"],
+  ["rollback", "0"], ["storeClose", "0"],
 ] as const) {
   test.skipIf(process.platform !== "linux")(`buffered Moon progress during ${phase} (${outcome})`, async () => {
     const project = phase === "other" ? "other" : "cli-db";
@@ -335,6 +413,7 @@ preload = ["./setup.ts", "${pg}/warm.ts"]`);
         enable("drain");
       }, 18000);
     `);
+    if (phase === "rollback" || phase === "storeClose") lateDrain(pg, phase);
     steps(["moon", `bunx moon run --output-style buffer ${project}:test`]);
     symlinkSync(join(import.meta.dir, "../../../node_modules"), join(dir, "node_modules"));
     const summary = join(out, "summary");
@@ -431,6 +510,53 @@ describe("step summary tail", () => {
       expect(lines).toHaveLength(20);
       append(frame());
       expect(lines.at(-1)).toStartWith("pg-stall-live ");
+    } finally { stop(); }
+  });
+
+  test("a drain ages independently and loses attribution on a gap, stale generation or exhaustion", () => {
+    writeFileSync(path, "");
+    let now = 0;
+    const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect, () => now);
+    const snapshot = () => JSON.parse(lines.at(-1)!.slice("pg-progress-live ".length));
+    try {
+      append("pg-progress runner drain 1\nD1.1R+\nD1.2B");
+      expect(snapshot().lastDrain).toBeUndefined();
+      now += 90000;
+      append("+\n");
+      expect(snapshot().lastDrain).toEqual({ generation: 1, index: 1, kind: "rollback", edge: "begin", ageSeconds: 0 });
+      now += 90000;
+      append("pg-progress observer disarm\n");
+      expect(snapshot()).toMatchObject({ observer: "disarm", ageSeconds: 0, lastDrain: { ageSeconds: 90 } });
+      let generation = 1;
+      for (const bad of ["D2.2canary!", "D1.2R-", "D4.3R-", "D5.2W+", "pg-progress observer exhausted"]) {
+        const id = ++generation;
+        now += 90000;
+        append(`pg-progress runner drain ${id}\nD${id}.1R+\n${bad}\nD${id}.2R-\n`);
+        expect(snapshot().lastDrain).toBeUndefined();
+      }
+      expect(snapshot().exhausted).toBe(true);
+      append(frame());
+      expect(lines.at(-1)).toStartWith("pg-stall-live ");
+      expect(lines.join("")).not.toContain("canary");
+    } finally { stop(); }
+  });
+
+  test("return survives between, but stale drains and capped input lose their last transition", () => {
+    writeFileSync(path, "");
+    let now = 0;
+    const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect, () => now);
+    const snapshot = () => JSON.parse(lines.at(-1)!.slice("pg-progress-live ".length));
+    try {
+      append("pg-progress runner drain 1\nD1.1E+\nD1.2E-\nD1.3Z-\npg-progress runner between 1\n");
+      expect(snapshot().lastDrain).toMatchObject({ kind: "return", index: 0, edge: "end" });
+      now += 90000;
+      append("pg-progress runner drain 1\nD1.1S+\n");
+      expect(snapshot().lastDrain).toBeUndefined();
+      now += 90000;
+      append("pg-progress runner drain 2\nD2.1T+\n" + "x".repeat(1024 * 1024 + 1));
+      jest.advanceTimersByTime(5000);
+      expect(snapshot().ordinal).toBe(2);
+      expect(snapshot().lastDrain).toBeUndefined();
     } finally { stop(); }
   });
 

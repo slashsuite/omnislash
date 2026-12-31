@@ -6,7 +6,8 @@ import { SQL } from "bun";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pgClusterRoot, pgDefaultParent, resolvePgBinDir, sweepStalePgClusters } from "../../../apps/cli/test/pg/cluster.ts";
-import { freshPgDatabase, freshPgDb, pgClusterDir, pgHarnessStarted } from "../../../apps/cli/test/pg/harness.ts";
+import { freshPgStore } from "../../../apps/cli/test/pg/store.ts";
+import { releasePgLeases, trackPgRelease, freshPgDatabase, freshPgDb, pgClusterDir, pgHarnessStarted } from "../../../apps/cli/test/pg/harness.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
 /**
@@ -539,3 +540,71 @@ test.skipIf(process.platform !== "linux")("observer startup, reuse, failures and
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("drain follows actual release order, including empty, independent and rejected callbacks", async () => {
+  const events: string[] = [];
+  const trace = (kind: string, edge: string) => { events.push(kind + edge); };
+  await releasePgLeases(trace);
+  expect(events.splice(0)).toEqual(["empty+", "empty-"]);
+  const lease = await freshPgStore();
+  await releasePgLeases(trace);
+  expect(events.splice(0)).toEqual([
+    "reset+", "rollback+", "rollback-", "session+", "session-", "terminate+", "terminate-",
+    "shape+", "shape-", "seed+", "seed-", "probe+", "probe-", "sequences+", "sequences-",
+    "reset-", "store+", "storeClose+", "storeClose-", "store-",
+  ]);
+  await lease.release();
+  const untrack = trackPgRelease(async () => { throw new Error("canary"); });
+  try {
+    await freshPgDatabase({ empty: true });
+    await releasePgLeases(trace);
+    expect(events).toEqual([
+      "tracked+", "tracked!", "independent+", "close+", "close-", "drop+", "drop-", "independent-",
+    ]);
+  } finally { untrack(); }
+}, PG_BUDGET);
+
+test.skipIf(process.platform !== "linux")("observer expiry cannot finish a held cleanup callback", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pg-expiry-"));
+  const path = join(root, "summary");
+  const pg = join(import.meta.dir, "../../../apps/cli/test/pg");
+  try {
+    writeFileSync(path, "");
+    const child = Bun.spawn([process.execPath, "-e", `
+      import { freshPgDb, releasePgLeases, stopPgHarness, trackPgRelease } from "${pg}/harness.ts";
+      import { runnerProgress, drainProgress } from "${pg}/stall-observer.ts";
+      import { readFileSync } from "node:fs";
+      const read = () => readFileSync(process.env.GITHUB_STEP_SUMMARY, "utf8");
+      try {
+        runnerProgress("test");
+        await freshPgDb({ observe: "document" });
+        const untrack = trackPgRelease(async () => {
+          untrack();
+          for (let i = 0; i < 300; i++) {
+            const tail = read().split("pg-progress runner drain 1")[1];
+            if (tail.includes("pg-progress observer disarm")) {
+              console.log(tail.includes("pg-stall "), tail.endsWith("pg-progress observer disarm\\n"));
+              return;
+            }
+            await Bun.sleep(20);
+          }
+          console.log("missing disarm");
+        });
+        runnerProgress("drain");
+        await releasePgLeases(drainProgress());
+      } finally { await stopPgHarness(); }
+    `], { stdout: "pipe", stderr: "pipe", env: {
+      PATH: process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash",
+      GITHUB_STEP_SUMMARY: path, MOON_PROJECT_ID: "cli-db", MOON_TASK_ID: "test", MOON_TARGET: "cli-db:test",
+    } });
+    const stdout = await new Response(child.stdout).text();
+    const stderr = await new Response(child.stderr).text();
+    expect(await child.exited).toBe(0);
+    expect(stdout.trim()).toBe("true true");
+    expect(stderr).not.toContain("canary");
+    const tail = readFileSync(path, "utf8").split("pg-progress runner drain 1")[1]!;
+    expect(tail.split("\n").filter(line => line.startsWith("D") || line.endsWith("disarm"))).toEqual([
+      "D1.1R+", "D1.2R-", "D1.3T+", "pg-progress observer disarm", "D1.4T-", "D1.5F+", "D1.6F-",
+    ]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, PG_BUDGET);
