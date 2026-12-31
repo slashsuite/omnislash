@@ -374,6 +374,8 @@ import time, select, os
 real_write = os.write
 def write(fd, line):
     if line.startswith(b"pg-progress "):
+        if short:
+            return real_write(fd, line[:12])
         raise OSError()
     return real_write(fd, line)
 os.write = write
@@ -408,13 +410,13 @@ select.select = advance
       ...(complete ? [[complete, "complete", "end", null, null]] : []),
       ...(overlap ? [[complete, "document", 3000]] : []),
     ];
-    const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + (complete ? `\nnow = ${complete / 1000}\n` : "") + observer], {
+    const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + (overlap ? "\nshort = True\n" : "\nshort = False\n") + (complete ? `\nnow = ${complete / 1000}\n` : "") + observer], {
       stdin: Buffer.from(frames.map((f) => JSON.stringify(f)).join("\n") + "\n"),
     });
     jest.advanceTimersByTime(250);
     stop();
     expect(child.exitCode).toBe(0);
-    expect(readFileSync(summary, "utf8")).toBe(child.stderr.toString());
+    expect(readFileSync(summary, "utf8")).toBe((overlap ? "pg-progress \n" : "") + child.stderr.toString());
     const times = child.stderr.toString().split("\n").filter(Boolean).map((line) => {
       expect(line).not.toContain("canary");
       expect(line.length).toBeLessThanOrEqual(4095);

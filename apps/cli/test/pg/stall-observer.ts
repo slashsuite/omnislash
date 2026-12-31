@@ -20,7 +20,11 @@ function progress(source: "runner" | "observer", phase: Runner | Observer, ordin
   try {
     const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     try {
-      if (fstatSync(fd).isFile()) writeSync(fd, line);
+      if (fstatSync(fd).isFile()) {
+        const written = writeSync(fd, line);
+        // A partial marker must not absorb the next stall sample.
+        if (written > 0 && written < line.length) writeSync(fd, "\n");
+      }
     } finally {
       closeSync(fd);
     }
@@ -173,7 +177,9 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       else send("heartbeat", "end");
     }, 250).unref();
     void child.exited.then(
-      (code) => close(code === 0 && elapsed() >= Math.max(limit, leaseLimit) - 1000 ? "disarm" : "exit"),
+      // The boot clock can reach the final deadline before the relative clock
+      // (10 ms uptime resolution plus the accepted 25 ms anchor read).
+      (code) => close(code === 0 && elapsed() + 35 >= Math.max(limit, leaseLimit) - 1000 ? "disarm" : "exit"),
       () => close("exit"),
     );
     observedPid = cluster?.pid;
@@ -349,7 +355,9 @@ def append(line):
             fd = os.open(summary,os.O_WRONLY|os.O_APPEND|os.O_NOFOLLOW|os.O_NONBLOCK)
             try:
                 if stat.S_ISREG(os.fstat(fd).st_mode):
-                    os.write(fd,line)
+                    written = os.write(fd,line)
+                    if 0 < written < len(line) and line.startswith(b"pg-progress "):
+                        os.write(fd,b"\n")
             finally:
                 os.close(fd)
         except OSError:
