@@ -356,9 +356,9 @@ def run():
     parent,boot,pid,root,summary,phase,schedule = json.loads(sys.stdin.buffer.readline(8192))
     if phase not in ("migration","document","cleanup","export"):
         return
-    if parent != os.getppid() or not -35 <= elapsed() < 5000:
-        return
     limit = schedule[-1]+3000
+    if parent != os.getppid() or not -35 <= elapsed() < limit:
+        return
     signal.alarm(limit//1000)
     primary = Window(phase,0,schedule)
     lease = None

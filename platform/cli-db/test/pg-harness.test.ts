@@ -418,6 +418,7 @@ select.select = advance
   expect(run("document", 50)).toEqual([]);
   expect(run("export", 50)).toEqual([]);
   expect(run("document", 3100)).toEqual([3100]);
+  expect(run("export", 60100)).toEqual([60100]);
   expect(run("migration", 1000, true)).toEqual([3000, 12000, 18000, 20500, 25000, 31000]);
 });
 
