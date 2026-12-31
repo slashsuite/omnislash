@@ -2035,7 +2035,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       const jobId = id + 10;
       const detailsUrl = web + "/actions/runs/" + id + "/job/" + jobId;
       const completedAt = `2026-01-01T00:00:1${id}Z`;
-      const identity = { ...common, name, id: jobId, completed_at: completedAt };
+      const identity = { ...common, name, id: jobId, started_at: run.created_at, completed_at: completedAt };
       const job = { ...identity, run_id: id, run_attempt: 1, head_branch: pull.head.ref, workflow_name: workflow,
         html_url: detailsUrl, check_run_url: "https://api.github.com/" + root + "check-runs/" + jobId };
       replies.set("actions/runs/" + id, run);
@@ -2043,7 +2043,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       replies.set("actions/runs/" + id + "/jobs?filter=all&per_page=100", { total_count: 1, jobs: [job] });
       replies.set("check-runs/" + jobId, { ...identity, details_url: detailsUrl, check_suite: { id: run.check_suite_id },
         app: { id: 15368 }, pull_requests: [pull], output: { annotations_count: id === 1 ? 1 : 0 } });
-      return { run, row: { ...check(name, "COMPLETED", common.conclusion.toUpperCase()), detailsUrl, completedAt, workflowName: workflow } };
+      return { run, row: { ...check(name, "COMPLETED", common.conclusion.toUpperCase()), detailsUrl, startedAt: identity.started_at, completedAt, workflowName: workflow } };
     });
     replies.set("actions/workflows/pr-title.yml/runs?event=pull_request&head_sha=" + HEAD + "&per_page=100",
       { total_count: 2, workflow_runs: runs.slice(0, 2).map(r => r.run) });

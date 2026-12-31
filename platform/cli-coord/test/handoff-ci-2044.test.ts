@@ -609,11 +609,11 @@ function titleHistory(branch = "feature") {
       workflow_id: i === 2 ? 88 : 440512187, event: "pull_request", run_attempt: 1, run_number: 10 + i,
       created_at: time(10 + i), head_branch: branch, repository: repo, head_repository: repo,
       check_suite_id: 300 + i, pull_requests: [association] };
-    const job = { ...common, id: jobId, name, run_id: id, run_attempt: 1, workflow_name: workflow,
+    const job = { ...common, started_at: time(15 + i), id: jobId, name, run_id: id, run_attempt: 1, workflow_name: workflow,
       head_branch: branch, html_url: detailsUrl, completed_at, check_run_url: api + "/check-runs/" + jobId };
-    const check = { ...common, id: jobId, name, details_url: detailsUrl, completed_at, check_suite: { id: 300 + i },
+    const check = { ...common, started_at: time(15 + i), id: jobId, name, details_url: detailsUrl, completed_at, check_suite: { id: 300 + i },
       app: { id: 15368 }, pull_requests: [association], output: { annotations_count: i ? 0 : 2 } };
-    const row = { ...run(name, "COMPLETED", conclusion.toUpperCase(), detailsUrl), workflowName: workflow, completedAt: completed_at };
+    const row = { ...run(name, "COMPLETED", conclusion.toUpperCase(), detailsUrl), workflowName: workflow, startedAt: check.started_at, completedAt: completed_at };
     return { workflowRun, job, check, row };
   });
   const rows = entries.map(e => e.row);
@@ -692,6 +692,9 @@ const changes: Record<string, (f: ReturnType<typeof titleHistory>) => void> = {
   "rerun": f => { f.entries[1]!.workflowRun.run_attempt++; },
   "nonconsecutive runs": f => { f.entries[1]!.workflowRun.run_number++; },
   "reversed runs": f => { f.entries[0]!.workflowRun.run_number += 2; },
+  "job starts after completion": f => { f.entries[1]!.job.started_at = "2026-01-01T00:00:30Z"; },
+  "check starts before creation": f => { f.entries[0]!.check.started_at = f.rows[0]!.startedAt = "2026-01-01T00:00:01Z"; },
+  "inconsistent rollup start": f => { f.rows[1]!.startedAt = f.rows[0]!.startedAt; },
   "stale replacement": f => { f.entries[1]!.workflowRun.created_at = f.rows[0]!.completedAt; },
   "wrong head": f => { f.entries[0]!.check.head_sha = OTHER; },
   "wrong PR": f => { f.pull.number++; },

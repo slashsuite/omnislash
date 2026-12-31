@@ -123,7 +123,12 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
       const check = fields(read(input, checkPath));
       outcome(check);
       requireProof(check.id === c.job && check.name === row.name && check.details_url === row.detailsUrl);
-      requireProof(check.completed_at === row.completedAt && job.completed_at === row.completedAt);
+      requireProof(check.started_at === row.startedAt);
+      const created = timestamp(run.created_at);
+      for (const record of [job, check]) {
+        const start = timestamp(record.started_at);
+        requireProof(created <= start && start <= c.completed && record.completed_at === row.completedAt);
+      }
       requireProof(fields(check.check_suite).id === run.check_suite_id && fields(check.app).id === 15368);
       associated(check.pull_requests);
       return fields(check.output).annotations_count;
