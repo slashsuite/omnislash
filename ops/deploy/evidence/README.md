@@ -294,3 +294,23 @@ a hard deadline for uncatchable death, stuck kernel calls and descendants
 outside the group. The offline socket suite uses real kernel credentials
 under one UID after checking synthetic accounts. Live separation remains
 unverified.
+
+## Offline reader input
+
+For a future isolated child, `reader_input.encode` appends the supervisor's
+original absolute monotonic deadline (eight-byte big-endian double) to the
+40 lowercase ASCII hex digits and LF. Only the private pipe carries these
+49 bytes. The eight seconds start before publisher accept. The parent
+must close its write end and enforce termination even during blocked reads
+or the EOF probe. The caller retains the input stream.
+
+`reader_input.read` takes both distinct absolute socket paths and all other
+configuration from trusted callers. The child connects to each scratch
+sequence-packet server itself so both peers see its PID. Reconciliation
+still authenticates peers and supplies the only authoritative result.
+Refusal or expiry through cleanup returns `None`, even with visible output.
+
+Run `bun test platform/cli-core/test/deploy-reader-input.test.ts` on Linux.
+This exercises disposable endpoints under one account. It leaves endpoint
+ownership, cross-user isolation, journal access and supervisor integration
+unverified. No deployed reader or publisher protocol changes.
