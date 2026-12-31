@@ -23,8 +23,12 @@ const files = new Map([
   [`${lib}/manager-exit.py`, "evidence/manager-exit.py"],
   [`${lib}/publisher/bridge.ts`, "publisher/bridge.ts"],
   [`${lib}/publisher/client.py`, "publisher/client.py"],
+  [`${lib}/publisher/github.ts`, "publisher/github.ts"],
+  [`${lib}/publisher/github_http.py`, "publisher/github_http.py"],
+  [`${lib}/publisher/operator.ts`, "publisher/operator.ts"],
   [`${lib}/publisher/publisher.ts`, "publisher/publisher.ts"],
   [`${lib}/publisher/runner.ts`, "publisher/runner.ts"],
+  [`${lib}/publisher/signer.ts`, "publisher/signer.ts"],
 ]);
 
 const roots: string[] = [];
@@ -167,11 +171,13 @@ test("staged modules load in isolation and the unit resolves its collector offli
     "import sys, runpy", "sys.path.insert(0, sys.argv[1])",
     "from evidence.bridge import reconcile_bytes", "from evidence.reconcile import reconcile",
     "import evidence.operator",
+    "runpy.run_path(sys.argv[1] + '/publisher/github_http.py')",
     "runpy.run_path(sys.argv[1] + '/manager-exit.py')",
   ].join("\n"), library]);
   run([process.execPath, "-e", `
     const { reconciliation } = await import(process.env.LIB + "/publisher/bridge.ts");
     const { publish } = await import(process.env.LIB + "/publisher/publisher.ts");
+    await import(process.env.LIB + "/publisher/operator.ts");
     if (!reconciliation || !publish) process.exit(1);
   `], { LIB: library });
   verify(dest);
