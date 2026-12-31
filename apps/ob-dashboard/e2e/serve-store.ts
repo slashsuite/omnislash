@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { countersPath, emptyCounters } from "./world.ts";
+import fs, { readFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { countersPath, emptyCounters, MODELS_FILE } from "./world.ts";
 import { fileURLToPath } from "node:url";
 import { and, eq, gte, inArray, or, sql } from "../../cli/src/db/orm.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
@@ -30,8 +32,17 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
     !query.includes("json_each(") || /\bjoin\b/i.test(query)) return false;
   const fields = query.slice(7, from).split(", ");
   if (!fields.every(field => /^(?:"event"\.)?"(?:id|ts|source|actor|payload)"$/.test(field))) return false;
-  for (const [, source] of query.matchAll(/\bfrom\s+([^\s(]+)/gi)) {
-    if (!['"event"', '"planning_detail"', '"package_snapshot"', "json_each"].includes(source!)) return false;
+  // A nested read can depend on Live rows even when the outer event is Test.
+  const nested = query.slice(from + ' from "event" '.length);
+  for (const match of nested.matchAll(/\bfrom\b/gi)) {
+    const source = nested.slice(match.index);
+    if (source.startsWith("from json_each(")) continue;
+    const index = nested.slice(0, match.index).split("?").length - 1;
+    if (source.startsWith('from "package_snapshot" where "package_snapshot"."release_id" = ?)') &&
+      params[index] === release) continue;
+    if (source.startsWith('from "planning_detail" where ("planning_detail"."initiative" = ? and "planning_detail"."release" = ?))') &&
+      params[index] === initiative && params[index + 1] === name) continue;
+    return false;
   }
   const activity = params.includes("history.imported");
   if (activity && !(params.includes("jasper.write") && params.includes("target") && params.includes("release") &&
@@ -205,6 +216,17 @@ export async function serveStore(store: Store, port: number, domain: string, opt
   const observation = () => ({ counts: current, trackers: new Set<string>(), documents: new Map<string, string>() });
   const request = new AsyncLocalStorage<ReturnType<typeof observation>>();
   const env = process.env;
+  const read = fs.readFileSync;
+  if (options?.workspaceCounters) {
+    fs.readFileSync = new Proxy(read, {
+      apply(target, self, args) {
+        const active = request.getStore();
+        if (active && args[0] === MODELS_FILE) active.counts.host++;
+        return Reflect.apply(target, self, args);
+      },
+    });
+    syncBuiltinESMExports();
+  }
   if (options?.workspaceCounters) process.env = new Proxy(env, {
     get(target, key) {
       const active = request.getStore();
@@ -299,6 +321,7 @@ export async function serveStore(store: Store, port: number, domain: string, opt
           // Exercise the write detector without changing a record or running a job.
           const jobs = store.t.scheduledJob;
           await request.run(observation(), async () => {
+            readFileSync(MODELS_FILE, "utf8");
             for (const name of ["test", "TEST-1"]) {
               await store.q.query.scheduledJob.findFirst({ columns: { id: true }, where: (job, { ne }) => ne(job.name, name) });
             }
@@ -334,6 +357,10 @@ export async function serveStore(store: Store, port: number, domain: string, opt
                 sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`)))
               .orderBy(sql`1 desc`).limit(1);
             if (!latest?.payload?.includes("PRJ-14/R1")) throw new Error("Missing positional journal control");
+            const dependent = await store.q.select({ actor: e.actor }).from(e).where(and(eq(e.type, "release.refused"),
+              sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`,
+              sql`exists (select 1 from ${e} where actor = ${"journal-control"} and json_extract(payload, '$.release') <> ${"TEST-1/R1"})`));
+            if (!dependent.length) throw new Error("Missing nested event control");
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
             if (!mixed.some(row => row.source === "jasper")) throw new Error("Missing mixed journal control");
@@ -361,6 +388,8 @@ export async function serveStore(store: Store, port: number, domain: string, opt
     async stop() {
       if (options?.workspaceCounters) {
         process.env = env;
+        fs.readFileSync = read;
+        syncBuiltinESMExports();
         session.logger = logger;
       }
       sidecar.stop();

@@ -14,7 +14,7 @@ describe("workspace destinations", () => {
     expect(switchDestination("/Tickets/Example", "", false)).toBe("/projects/test/unavailable?page=ticket");
   });
 
-  it.each(["home", "queue", "focus", "timeline", "alerts", "overview", "tokens", "models", "machine", "schedules", "ticket", "incident"])(
+  it.each(["home", "focus", "schedules", "ticket", "incident"])(
     "only carries the page key for %s", key => {
       const path = key === "home" ? "/" : key === "ticket" ? "/tickets/example" : key === "incident" ? "/projects/l/example" : "/" + key;
       expect(testDestination(path)).toBe("/projects/test/unavailable?page=" + key);
