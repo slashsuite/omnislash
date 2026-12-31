@@ -50,6 +50,7 @@ export function validAnswer(input: Answer) {
   if (input.answer === "yes") return exact(input, ["answer", "scope", "information", "purpose", "selected"]) &&
     ![s.additional, s.externalIdentifiers, s.routine].includes("unknown") &&
     text(input.information) && text(input.purpose) && Array.isArray(input.selected) && input.selected.length > 0 &&
+    input.selected.length <= ids.length && Object.keys(input.selected).length === input.selected.length &&
     new Set(input.selected).size === input.selected.length && [...input.selected].every(id => ids.includes(id));
   if (!exact(input, ["answer", "scope", "reason"]) || !text(input.reason)) return false;
   if (input.answer === "unsure") return text(/^([^?\r\n]+)\?$/u.exec(input.reason.trim())?.[1]);

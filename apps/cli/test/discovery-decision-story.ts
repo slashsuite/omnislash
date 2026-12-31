@@ -76,6 +76,7 @@ export async function discoveryStory(s: Store) {
     { ...no, answer: "unsure", reason: "\u0085?" },
     { ...yes, information: "" }, { ...yes, purpose: " " }, { ...yes, selected: [] },
     { ...yes, selected: [first, first] }, { ...yes, selected: ["other"] },
+    { ...yes, selected: Object.assign([first], { other: second }) },
   ] satisfies Answer[]) await expect(save(decision)).rejects.toThrow("Invalid discovery");
   const racing: Store = { ...s, async txn(name, body) {
     if (name === "discovery.record") await q.update(t.staffRole).set({ ended_at: at }).where(eq(t.staffRole.role, "pm"));
