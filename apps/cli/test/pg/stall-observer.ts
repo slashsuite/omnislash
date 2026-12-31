@@ -28,7 +28,7 @@ export const schedules = {
   cleanup: [3000],
   export: [60000],
 } as const;
-export type Phase = keyof typeof schedules;
+type Phase = keyof typeof schedules;
 
 function category(error: unknown): Result {
   try {
@@ -65,13 +65,26 @@ export function clusterEvent(pid: number, event: "stop" | "exit" | "signal", cod
   if (pid === observedPid) emit?.(event, "end", code);
 }
 
+// A slow migration keeps its follow-up schedule while later leases come and go.
+// Reuse that interpreter, and reap a closing one before starting the next lease.
+let retiring: Promise<void> | undefined;
+let armLease: ((phase: LeasePhase, cluster?: Fixture) => () => void) | undefined;
+export type LeasePhase = Exclude<Phase, "migration">;
+
+export async function observeLease(phase: LeasePhase, cluster?: Fixture) {
+  if (retiring) await retiring;
+  return armLease ? armLease(phase, cluster) : startObserver(cluster, phase);
+}
+
 // Both sides sample Linux boot time. Anchor the parent's high-resolution relative stamps once,
 // even if it never gets a second turn on the event loop. /proc/uptime has 10 ms resolution.
-export function observe(cluster?: Fixture, phase: Phase = "migration") {
-  if (process.platform !== "linux" || emit) return idle;
+export function observe(cluster?: Fixture) {
+  return startObserver(cluster, "migration");
+}
+
+function startObserver(cluster: Fixture | undefined, phase: Phase) {
+  if (process.platform !== "linux" || emit || retiring) return idle;
   try {
-    const schedule = schedules[phase];
-    const limit = schedule[schedule.length - 1]! + 1000;
     const start = performance.now();
     const boot = Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000;
     if (!Number.isFinite(boot) || performance.now() - start > 25) return idle;
@@ -81,18 +94,21 @@ export function observe(cluster?: Fixture, phase: Phase = "migration") {
     });
     child.unref();
     const sink = child.stdin;
+    const elapsed = () => Math.round(performance.now() - start);
+    const schedule = schedules[phase];
+    const limit = schedule[schedule.length - 1]! + 1000;
+    let leaseLimit = 0;
     let count = 0;
-    let closed = false;
     const close = () => {
-      if (closed) return;
-      closed = true;
+      if (emit !== send) return;
       clearInterval(pulse);
-      if (emit === send) {
-        emit = undefined;
-        attach = undefined;
-        observedPid = undefined;
-      }
+      emit = undefined;
+      armLease = undefined;
+      attach = undefined;
+      observedPid = undefined;
       try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* already closed */ }
+      retiring = child.exited.then(idle, idle).finally(() => { retiring = undefined; });
+      return retiring;
     };
     const write = (fields: unknown[]) => {
       try {
@@ -103,10 +119,10 @@ export function observe(cluster?: Fixture, phase: Phase = "migration") {
     };
     const send: Emit = (stage, result, value, span) => {
       if (emit !== send || count++ >= 1024) return;
-      write([Math.round(performance.now() - start), stage, result, value, span]);
+      write([elapsed(), stage, result, value, span]);
     };
     const pulse = setInterval(() => {
-      if (performance.now() - start >= limit) close();
+      if (elapsed() >= Math.max(limit, leaseLimit)) close();
       else send("heartbeat", "end");
     }, 250).unref();
     void child.exited.then(close, close);
@@ -117,15 +133,27 @@ export function observe(cluster?: Fixture, phase: Phase = "migration") {
       write([pid, dir]);
     };
     write([process.pid, boot, cluster?.pid, cluster?.dir, summary && summary.length <= 4096 ? summary : null, phase, schedule]);
+    if (phase === "migration" && emit === send) {
+      armLease = (name, fixture) => {
+        if (leaseLimit) return idle;
+        const at = elapsed();
+        leaseLimit = at + schedules[name][0] + 1000;
+        count = 0;
+        observedPid = fixture?.pid;
+        write([fixture?.pid, fixture?.dir]);
+        write([at, name, schedules[name][0]]);
+        return () => {
+          if (emit !== send) return;
+          write([elapsed(), "disarm", null]);
+          leaseLimit = 0;
+          if (elapsed() >= limit) return close();
+        };
+      };
+    }
     return () => {
-      send("complete", "end");
-      if (phase !== "migration") {
-        close();
-        // Reap before the next phase can start, including back-to-back fast leases.
-        return child.exited.then(idle, idle);
-      }
-      // Keep observing subsequent leases if the runner has already hit the suspect budget.
-      if (performance.now() - start < 19_000) close();
+      if (emit !== send) return;
+      write([elapsed(), "complete", "end", null, null]);
+      if (phase !== "migration" || (elapsed() < 19_000 && !leaseLimit)) return close();
     };
   } catch {
     return idle;
@@ -262,8 +290,9 @@ def health(out):
         out["backends"] = counts(s)
         out["query"] = "ok"
 
-def sample():
-    out = dict(phase=phase,at=elapsed(),pid=pid if type(pid) is int else None,present=None,socket=None,query=None,backends=None)
+def sample(window):
+    out = dict(phase=window.phase,at=elapsed()-window.start,pid=pid if type(pid) is int else None,
+               present=None,socket=None,query=None,backends=None)
     signal.setitimer(signal.ITIMER_REAL,0.8)
     try:
         health(out)
@@ -276,8 +305,9 @@ def sample():
     signal.setitimer(signal.ITIMER_REAL,0.5)
     current = memory()
     out["memoryDeltaBytes"],out["oomDelta"],out["oomKillDelta"] = [
-        a-b if a is not None and b is not None else None for a,b in zip(current,initial)]
-    out.update(end=elapsed(),pulse=pulse,events=list(events),pending=list(pending.values())[:32],lifecycle=life)
+        a-b if a is not None and b is not None else None for a,b in zip(current,window.initial)]
+    out.update(end=elapsed()-window.start,pulse=window.pulse,events=list(window.events),
+               pending=list(window.pending.values())[:32],lifecycle=window.life)
     line = ("pg-stall "+json.dumps(out,separators=(",",":"))+"\n").encode()
     if len(line)>4096:
         return
@@ -297,59 +327,84 @@ def sample():
         except OSError:
             pass
 
+class Window:
+    def __init__(self, phase, start, schedule):
+        self.phase, self.start = phase, start
+        self.due = collections.deque(start+t for t in schedule)
+        self.initial = memory()
+        self.events = collections.deque(maxlen=32)
+        self.pending = {}
+        self.life = {}
+        self.pulse = None
+
+    def event(self, at, stage, result, value, span):
+        at -= self.start
+        if stage == "heartbeat":
+            self.pulse = at
+            return
+        if result == "begin":
+            self.pending[span] = [at,stage,value]
+        elif span is not None:
+            self.pending.pop(span,None)
+        self.events.append([at,stage,result,value])
+        if stage in ("stop","exit","signal","complete"):
+            self.life[stage] = [at,value]
+
 def run():
-    global phase,parent,boot,pid,root,summary,initial,pulse,events,pending,life
+    global parent,boot,pid,root,summary
     parent,boot,pid,root,summary,phase,schedule = json.loads(sys.stdin.buffer.readline(8192))
     if phase not in ("migration","document","cleanup","export"):
         return
     if parent != os.getppid() or not -35 <= elapsed() < 5000:
         return
-    limit = schedule[-1]+1000
-    signal.alarm(limit//1000+3)
-    initial = memory()
-    events = collections.deque(maxlen=32)
-    pending = {}
-    life = {}
-    pulse = None
-    # Bun sends TERM to test children on timeout. Keep only the already scheduled
-    # follow-ups while the same parent lives. EOF or reparenting always ends the run.
-    signal.signal(signal.SIGTERM,lambda *_: life.update(term=elapsed()))
+    limit = schedule[-1]+3000
+    signal.alarm(limit//1000)
+    primary = Window(phase,0,schedule)
+    lease = None
+    signal.signal(signal.SIGTERM,lambda *_: primary.life.update(term=elapsed()))
     signal.signal(signal.SIGALRM,timeout)
     os.set_blocking(0,False)
-    for due in schedule:
-        while os.getppid() == parent:
-            line = sys.stdin.buffer.readline(8192)
-            if line:
-                frame = json.loads(line)
-                if len(frame) == 2:
-                    pid,root = frame
-                    continue
-                at,stage,result,value,span = frame
-                if stage not in stages or result not in results or type(at) is not int or (value is not None and type(value) is not int):
-                    continue
-                if stage == "complete" and phase != "migration":
-                    return
-                if stage == "heartbeat":
-                    pulse = at
-                else:
-                    # A timed-out body can still be pending after later leases cycle the history.
-                    if result == "begin":
-                        pending[span] = [at,stage,value]
-                    elif span is not None:
-                        pending.pop(span,None)
-                    events.append([at,stage,result,value])
-                    if stage in ("stop","exit","signal","complete"):
-                        life[stage] = [at,value]
+    while os.getppid() == parent:
+        line = sys.stdin.buffer.readline(8192)
+        frame = json.loads(line) if line else None
+        if frame and len(frame) == 2:
+            pid,root = frame
+            continue
+        # Drain only events preceding a deadline. A queued late completion must
+        # not erase a phase which was still pending when the sample was due.
+        now = elapsed()
+        through = frame[0] if frame else now
+        if type(through) is not int:
+            continue
+        windows = [primary,lease] if lease else [primary]
+        for window in windows:
+            while window.due and window.due[0] <= through:
+                window.due.popleft()
+                sample(window)
+                signal.setitimer(signal.ITIMER_REAL,max(0.01,(limit-elapsed())/1000))
+        if frame:
+            if len(frame) == 3 and phase == "migration":
+                at,name,delay = frame
+                if name == "disarm":
+                    lease = None
+                elif name in ("document","cleanup","export"):
+                    lease = Window(name,at,[delay])
+                    limit = max(limit,at+delay+3000)
+                    signal.setitimer(signal.ITIMER_REAL,max(0.01,(limit-elapsed())/1000))
                 continue
-            left = due-elapsed()
-            if left <= 0:
-                break
-            if select.select([0],[],[],min(left/1000,0.25))[0] and not sys.stdin.buffer.peek(1):
+            at,stage,result,value,span = frame
+            if stage not in stages or result not in results or (value is not None and type(value) is not int):
+                continue
+            if stage == "complete" and phase != "migration":
                 return
-        if os.getppid() != parent or elapsed()>limit:
+            for window in windows:
+                window.event(at,stage,result,value,span)
+            continue
+        if not any(w.due for w in windows) and (phase != "migration" or now >= limit-1000):
             return
-        sample()
-        signal.setitimer(signal.ITIMER_REAL,max(0.01,(limit+2000-elapsed())/1000))
+        left = min([250]+[w.due[0]-now for w in windows if w.due])
+        if select.select([0],[],[],left/1000)[0] and not sys.stdin.buffer.peek(1):
+            return
 
 try:
     run()

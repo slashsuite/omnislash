@@ -381,16 +381,17 @@ def advance(r,w,x,delay):
     return [],[],[]
 select.select = advance
 `;
-  const run = (phase: keyof typeof schedules, complete = false) => {
+  const run = (phase: keyof typeof schedules, complete?: number, overlap = false) => {
     const frames = [
       [process.pid, 0, null, null, null, phase, schedules[phase]],
       ...Array.from({ length: 45 }, (_, i) => [i, "slotConnect", "begin", null, i]),
       [46, "canary", "begin", null, 46],
       [47, "connect", "canary", null, 47],
       [48, "connect", "begin", "canary", 48],
-      ...(complete ? [[50, "complete", "end", null, null]] : []),
+      ...(complete ? [[complete, "complete", "end", null, null]] : []),
+      ...(overlap ? [[complete, "document", 3000]] : []),
     ];
-    const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + observer], {
+    const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + (complete ? `\nnow = ${complete / 1000}\n` : "") + observer], {
       stdin: Buffer.from(frames.map((f) => JSON.stringify(f)).join("\n") + "\n"),
     });
     expect(child.exitCode).toBe(0);
@@ -399,7 +400,12 @@ select.select = advance
       expect(line.length).toBeLessThanOrEqual(4095);
       expect(line.startsWith("pg-stall ")).toBe(true);
       const sample = JSON.parse(line.slice(9));
-      expect(sample).toMatchObject({ phase, pid: null, socket: null, query: null, backends: null });
+      expect(sample).toMatchObject({ pid: null, socket: null, query: null, backends: null });
+      if (overlap && sample.phase === "document") {
+        expect(sample.events).toEqual([]);
+        return sample.at;
+      }
+      expect(sample.phase).toBe(phase);
       expect(sample.events).toHaveLength(32);
       expect(sample.pending).toHaveLength(32);
       return sample.at;
@@ -409,6 +415,25 @@ select.select = advance
   expect(run("document")).toEqual([3000]);
   expect(run("cleanup")).toEqual([3000]);
   expect(run("export")).toEqual([60000]);
-  expect(run("document", true)).toEqual([]);
-  expect(run("export", true)).toEqual([]);
+  expect(run("document", 50)).toEqual([]);
+  expect(run("export", 50)).toEqual([]);
+  expect(run("document", 3100)).toEqual([3100]);
+  expect(run("migration", 1000, true)).toEqual([3000, 12000, 18000, 20500, 25000, 31000]);
+});
+
+test.skipIf(process.platform !== "linux")("a fast migration hands observation to a single lease child", () => {
+  const module = import.meta.resolve("../../../apps/cli/test/pg/stall-observer.ts");
+  const child = Bun.spawnSync([process.execPath, "-e", `
+    import { readFileSync } from "node:fs";
+    import { observe, observeLease } from ${JSON.stringify(module)};
+    const count = () => readFileSync("/proc/thread-self/children", "utf8").trim().split(" ").filter(Boolean).length;
+    observe()();
+    const finish = await observeLease("document");
+    console.log(count());
+    await finish();
+    console.log(count());
+  `]);
+  expect(child.exitCode).toBe(0);
+  expect(child.stdout.toString().trim()).toBe("1\n0");
+  expect(child.stderr.toString()).toBe("");
 });

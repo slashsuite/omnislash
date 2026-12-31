@@ -1,4 +1,4 @@
-import { attachCluster, begin, observe, timed, type Phase } from "./stall-observer.ts";
+import { attachCluster, begin, observe, observeLease, timed, type LeasePhase } from "./stall-observer.ts";
 import { existsSync } from "node:fs";
 import { SQL } from "bun";
 import { type Cluster, socketPath, startCluster } from "./cluster.ts";
@@ -122,8 +122,8 @@ export function observePgStall() {
 
 let observeDrain = false;
 
-async function observed<T>(phase: Phase, work: () => Promise<T>): Promise<T> {
-  const finish = observe(state?.cluster, phase);
+async function observed<T>(phase: LeasePhase, work: () => Promise<T>): Promise<T> {
+  const finish = await observeLease(phase, state?.cluster);
   try {
     return await work();
   } finally {
