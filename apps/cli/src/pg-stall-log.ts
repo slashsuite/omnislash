@@ -61,7 +61,11 @@ function project(line: string) {
   }) + "\n";
 }
 
-export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line: string) => writeSync(2, line)) {
+const runner = /^pg-progress runner (enter|acquired|ready|error|test|drain|between|shutdown|finished|exhausted) (0|[1-9]\d{0,4})\n$/;
+const observer = /^pg-progress observer (attempt|busy|clock|spawn|pipe|ready|exit|disarm|reuse|exhausted)\n$/;
+
+export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line: string) => writeSync(2, line),
+  now = () => performance.now()) {
   let fd: number | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   function stop() {
@@ -87,6 +91,39 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
     let offset = stat.size;
     let size = offset;
     let remaining = 1024 * 1024;
+    let progress = 256 * 1024;
+    let hardLimit = remaining + progress;
+    let recordBytes = 0;
+    let last: number | undefined;
+    let nextSnapshot = 0;
+    let snapshots = 0;
+    const state = { runner: "unknown", ordinal: 0, observer: "unknown", exhausted: false };
+
+    function accept(line: string) {
+      if (line.length > 128 || line.length > progress) return false;
+      const run = runner.exec(line);
+      const child = observer.exec(line);
+      if (!run && !child) return false;
+      if (run) {
+        state.runner = run[1]!;
+        state.ordinal = Number(run[2]);
+      }
+      if (child) state.observer = child[1]!;
+      progress -= line.length;
+      state.exhausted ||= progress < "pg-progress observer exit\n".length || state.runner === "exhausted" || state.observer === "exhausted";
+      last = now();
+      return true;
+    }
+
+    function publish() {
+      if (last === undefined || snapshots >= 20) return;
+      const at = now();
+      if (at < nextSnapshot) return;
+      const live = "pg-progress-live " + JSON.stringify({ ...state, ageSeconds: Math.floor((at - last) / 1000) }) + "\n";
+      if (emit(live) !== live.length) return stop();
+      snapshots++;
+      nextSnapshot = at + 90_000;
+    }
     let output = 32 * 1024;
     let samples = 32;
     let line = "";
@@ -94,6 +131,7 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
     if (offset) {
       if (readSync(fd, buf, 0, 1, offset - 1) !== 1) throw new Error();
       remaining--;
+      hardLimit--;
       skip = buf[0] !== 10;
     }
     timer = setInterval(() => {
@@ -102,24 +140,40 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
         const next = fstatSync(fd).size;
         if (next < size) return stop();
         size = next;
-        if (size === offset) return;
-        const length = Math.min(size - offset, buf.length, remaining);
+        if (!hardLimit || size === offset) {
+          publish();
+          if (!hardLimit && snapshots >= 20) stop();
+          return;
+        }
+        const length = Math.min(size - offset, buf.length, hardLimit);
         if (readSync(fd, buf, 0, length, offset) !== length) return stop();
         offset += length;
-        remaining -= length;
+        hardLimit -= length;
         for (const part of buf.toString("latin1", 0, length).split(/(?<=\n)/)) {
-          if (line.length + part.length > 4096 || /[\x80-\xff]/.test(part)) skip = true;
+          recordBytes += part.length;
+          if (recordBytes > 4096 || /[\x80-\xff]/.test(part)) skip = true;
           if (!skip) line += part;
           if (!part.endsWith("\n")) continue;
-          const live = skip ? undefined : project(line);
+          // Classify only complete records. The hard limit includes every fragment,
+          // even when a record is dropped or never terminated.
+          if (skip || !accept(line)) remaining -= recordBytes;
+          recordBytes = 0;
+          if (remaining < 0) break;
+          const live = skip || !samples ? undefined : project(line);
           line = "";
           skip = false;
           if (!live) continue;
-          if (live.length > output || emit(live) !== live.length) return stop();
+          if (live.length > output) {
+            samples = 0;
+            continue;
+          }
+          if (emit(live) !== live.length) return stop();
           output -= live.length;
-          if (--samples === 0 || !output) return stop();
+          samples--;
         }
-        if (!remaining) stop();
+        publish();
+        if (remaining < 0 || (skip && recordBytes >= remaining)) hardLimit = 0;
+        if (!hardLimit && (last === undefined || snapshots >= 20)) stop();
       } catch {
         stop();
       }
