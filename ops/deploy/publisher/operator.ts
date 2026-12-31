@@ -148,8 +148,12 @@ function run() {
 }
 
 if (import.meta.main) {
-  let result: ReturnType<typeof publish> = "withheld";
-  try { result = run(); } catch { /* Never expose evidence or subprocess errors. */ }
+  let result: ReturnType<typeof publish>;
+  try {
+    result = run();
+  } catch {
+    result = "withheld";
+  }
   console.log(result);
   process.exitCode = { confirmed: 0, withheld: 1, uncertain: 2 }[result];
 }
