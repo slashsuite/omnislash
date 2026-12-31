@@ -1,4 +1,4 @@
-import { timed } from "../../../apps/cli/test/pg/stall-observer.ts";
+import { activityQuery, observer, schedules, timed } from "../../../apps/cli/test/pg/stall-observer.ts";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { SQL } from "bun";
@@ -334,4 +334,117 @@ test("stage timing preserves results and exceptions without forwarding their con
     ["connect", "begin", undefined], ["connect", "timeout", undefined],
     ["drop", "begin", undefined], ["drop", "error", undefined],
   ]);
+});
+
+test("activity counts isolate active database creation from unrelated and stale IPC waits", async () => {
+  const lease = await freshPgDb();
+  try {
+    const [live] = await lease.sql.unsafe(activityQuery);
+    expect(Number(live.checkpointers)).toBe(1);
+    expect(Number(live.creating)).toBe(0);
+    expect(Number(live.idle)).toBeGreaterThan(0);
+
+    // Use the same filters and projection against deterministic backend snapshots.
+    const snapshot = activityQuery.replace("FROM pg_stat_activity", `FROM (VALUES
+      (1,'client backend','active',' CREATE  DATABASE canary','IPC','CheckpointStart'),
+      (2,'client backend','active','create database canary','IPC','CheckpointDone'),
+      (3,'client backend','active','CREATE DATABASE canary','IPC','CheckpointDone'),
+      (4,'client backend','active','CREATE DATABASE canary','IPC','secret wait'),
+      (5,'client backend','active','SELECT canary','IPC','CheckpointStart'),
+      (6,'client backend','idle','CREATE DATABASE canary','IPC','CheckpointDone'),
+      (7,'checkpointer',NULL,NULL,'IPC','CheckpointDone')
+    ) AS fixture(pid,backend_type,state,query,wait_event_type,wait_event)`);
+    const [counts] = await lease.sql.unsafe(snapshot);
+    expect(Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, Number(v)]))).toEqual({
+      total: 6, active: 5, idle: 1, transaction: 0, lock: 0, lightweight: 0, io: 0, client: 0,
+      ipc: 6, blockers: 0, creating: 4, checkpointStart: 1, checkpointDone: 2, otherIpc: 1, checkpointers: 1,
+    });
+    const [empty] = await lease.sql.unsafe(activityQuery.replace("pid <> pg_backend_pid()", "false"));
+    expect(Object.values(empty).every((n) => Number(n) === 0)).toBe(true);
+  } finally {
+    await lease.release();
+  }
+});
+
+test.skipIf(process.platform !== "linux")("observer deadlines, bounded history and disarm with a controlled boot clock", () => {
+  // Advance only when the child would wait for input. Keep stderr delivery real.
+  const clock = `
+import time, select
+now = 0
+time.clock_gettime = lambda _: now
+real_select = select.select
+def advance(r,w,x,delay):
+    global now
+    if w:
+        return real_select(r,w,x,delay)
+    now += delay
+    return [],[],[]
+select.select = advance
+`;
+  const run = (phase: keyof typeof schedules, complete?: number, overlap = false) => {
+    const frames = [
+      [process.pid, 0, null, null, null, phase, schedules[phase]],
+      ...Array.from({ length: 45 }, (_, i) => [i, "slotConnect", "begin", null, i]),
+      [46, "canary", "begin", null, 46],
+      [47, "connect", "canary", null, 47],
+      [48, "connect", "begin", "canary", 48],
+      ...(complete ? [[complete, "complete", "end", null, null]] : []),
+      ...(overlap ? [[complete, "document", 3000]] : []),
+    ];
+    const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + (complete ? `\nnow = ${complete / 1000}\n` : "") + observer], {
+      stdin: Buffer.from(frames.map((f) => JSON.stringify(f)).join("\n") + "\n"),
+    });
+    expect(child.exitCode).toBe(0);
+    return child.stderr.toString().split("\n").filter(Boolean).map((line) => {
+      expect(line).not.toContain("canary");
+      expect(line.length).toBeLessThanOrEqual(4095);
+      expect(line.startsWith("pg-stall ")).toBe(true);
+      const sample = JSON.parse(line.slice(9));
+      expect(sample).toMatchObject({ pid: null, socket: null, query: null, backends: null });
+      if (overlap && sample.phase === "document") {
+        expect(sample.events).toEqual([]);
+        return sample.at;
+      }
+      expect(sample.phase).toBe(phase);
+      expect(sample.events).toHaveLength(32);
+      expect(sample.pending).toHaveLength(32);
+      return sample.at;
+    });
+  };
+  expect(run("migration")).toEqual([12000, 18000, 20500, 25000, 31000]);
+  expect(run("document")).toEqual([3000]);
+  expect(run("cleanup")).toEqual([3000]);
+  expect(run("export")).toEqual([60000]);
+  expect(run("document", 50)).toEqual([]);
+  expect(run("export", 50)).toEqual([]);
+  expect(run("document", 3100)).toEqual([3100]);
+  expect(run("export", 60100)).toEqual([60100]);
+  expect(run("migration", 1000, true)).toEqual([3000, 12000, 18000, 20500, 25000, 31000]);
+});
+
+test.skipIf(process.platform !== "linux")("a fast migration hands observation to a single lease child", () => {
+  const module = import.meta.resolve("../../../apps/cli/test/pg/stall-observer.ts");
+  const child = Bun.spawnSync([process.execPath, "-e", `
+    import { readFileSync } from "node:fs";
+    import { observe, observeLease } from ${JSON.stringify(module)};
+    const count = () => readFileSync("/proc/thread-self/children", "utf8").trim().split(" ").filter(Boolean).length;
+    observe()();
+    const timer = globalThis.setInterval;
+    let pulse;
+    globalThis.setInterval = (fn, ms) => {
+      pulse = fn;
+      return timer(fn, ms);
+    };
+    const finish = await observeLease("document");
+    console.log(count());
+    // Simulate a timer closing the pipe before the phase finally block runs.
+    const now = performance.now.bind(performance);
+    performance.now = () => now() + 4100;
+    pulse();
+    await finish();
+    console.log(count());
+  `]);
+  expect(child.exitCode).toBe(0);
+  expect(child.stdout.toString().trim()).toBe("1\n0");
+  expect(child.stderr.toString()).toBe("");
 });

@@ -8,11 +8,12 @@
 //
 // The chain is applied exactly the way `applyMigrations` applies the SQLite one: journal order, then one
 // statement per `--> statement-breakpoint` chunk (the ob 223 rule, which survived the move).
+import { timed } from "./stall-observer.ts";
 import type { SQL } from "bun";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { freshPgDb, type PgLease } from "./harness.ts";
+import { freshPgDb, type FreshPgDbOptions, type PgLease } from "./harness.ts";
 import type { PgSchemaSource } from "./schema-source.ts";
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "db", "pg", "migrations");
@@ -54,7 +55,7 @@ const REAL_SCHEMA: PgSchemaSource = {
 		const entries = [...journal().entries].sort((a, b) => a.idx - b.idx);
 		return `pg-chain-${entries[entries.length - 1]?.tag ?? "empty"}`;
 	},
-	apply: applyRecordedChain,
+	apply: (sql) => timed("recorded", () => applyRecordedChain(sql)),
 };
 
 /**
@@ -69,8 +70,8 @@ const REAL_SCHEMA: PgSchemaSource = {
  *
  * `{ ledger: false }` leases the chain without the ledger (see `BARE_CHAIN_SCHEMA`).
  */
-export function leaseRealPgDb(opts: { ledger?: boolean } = {}): Promise<PgLease> {
-	return freshPgDb({ schema: opts.ledger === false ? BARE_CHAIN_SCHEMA : REAL_SCHEMA });
+export function leaseRealPgDb(opts: { ledger?: boolean; observe?: FreshPgDbOptions["observe"] } = {}): Promise<PgLease> {
+	return freshPgDb({ observe: opts.observe, schema: opts.ledger === false ? BARE_CHAIN_SCHEMA : REAL_SCHEMA });
 }
 
 /**
@@ -82,5 +83,5 @@ const BARE_CHAIN_SCHEMA: PgSchemaSource = {
 	get id() {
 		return `${REAL_SCHEMA.id}-bare`;
 	},
-	apply: applyPgChain,
+	apply: (sql) => timed("bare", () => applyPgChain(sql)),
 };
