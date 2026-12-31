@@ -131,7 +131,8 @@ def classify(r, sha, start, finish):
 def completion(command, invocation, request, code, start, finish, now, *, deadline=None):
     ceiling = time.monotonic() + 5
     if deadline is not None:
-        require(type(deadline) in (int, float) and math.isfinite(deadline))
+        require(type(deadline) is int or (type(deadline) is float and math.isfinite(deadline)))
+        require(deadline > 0)
         ceiling = min(ceiling, deadline)
 
     def remaining():
