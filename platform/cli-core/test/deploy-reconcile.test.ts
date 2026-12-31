@@ -1,82 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-
-const script = resolve(import.meta.dir, "../../../ops/deploy/evidence/reconcile.py");
-const sha = "a".repeat(40), previous = "b".repeat(40), invocationId = "c".repeat(32);
-const requestId = "12345678-abcd-4000-8000-123456789abc";
-const unit = "omnislash-deploy.service", time = "2026-01-01T12:00:00.987Z";
-const empty = { build: null, decisionAt: null, journey: null, recording: null, startedAt: null, finishedAt: null };
-const pass = { build: "pass", decisionAt: time, journey: "pass", recording: "recorded", startedAt: time, finishedAt: time };
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-const driver = `
-import runpy, sys, os, json, datetime, fcntl
-module = runpy.run_path(sys.argv[1])
-uid = os.geteuid()
-config = dict(listener=os.path.abspath("listener"), state=os.path.abspath("state"),
-              manager=os.path.abspath("manager"), output=os.path.abspath("output"),
-              owner=uid, recorder=uid, now=datetime.datetime.fromtimestamp(1767268810, datetime.timezone.utc),
-              journal=[sys.executable,"-I","-c",open("reader").read()])
-exec(sys.argv[3])
-print(json.dumps(module["reconcile"](sys.argv[2], **config)))
-`;
-
-function fixture(exit = 0, outcome = "pass") {
-  const root = mkdtempSync(join(tmpdir(), "reconcile-"));
-  roots.push(root);
-  const path = (name: string) => join(root, name);
-  for (const name of ["listener", "state", "manager", "output", "state/deploy-claims", "state/deploy-results"]) {
-    mkdirSync(path(name), { mode: 0o700 });
-  }
-  function put(name: string, value: unknown) {
-    writeFileSync(path(name), typeof value === "string" ? value : JSON.stringify(value), { mode: 0o600 });
-  }
-  const reservation = "listener/" + sha, claim = "state/deploy-claims/" + requestId;
-  const receipt = "state/deploy-results/" + requestId + ".json", manager = "manager/" + invocationId + ".json";
-  const result = "output/" + sha + "-42-2.json";
-  const request = { version: 1, requestId, sha };
-  const push = { ...request, state: "accepted", source: "push", time, runId: 42, attempt: 2 };
-  const record = { version: 1, unit, invocationId, exitCode: "exited", exitStatus: exit,
-    serviceResult: exit === 1 ? "exit-code" : "success", recordedAt: time.slice(0, 19) + "Z" };
-  const data = { version: 1, requestId, invocationId, requestedSha: sha, resolvedSha: sha, servingSha: sha,
-    target: "omnislash", unit, startedAt: time, finishedAt: time, exit, outcome,
-    candidate: { sha, ...pass }, recovery: { outcome: "none", sha: null, ...empty } };
-  const row = { __REALTIME_TIMESTAMP: "1767268800987000", _SYSTEMD_UNIT: unit, _SYSTEMD_INVOCATION_ID: invocationId,
-    MESSAGE: `deploy-complete request=${requestId} exit=${exit}` };
-  const line = JSON.stringify(row) + "\n";
-  put("listener/lock", "");
-  put(reservation, push);
-  put(claim, request);
-  put(receipt, data);
-  put(manager, record);
-  put("journal", line);
-  put("reader", `import sys
-assert sys.argv[1:] == ["--no-pager","--quiet","--output=json","--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
-  "--since=@1767268800","--until=@1767268811","_SYSTEMD_UNIT=${unit}","_SYSTEMD_INVOCATION_ID=${invocationId}"]
-sys.stdout.buffer.write(open("journal", "rb").read())`);
-  function run(decision: string | null, inject = "", pin = sha) {
-    const p = Bun.spawnSync(["python3", "-I", "-c", driver, script, pin, inject], { cwd: root });
-    expect(p.stderr.toString()).toBe("");
-    expect(p.exitCode).toBe(0);
-    const expected = decision && { sha, runId: 42, attempt: 2, decision };
-    expect(JSON.parse(p.stdout.toString())).toEqual(expected);
-    if (decision) {
-      expect(JSON.parse(readFileSync(path(result), "utf8"))).toEqual(expected);
-      expect(readdirSync(path("output"))).toEqual([result.slice(7)]);
-      expect(readFileSync(path(reservation), "utf8")).toBe(JSON.stringify(push));
-    }
-  }
-  function reject(inject = "") {
-    run(null, inject);
-    expect(readdirSync(path("output"))).toEqual([]);
-  }
-  return { path, put, reservation, claim, receipt, manager, result, push, record, data, row, line, run, reject };
-}
+import { expect, test } from "bun:test";
+import { chmodSync, linkSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { empty, fixture, invocationId, outcomes, pass, previous, requestId, sha, time, unit } from "./deploy-reconcile-fixture.ts";
 
 test("equal phase times and a whole-second manager capture survive restart and late arrivals", () => {
   for (const missing of ["manager", "receipt", "claim", "journal"] as const) {
@@ -91,22 +15,7 @@ test("equal phase times and a whole-second manager capture survive restart and l
 });
 
 test("only producer-shaped terminal outcomes reach the hosted vocabulary", () => {
-  // Fixed descriptions from the hosted push check. Recovery still fails the candidate.
-  for (const [decision, outcome, recovery] of [
-    ["stale-pin", "stale", "none"], ["deploy-failed", "setup-error", "failed"],
-    ["deploy-failed", "setup-error", "checkout"], ["smoke-failed", "failed", "unsafe"],
-    ["recovery-failed", "failed", "failed"], ["recovery-verified", "failed", "verified"],
-    ["unresolved", "unverified", "none"],
-  ] as const) {
-    const f = fixture(outcome === "stale" ? 3 : 1, outcome);
-    const candidate = outcome === "failed" ? { ...pass, journey: "fail", recording: "failed" }
-      : outcome === "unverified" ? { ...pass, journey: "error" }
-      : { ...empty, decisionAt: recovery === "checkout" ? null : time };
-    const resolvedSha = outcome === "stale" ? previous : sha;
-    const servingSha = recovery === "verified" ? previous : ["failed", "unverified"].includes(outcome) ? sha : null;
-    const restored = recovery === "verified" ? pass : { ...empty, decisionAt: recovery === "checkout" ? time : null };
-    f.put(f.receipt, { ...f.data, resolvedSha, servingSha, candidate: { sha: resolvedSha, ...candidate },
-      recovery: { outcome: recovery, sha: recovery === "none" ? null : previous, ...restored } });
+  for (const { f, decision } of outcomes()) {
     f.run(decision);
   }
 });

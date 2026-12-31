@@ -1,0 +1,47 @@
+# Offline deployment status publisher
+
+This library has no entry point, network client, key, service or workflow activation.
+The tests supply a synchronous synthetic GitHub transport. Run them from the repository root with
+`bun test platform/cli-core/test/deploy-{publisher,reconcile}.test.ts` on Linux.
+
+## Trust boundary
+
+Call `publish` with a one-shot reconciliation callback and independent trusted operator inputs.
+Only the synced return value of the private reconciler qualifies. A visible output file can
+precede directory sync. Never read that file to authorize a write. The publisher needs no
+checkout, journal, deployment credentials or environment configuration.
+
+- Pin the dedicated App, installation, organization, repository and App bot numeric IDs
+  outside the checkout. Verify the bot separately during installation. Supply a fresh
+  authenticated current main push envelope for the fixed CI workflow on every call to
+  `current`. A changed run or attempt requires its own proof. Missing evidence stays silent.
+- Supply `inventory` as the complete authoritative installation grant with account,
+  suspension, permissions, selection, total count and repositories. This must come from
+  independent operator verification. A narrowed installation token cannot prove the
+  full installation grant. Both must cover only slashsuite/omnislash with commit statuses
+  write and metadata read. The token's repository listing is checked separately.
+- Keep signing outside the library. The clock returns epoch milliseconds and the signer
+  takes App ID and epoch seconds. Reject tokens with more than one hour remaining at receipt.
+  The transport must bound requests and response sizes,
+  reject redirects before following them, never retry writes, return decoded JSON and
+  report pagination accurately in `more`. Never log credentials, bodies or exceptions.
+  The listing must preserve GitHub's newest-first order.
+
+## Persistence and recovery
+
+Use one stable, private, pre-synced local directory (mode 0700, owned by the service,
+trusted parents, Linux procfs) across all invocations. Exclusive creation serializes
+writers per SHA, run and attempt. File and directory sync precede the one status POST.
+Keep all intents permanently, even empty files. Losing or replacing the directory loses
+duplicate protection. No other writer may use the App.
+
+A matching terminal status from the pinned bot confirms publication, including a
+reported deployment failure. Only `verified` produces success. A withheld result
+provides no confirmation. An uncertain result may mean a crash before send, a lost
+response or delayed visibility. Reconcile again for readback only after reservation.
+Never delete an intent or retry a status write to resolve uncertainty. A complete
+bounded lookup is required to establish absence. A newer conflicting status wins.
+
+Provisioning, authenticated inventory, signing, cross-user delivery, staging, live
+push verification and cutover remain operator work. Keep the current fallback under
+one owner until verified handover.
