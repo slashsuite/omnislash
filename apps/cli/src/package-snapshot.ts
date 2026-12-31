@@ -97,7 +97,6 @@ function snapshotOwner(s: Store, releaseId: string, key: string, seq: number) {
     eq(owner.display_name, trackerNames[reserved]), eq(owner.kind, "side"), eq(owner.status, "active"),
     isNull(owner.team_name), isNull(owner.key), isNull(owner.git_remote),
   ));
-  // Count every plan across releases, including rows with no usable project.
   const planning = s.q.select({ id: min(item.project_id) }).from(d)
     .leftJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, key))
     .having(and(eq(count(item.project_id), count()), eq(min(item.project_id), max(item.project_id))));

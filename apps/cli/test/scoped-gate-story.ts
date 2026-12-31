@@ -134,7 +134,9 @@ async function crossedDocuments(s: Store, personId: number) {
   await s.q.update(item).set({ type: "task" }).where(eq(item.id, test.doc));
   await hidden();
   await s.q.update(item).set({ type: "reference" }).where(eq(item.id, test.doc));
-  await s.q.update(initiatives).set({ workspace: "live", seq: 2 }).where(eq(initiatives.key, test.code));
+  await s.q.update(initiatives).set({ seq: 2 }).where(eq(initiatives.key, test.code));
+  expect((await history())[1]?.doc_ref).toBe(test.ref);
+  await s.q.update(initiatives).set({ workspace: "live" }).where(eq(initiatives.key, test.code));
   await hidden();
   await s.q.update(initiatives).set({ workspace: "test", seq: 1 }).where(eq(initiatives.key, test.code));
   await s.q.update(release).set({ seq: 2 }).where(eq(release.id, test.releaseId));
