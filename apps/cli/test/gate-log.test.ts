@@ -210,7 +210,7 @@ from pathlib import Path
 assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0 # PR_SET_CHILD_SUBREAPER
 out = Path(os.environ["OUT"])
 err = out / "stderr"
-p = subprocess.Popen(["bun", sys.argv[1], "gate", "run", "--json"], start_new_session=True,
+p = subprocess.Popen(["bun", sys.argv[1], "gate", "run"], start_new_session=True,
                      stdout=(out / "stdout").open("wb"), stderr=err.open("wb"))
 group = p.pid
 verified = os.getpgid(group) == os.getsid(group) == group != os.getpgrp()
@@ -226,21 +226,37 @@ def reap():
         return True
 try:
     assert verified
+    phase = sys.argv[3]
+    summary = out / "summary"
     for _ in range(500):
-        if any(line.startswith("pg-stall-live ") for line in err.read_text().splitlines(keepends=True) if line.endswith("\\n")):
-            break
-        if p.poll() is not None:
+        live = err.read_text()
+        if p.poll() is not None or ((out / "waiting").exists() and
+            (phase == "other" or ("pg-progress-live " in live and (phase != "test" or "pg-stall-live " in live)))):
             break
         time.sleep(.02)
-    live = err.read_text()
-    assert (out / "waiting").exists() and (out / "summary").stat().st_size, live
-    samples = [json.loads(line.removeprefix("pg-stall-live ")) for line in live.splitlines() if line.startswith("pg-stall-live ")]
-    assert samples == [json.loads(sys.argv[3])], live
+    assert (out / "waiting").exists(), live
+    if phase == "other":
+        assert not summary.read_text() and "pg-progress-live " not in live
+    else:
+        snapshots = [json.loads(line.removeprefix("pg-progress-live ")) for line in live.splitlines() if line.startswith("pg-progress-live ")]
+        assert len(snapshots) == 1 and snapshots[0]["runner"] == phase, (live, summary.read_text())
+        assert "canary" not in live and "canary" not in summary.read_text()
+        if phase == "test":
+            raw = [json.loads(line[9:]) for line in summary.read_text().splitlines() if line.startswith("pg-stall ")]
+            assert len(raw) == 1 and raw[0]["phase"] == "document" and raw[0]["at"] >= 3000
+            samples = [json.loads(line.removeprefix("pg-stall-live ")) for line in live.splitlines() if line.startswith("pg-stall-live ")]
+            assert samples == [{k:raw[0][k] for k in sys.argv[4].split()}]
+            assert "pg-progress observer ready" in summary.read_text()
     assert "buffered-marker" not in live, live
     assert p.poll() is None
     if sys.argv[2] != "cancel":
         (out / "go").touch()
         assert p.wait(timeout=5) == int(sys.argv[2])
+        if phase == "acquired":
+            assert "pg-progress runner error 0" in summary.read_text()
+        if phase == "drain":
+            assert all("pg-progress runner " + stage + " 1" in summary.read_text()
+                       for stage in ("between", "shutdown", "finished"))
 finally:
     for sig in (signal.SIGTERM, signal.SIGKILL):
         if reap():
@@ -259,37 +275,76 @@ finally:
     assert reap(), "fixture descendant survived"
 `;
 
-for (const outcome of ["0", "1", "cancel"]) {
-  test.skipIf(process.platform !== "linux")(`live sample before buffered Moon task finishes (${outcome})`, async () => {
+for (const [phase, outcome] of [
+  ["enter", "0"], ["acquired", "1"], ["test", "cancel"], ["drain", "0"], ["other", "0"],
+] as const) {
+  test.skipIf(process.platform !== "linux")(`buffered Moon progress during ${phase} (${outcome})`, async () => {
+    const project = phase === "other" ? "other" : "cli-db";
     mkdirSync(join(dir, ".moon"));
-    writeFileSync(join(dir, ".moon/workspace.yml"), "projects: {fixture: '.'}\ntelemetry: false\n");
-    writeFileSync(join(dir, "moon.yml"), "tasks:\n  check:\n    command: 'bash worker'\n");
-    writeFileSync(join(dir, "worker"), `set -eu
-echo buffered-marker >&2
-touch "$OUT/waiting"
-printf '%s' '${frame()}' >> "$GITHUB_STEP_SUMMARY"
-for ((i=0;i<750;i++)); do
-  if test -e "$OUT/go"; then exit ${outcome === "1" ? 1 : 0}; fi
-  sleep .02
-done
-exit 2`);
-    steps(["moon", '"$MOON_BIN_FIXTURE" run --output-style buffer :check']);
+    writeFileSync(join(dir, ".moon/workspace.yml"), `projects: {${project}: '.'}\ntelemetry: false\n`);
+    writeFileSync(join(dir, "moon.yml"), "tasks: {test: {command: 'bun test'}}\n");
+    const pg = join(import.meta.dir, "pg");
+    writeFileSync(join(dir, "bunfig.toml"), `[test]
+preload = ["./setup.ts", "${pg}/warm.ts"]`);
+    writeFileSync(join(dir, "setup.ts"), `
+      import { mock } from "bun:test";
+      import { existsSync, writeFileSync } from "node:fs";
+      const { OUT, GITHUB_STEP_SUMMARY } = process.env;
+      const phase = "${phase}";
+      console.error("buffered-marker");
+      if (process.env.MOON_TARGET !== "${project}:test" || process.env.MOON_PROJECT_ID !== "${project}" ||
+          process.env.MOON_TASK_ID !== "test") throw Error("wrong task");
+      // Expose only the phase under test to the first poll, regardless of startup latency.
+      if (phase !== "enter" && phase !== "other") process.env.GITHUB_STEP_SUMMARY = OUT + "/missing";
+      const enable = name => { if (name === phase) process.env.GITHUB_STEP_SUMMARY = GITHUB_STEP_SUMMARY };
+      export async function hold(name) {
+        if (phase !== name) return;
+        writeFileSync(OUT + "/waiting", "");
+        for (let i = 0; i < 750; i++) {
+          if (existsSync(OUT + "/go")) return;
+          await Bun.sleep(20);
+        }
+        throw Error("fixture deadline");
+      }
+      mock.module("${pg}/cluster.ts", () => ({ sweepStalePgClusters() {} }));
+      mock.module("${pg}/real-schema.ts", () => ({ async leaseRealPgDb() {
+        await hold("enter");
+        enable("acquired");
+        return { async release() { await hold("acquired"); ${outcome === "1" ? 'throw Error("canary")' : ""} } };
+      }}));
+      mock.module("${pg}/harness.ts", () => ({ releasePgLeases: () => hold("drain"), stopPgHarness() {} }));
+      (await import("${pg}/hooks.ts")).installPgTestHooks();
+      export { enable };
+    `);
+    writeFileSync(join(dir, "worker.test.ts"), `
+      import { test } from "bun:test";
+      import { enable, hold } from "./setup.ts";
+      import { observeLease } from "${pg}/stall-observer.ts";
+      enable("test");
+      test("canary", async () => {
+        const finish = await observeLease("document");
+        try { await hold("test"); await hold("other"); }
+        finally { await finish(); }
+        enable("drain");
+      }, 18000);
+    `);
+    steps(["moon", `bunx moon run --output-style buffer ${project}:test`]);
+    symlinkSync(join(import.meta.dir, "../../../node_modules"), join(dir, "node_modules"));
     const summary = join(out, "summary");
     writeFileSync(summary, "");
-    const proc = Bun.spawn(["/usr/bin/python3", "-I", "-c", supervise, CLI, outcome, JSON.stringify(safe)], {
+    const proc = Bun.spawn(["/usr/bin/python3", "-I", "-c", supervise, CLI, outcome, phase, Object.keys(safe).join(" ")], {
       cwd: dir, stderr: "pipe", env: {
         PATH: process.env.PATH, HOME: out, OUT: out, MOON_OFFLINE: "true",
-        MOON_BIN_FIXTURE: join(import.meta.dir, "../../../node_modules/.bin/moon"),
-        GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash", GITHUB_STEP_SUMMARY: summary,
+        ...hosted, GITHUB_STEP_SUMMARY: summary,
       },
     });
     const error = await new Response(proc.stderr).text();
     if (await proc.exited) throw new Error(error);
     if (outcome !== "cancel") {
-      expect(JSON.parse(readFileSync(join(out, "stdout"), "utf8"))).toMatchObject({
-        ok: outcome === "0", steps: [{ name: "moon", code: Number(outcome) }],
-      });
-      expect(readFileSync(join(out, "stderr"), "utf8")).toContain("buffered-marker");
+      const stderr = readFileSync(join(out, "stderr"), "utf8");
+      expect(stderr).toContain("buffered-marker");
+      if (outcome === "1") expect(stderr).toContain("canary");
+      if (phase === "other") expect(readFileSync(summary, "utf8")).toBe("");
     }
   }, 22000);
 }
@@ -339,6 +394,55 @@ describe("step summary tail", () => {
       ].map((row) => "pg-stall-live " + JSON.stringify(row) + "\n"));
     } finally {
       stop();
+    }
+  });
+
+  test("coalesces progress, ages unchanged input and never catches up in bursts", () => {
+    writeFileSync(path, "");
+    let now = 0;
+    const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect, () => now);
+    const poll = (ms: number) => { now = ms; jest.advanceTimersByTime(250); };
+    const snapshot = () => JSON.parse(lines.at(-1)!.slice("pg-progress-live ".length));
+    try {
+      append("pg-progress observer canary\npg-progress runner test 100000\npg-progress runner test -1\n"
+        + "pg-progress observer ready " + "x".repeat(5000) + "\npg-progress runner te");
+      expect(lines).toEqual([]);
+      append("st 4\npg-progress observer ready\npg-progress runner drain 4\n");
+      expect(snapshot()).toEqual({ runner: "drain", ordinal: 4, observer: "ready", ageSeconds: 0, exhausted: false });
+      poll(89999);
+      expect(lines).toHaveLength(1);
+      poll(90000);
+      expect(snapshot().ageSeconds).toBe(90);
+      poll(180000);
+      expect(snapshot().ageSeconds).toBe(180);
+      append("pg-progress observer exhausted\n");
+      poll(900000);
+      poll(900001);
+      expect(lines).toHaveLength(4);
+      expect(snapshot()).toMatchObject({ runner: "drain", exhausted: true, ageSeconds: 720 });
+      for (let i = 1; i <= 22; i++) poll(900000 + i * 90000);
+      expect(lines).toHaveLength(20);
+      append(frame());
+      expect(lines.at(-1)).toStartWith("pg-stall-live ");
+    } finally { stop(); }
+  });
+
+  test("fragmented progress reserves exactly its own input without extending the stall boundary", () => {
+    const marker = "pg-progress runner between 1234\n";
+    const budget = 256 * 1024;
+    const full = marker.repeat(budget / marker.length);
+    expect(full.length).toBe(budget);
+    for (const extra of ["", marker]) {
+      writeFileSync(path, "");
+      lines = [];
+      const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect);
+      try {
+        append(full.slice(0, 7));
+        append(full.slice(7) + extra + "x".repeat(1024 * 1024 - frame().length - 1) + "\n" + frame() + frame());
+        jest.advanceTimersByTime(6000);
+        expect(lines[0]).toStartWith("pg-progress-live ");
+        expect(lines.filter(line => line.startsWith("pg-stall-live "))).toHaveLength(extra ? 0 : 1);
+      } finally { stop(); }
     }
   });
 
