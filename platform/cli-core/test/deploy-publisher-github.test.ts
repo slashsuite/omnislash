@@ -110,7 +110,7 @@ test("incomplete, stale, ambiguous or foreign evidence never reaches signing", a
   for (const responses of [
     [wire("PRIVATE", "", 429)], [{ ...tip, ref: "refs/heads/other" }], [{ ...tip, object: { type: "tag", sha } }],
     [tip, runs, { ...tip, object: { type: "commit", sha: "b".repeat(40) } }],
-    [tip, { ...runs, total_count: 3 }], [tip, { total_count: 0, workflow_runs: [] }],
+    [tip, { ...runs, total_count: 3 }, tip], [tip, { total_count: 0, workflow_runs: [] }],
     ...[{ run_attempt: 3 }, { id: older.id }, { run_number: older.run_number }, { workflow_id: 1 },
       { run_number: 1e18 }, { head_repository: other }, { repository: { ...repository, id: 14 } },
       { head_sha: sha.toUpperCase() }, { path: "elsewhere" }].map(change =>
@@ -175,37 +175,59 @@ test("reject redirects, invalid JSON, incomplete and oversized data without diag
   }
 });
 
-test("a parseable prefix cannot authorize publication without complete, clean child capture", async () => {
-  const helper = source("github_http.py");
-  for (const fault of [
-    'sys.stdout.buffer.write((len(payload)+1).to_bytes(4, "big")+payload); return',
-    'sys.stdout.buffer.write(frame+b"x"); return',
-    'sys.stdout.buffer.write(frame+b"x"*(2**21)); return',
-    'sys.stderr.write("PRIVATE")',
-    'sys.stdout.buffer.write(frame); sys.exit(3)',
-    'sys.stdout.buffer.write(frame); sys.stdout.buffer.flush(); os.kill(os.getpid(), 9)',
-    'sys.stdout.buffer.write(frame); sys.stdout.buffer.flush(); import time; time.sleep(5); return',
-  ]) {
-    const broken = helper.replace("    require(len(payload)", '    frame = len(payload).to_bytes(4, "big")+payload\n    ' +
-      fault + "\n    require(len(payload)");
-    const h = await setup(current, s => fault.includes("sleep") ? s.replace("10_000", "500") : s, broken);
-    const start = performance.now();
-    expect(h.execute()).toBe("withheld");
-    expect(performance.now() - start).toBeLessThan(4000);
-    expect(h.calls().split("GET ")).toHaveLength(2);
-    expect(h.signed()).toBe(0);
-    expect(h.calls()).not.toContain("POST");
+test("chunked JSON needs complete delimiters, final blank line and bounded chunks", async () => {
+  const chunked = (body: string) => Buffer.from("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + body);
+  const valid = "1\r\n[\r\n1\r\n]\r\n0\r\n\r\n";
+  const h = await setup([chunked(valid)]);
+  expect(h.request(get).body).toEqual([]);
+  for (const body of [valid.slice(0, -2), valid.replace("[\r\n", "[xx"), "200001\r\n"]) {
+    const broken = await setup([chunked(body)]);
+    expect(() => broken.request(get)).toThrow("GitHub request rejected");
   }
 });
 
-test("missing capture and uncertain exit indicators fail closed", async () => {
-  for (const change of ["delete result.stdout", "delete result.stderr", "delete result.success",
-    "delete result.exitedDueToTimeout", "delete result.exitedDueToMaxBuffer",
-    "result.exitedDueToMaxBuffer = true", "result.exitedDueToTimeout = true"]) {
-    const h = await setup(current, s => s.replace("const { stdout, stderr }", change + "; const { stdout, stderr }"));
-    expect(h.execute()).toBe("withheld");
-    expect(h.calls().split("GET ")).toHaveLength(2);
-    expect(h.signed()).toBe(0);
-    expect(h.calls()).not.toContain("POST");
-  }
-});
+const faults = {
+  truncated: 'sys.stdout.buffer.write((len(payload)+1).to_bytes(4, "big")+payload); return',
+  trailing: 'sys.stdout.buffer.write(frame+b"x"); return',
+  overflow: 'sys.stdout.buffer.write(frame+b"x"*(2**21)); return',
+  noisy: 'sys.stderr.write("PRIVATE")',
+  abnormal: 'sys.stdout.buffer.write(frame); sys.exit(3)',
+  signal: 'sys.stdout.buffer.write(frame); sys.stdout.buffer.flush(); os.kill(os.getpid(), 9)',
+  timeout: 'sys.stdout.buffer.write(frame); sys.stdout.buffer.flush(); import time; time.sleep(5); return',
+  stdout: "delete result.stdout",
+  stderr: "delete result.stderr",
+  success: "delete result.success",
+  deadline: "delete result.exitedDueToTimeout",
+  bound: "delete result.exitedDueToMaxBuffer",
+  exceeded: "result.exitedDueToMaxBuffer = true",
+  expired: "result.exitedDueToTimeout = true",
+};
+
+for (const [name, fault] of Object.entries(faults)) {
+  test("invalid capture prevents signing and cannot replay a status write: " + name, async () => {
+    function inject(write: boolean) {
+      const helper = source("github_http.py");
+      const condition = write ? 'decode(raw)["path"] == "' + status + '"' : "True";
+      const broken = fault.includes("result.") ? helper : helper.replace("    require(len(payload)",
+        '    frame = len(payload).to_bytes(4, "big")+payload\n    if ' + condition + ':\n        ' + fault +
+        "\n    require(len(payload)");
+      return setup(write ? [...before, ...current, row, ...before] : current, s => {
+        if (name === "timeout") return s.replace("10_000", "500");
+        if (!fault.includes("result.")) return s;
+        const guard = write ? 'if (path === "' + status + '") ' : "";
+        return s.replace("const { stdout, stderr }", guard + fault + "; const { stdout, stderr }");
+      }, broken);
+    }
+    const initial = await inject(false);
+    expect(initial.execute()).toBe("withheld");
+    expect(initial.calls().split("GET ")).toHaveLength(2);
+    expect(initial.signed()).toBe(0);
+    expect(initial.calls()).not.toContain("POST");
+    const post = await inject(true);
+    expect(post.execute()).toBe("uncertain");
+    expect(post.calls().match(/ HTTP\/1.1/g)).toHaveLength(10);
+    expect(post.execute()).toBe("uncertain");
+    expect(post.calls().match(/ HTTP\/1.1/g)).toHaveLength(16);
+    expect(post.calls().split("POST " + status)).toHaveLength(2);
+  });
+}

@@ -59,6 +59,22 @@ def pagination(headers, path, repository_id):
     return "next" in pages
 
 
+def read_chunks(stream):
+    # HTTPResponse.read tolerates EOF before the trailer terminator. Accept
+    # only simple chunks with exact delimiters and an empty trailer section.
+    data = bytearray()
+    while True:
+        line = stream.readline(32)
+        require(re.fullmatch(rb"[0-9a-fA-F]+\r\n", line))
+        size = int(line, 16)
+        require(size <= LIMIT - len(data))
+        chunk = stream.read(size)
+        require(len(chunk) == size and stream.read(2) == b"\r\n")
+        if not size:
+            return data
+        data.extend(chunk)
+
+
 def fetch(request):
     path = request["path"]
     headers = {"Accept": "application/vnd.github+json",
@@ -84,11 +100,11 @@ def fetch(request):
                 require(not transfers and len(lengths) == 1 and re.fullmatch("[0-9]+", lengths[0]))
                 size = int(lengths[0])
                 require(0 < size <= LIMIT)
+                raw = response.read(size)
+                require(len(raw) == size)
             else:
                 require(transfers == ["chunked"] and response.chunked)
-                size = None
-            raw = response.read(LIMIT + 1)
-            require(len(raw) <= LIMIT and (size is None or len(raw) == size))
+                raw = read_chunks(response.fp)
             return {"status": response.status, "more": more, "body": decode(raw)}
     finally:
         connection.close()
