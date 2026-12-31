@@ -197,11 +197,15 @@ const sample = {
   backends: null, pulse: 250, memoryDeltaBytes: null, oomDelta: null, oomKillDelta: null,
   pending: [[42, "slotConnect", 12345]], events: [[42, "slotConnect", "begin", 12345]], lifecycle: {},
 };
+const safe = {
+  phase: "migration", at: 12000, end: 12001, pulse: 250, present: null, socket: null, query: null,
+  backends: null, pending: [[42, "slotConnect"]],
+};
 const frame = (fields = {}) => "pg-stall " + JSON.stringify({ ...sample, ...fields }) + "\n";
 
 // Reap even grandchildren on cancellation. Only the disposable gate gets a new session.
 const supervise = `
-import ctypes, os, signal, subprocess, sys, time
+import ctypes, json, os, signal, subprocess, sys, time
 from pathlib import Path
 assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0 # PR_SET_CHILD_SUBREAPER
 out = Path(os.environ["OUT"])
@@ -223,15 +227,16 @@ def reap():
 try:
     assert verified
     for _ in range(500):
-        if "pg-stall-live " in err.read_text():
+        if any(line.startswith("pg-stall-live ") for line in err.read_text().splitlines(keepends=True) if line.endswith("\\n")):
             break
         if p.poll() is not None:
             break
         time.sleep(.02)
     live = err.read_text()
     assert (out / "waiting").exists() and (out / "summary").stat().st_size, live
-    assert "pg-stall-live " in live, live
-    assert "buffered-marker" not in live and "12345" not in live.split("pg-stall-live ")[1].splitlines()[0], live
+    samples = [json.loads(line.removeprefix("pg-stall-live ")) for line in live.splitlines() if line.startswith("pg-stall-live ")]
+    assert samples == [json.loads(sys.argv[3])], live
+    assert "buffered-marker" not in live, live
     assert p.poll() is None
     if sys.argv[2] != "cancel":
         (out / "go").touch()
@@ -271,7 +276,7 @@ exit 2`);
     steps(["moon", '"$MOON_BIN_FIXTURE" run --output-style buffer :check']);
     const summary = join(out, "summary");
     writeFileSync(summary, "");
-    const proc = Bun.spawn(["/usr/bin/python3", "-I", "-c", supervise, CLI, outcome], {
+    const proc = Bun.spawn(["/usr/bin/python3", "-I", "-c", supervise, CLI, outcome, JSON.stringify(safe)], {
       cwd: dir, stderr: "pipe", env: {
         PATH: process.env.PATH, HOME: out, OUT: out, MOON_OFFLINE: "true",
         MOON_BIN_FIXTURE: join(import.meta.dir, "../../../node_modules/.bin/moon"),
@@ -329,10 +334,6 @@ describe("step summary tail", () => {
       append(valid.slice(0, -1));
       expect(lines).toEqual([]);
       append("\n" + frame({ pulse: null }) + frame({ pulse: 0, present: true, socket: "ok", query: "ok", backends: totals }));
-      const safe = {
-        phase: "migration", at: 12000, end: 12001, pulse: 250, present: null, socket: null, query: null,
-        backends: null, pending: [[42, "slotConnect"]],
-      };
       expect(lines).toEqual([
         safe, { ...safe, pulse: null }, { ...safe, pulse: 0, present: true, socket: "ok", query: "ok", backends: totals },
       ].map((row) => "pg-stall-live " + JSON.stringify(row) + "\n"));

@@ -1,7 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readSync, writeSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
-// The observer lives in the test harness. Keep its wire vocabulary out of arbitrary summary text.
 const stages = new Set([
   "templateCreate", "templateConnect", "apply", "recorded", "bare", "cached",
   "slotCreate", "slotConnect", "rollback", "session", "terminate", "shape", "seed",
@@ -62,7 +61,6 @@ function project(line: string) {
   }) + "\n";
 }
 
-// Best effort only. Keep the original descriptor across polls, even if the path is replaced.
 export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line: string) => writeSync(2, line)) {
   let fd: number | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -109,7 +107,6 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
         if (readSync(fd, buf, 0, length, offset) !== length) return stop();
         offset += length;
         remaining -= length;
-        // The observer encodes ASCII JSON. Drop a bad or overlong record through its delimiter.
         for (const part of buf.toString("latin1", 0, length).split(/(?<=\n)/)) {
           if (line.length + part.length > 4096 || /[\x80-\xff]/.test(part)) skip = true;
           if (!skip) line += part;
