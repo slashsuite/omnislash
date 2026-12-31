@@ -141,7 +141,8 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
     const limit = schedule[schedule.length - 1]! + 1000;
     let leaseLimit = 0;
     let count = 0;
-    const reaped = child.exited.then(idle, idle);
+    let clockRejected = false;
+    const reaped = child.exited.then(code => { clockRejected = code === 65; }, idle);
     const close = (reason: Observer = "disarm") => {
       if (emit !== send) return reaped;
       clearInterval(pulse);
@@ -150,7 +151,10 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       attach = undefined;
       observedPid = undefined;
       try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* already closed */ }
-      retiring = reaped.finally(() => { mark(reason); retiring = undefined; });
+      retiring = reaped.then(() => {
+        if (!clockRejected) mark(reason);
+        retiring = undefined;
+      });
       return retiring;
     };
     const write = (fields: unknown[]) => {
@@ -413,6 +417,7 @@ def run():
     if not -35 <= elapsed() < limit:
         if report == [True]:
             append(b"pg-progress observer clock\n")
+            os._exit(65)
         return
     if report == [True]:
         append(b"pg-progress observer ready\n")

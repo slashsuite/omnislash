@@ -249,7 +249,10 @@ try:
             assert "pg-progress observer ready" in summary.read_text()
     assert "buffered-marker" not in live, live
     assert p.poll() is None
-    if sys.argv[2] != "cancel":
+    if sys.argv[2] == "cancel":
+        os.killpg(group, signal.SIGTERM)
+        assert p.wait(timeout=5) == -signal.SIGTERM
+    else:
         (out / "go").touch()
         assert p.wait(timeout=5) == int(sys.argv[2])
         if phase == "acquired":
@@ -257,6 +260,11 @@ try:
         if phase == "drain":
             assert all("pg-progress runner " + stage + " 1" in summary.read_text()
                        for stage in ("between", "shutdown", "finished"))
+    for _ in range(300):
+        if reap():
+            break
+        time.sleep(.01)
+    assert reap(), "descendant still running before fallback cleanup"
 finally:
     for sig in (signal.SIGTERM, signal.SIGKILL):
         if reap():
@@ -294,7 +302,6 @@ preload = ["./setup.ts", "${pg}/warm.ts"]`);
       console.error("buffered-marker");
       if (process.env.MOON_TARGET !== "${project}:test" || process.env.MOON_PROJECT_ID !== "${project}" ||
           process.env.MOON_TASK_ID !== "test") throw Error("wrong task");
-      // Expose only the phase under test to the first poll, regardless of startup latency.
       if (phase !== "enter" && phase !== "other") process.env.GITHUB_STEP_SUMMARY = OUT + "/missing";
       const enable = name => { if (name === phase) process.env.GITHUB_STEP_SUMMARY = GITHUB_STEP_SUMMARY };
       export async function hold(name) {
@@ -444,6 +451,21 @@ describe("step summary tail", () => {
         expect(lines.filter(line => line.startsWith("pg-stall-live "))).toHaveLength(extra ? 0 : 1);
       } finally { stop(); }
     }
+  });
+
+  test("unusable progress capacity is exhausted even with a byte left", () => {
+    writeFileSync(path, "");
+    let now = 0;
+    const stop = watchPgStalls("moon", { ...hosted, GITHUB_STEP_SUMMARY: path }, collect, () => now);
+    try {
+      append("pg-progress runner between 1234\n".repeat(8191) + "pg-progress runner between 123\n"
+        + "pg-progress observer ready\n" + frame());
+      jest.advanceTimersByTime(1500);
+      expect(lines.at(-1)).toStartWith("pg-stall-live ");
+      now = 90000;
+      jest.advanceTimersByTime(250);
+      expect(lines.at(-1)).toContain('"exhausted":true');
+    } finally { stop(); }
   });
 
   test("per-turn and cumulative input limits, truncation and failed writes stop polling", () => {

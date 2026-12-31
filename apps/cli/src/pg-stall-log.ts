@@ -110,7 +110,7 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
       }
       if (child) state.observer = child[1]!;
       progress -= line.length;
-      state.exhausted ||= !progress || state.runner === "exhausted" || state.observer === "exhausted";
+      state.exhausted ||= progress < "pg-progress observer exit\n".length || state.runner === "exhausted" || state.observer === "exhausted";
       last = now();
       return true;
     }

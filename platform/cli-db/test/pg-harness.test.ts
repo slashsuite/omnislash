@@ -370,7 +370,13 @@ test("activity counts isolate active database creation from unrelated and stale 
 test.skipIf(process.platform !== "linux")("observer deadlines, bounded history and disarm with a controlled boot clock", () => {
   // Advance only when the child would wait for input. Keep stderr delivery real.
   const clock = `
-import time, select
+import time, select, os
+real_write = os.write
+def write(fd, line):
+    if line.startswith(b"pg-progress "):
+        raise OSError()
+    return real_write(fd, line)
+os.write = write
 now = 0
 time.clock_gettime = lambda _: now
 real_select = select.select
@@ -394,7 +400,7 @@ select.select = advance
       return line.length;
     });
     const frames = [
-      [process.pid, 0, null, null, summary, phase, schedules[phase]],
+      [process.pid, 0, null, null, summary, phase, schedules[phase], true],
       ...Array.from({ length: 45 }, (_, i) => [i, "slotConnect", "begin", null, i]),
       [46, "canary", "begin", null, 46],
       [47, "connect", "canary", null, 47],
@@ -494,6 +500,11 @@ test.skipIf(process.platform !== "linux")("observer startup, reuse, failures and
         stdin: { write() { throw Error("canary"); }, end() {} },
       });
       await observe()();
+      Bun.spawn = (args, opts) => {
+        args[4] = args[4].replace("if not -35 <= elapsed() < limit:", "if True:");
+        return spawn(args, opts);
+      };
+      await observe()();
       let proc;
       Bun.spawn = (...args) => proc = spawn(...args);
       const finish = observe();
@@ -516,7 +527,7 @@ test.skipIf(process.platform !== "linux")("observer startup, reuse, failures and
     const lines = readFileSync(summary, "utf8").trimEnd().split("\n");
     const events = lines.filter(line => line.startsWith("pg-progress observer "));
     expect(events.map(line => line.split(" ")[2]).filter(event => event !== "ready")).toEqual([
-      "attempt", "clock", "attempt", "spawn", "attempt", "pipe", "attempt", "attempt", "busy",
+      "attempt", "clock", "attempt", "spawn", "attempt", "pipe", "attempt", "clock", "attempt", "attempt", "busy",
       "reuse", "disarm", "disarm", "attempt", "exit",
     ]);
     expect(events).toContain("pg-progress observer ready");
