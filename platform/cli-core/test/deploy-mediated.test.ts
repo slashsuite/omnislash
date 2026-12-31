@@ -14,7 +14,7 @@ function exercise(cases: string, f = fixture()) {
 }
 
 const setup = String.raw`
-import errno, fcntl, json, os, select, signal, shutil, socket, sys, time, traceback
+import errno, fcntl, json, os, select, signal, shutil, socket, struct, sys, time, traceback
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,6 +61,12 @@ def locked():
         raise AssertionError("lock released early")
 
 def serve(role, fault, conn):
+    if supervised:
+        # Popen returns before capture writes stdin, and read connects only after EOF.
+        pid, _, _ = struct.unpack("iII", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        assert pid == int(Path("launched").read_text())
+        roles.clear()
+        roles[pid] = 101
     roles[os.getpid()] = 303 if fault == "shared" else role
     module = l if role == 202 else r
     module.authenticate = auth
@@ -70,6 +76,8 @@ def serve(role, fault, conn):
             locked()
             phase = "ready" if packet == b"READY" else ("listener" if role == 202 else "manager")
             if fault == phase:
+                if supervised:
+                    Path("dropped").touch()
                 raise OSError
             if phase == "listener" and fault == "swap":
                 replace(result)
@@ -96,7 +104,7 @@ def reap(pid, abort):
         assert child == pid
         if not abort:
             assert status == 0, status
-    del roles[pid]
+    roles.pop(pid, None)
 
 def endpoint(stack, role, fault, private, inherited=()):
     path = Path(str(role)).absolute()
@@ -162,7 +170,7 @@ def read_pipe(client, manager, deadline, **args):
             sender.write(reader_input.encode((sha+"\n").encode(), deadline))
         return reader_input.read(stream, listener_path=client, manager_path=manager, **args)
 
-private = False
+private = supervised = False
 now = datetime.fromtimestamp(1767268810, timezone.utc)
 journal = [sys.executable, "-I", "-c", Path("reader").read_text()]
 complete = ["journal", "prepare", "PRELINK", "READY", "link", "file", "directory",
@@ -174,6 +182,8 @@ def run(fault="", decision=None, **changes):
         with ExitStack() as servers:
             client = endpoint(servers, 202, fault, private)
             manager = endpoint(servers, 303, fault, private, () if private else (client,))
+            if supervised:
+                return supervise(client, manager, fault)
             return transact(client, manager, fault, decision, changes)
     finally:
         assert set(os.listdir("/proc/self/fd")) == before
@@ -371,3 +381,146 @@ assert not result.exists()
 run(decision="verified")
 `);
 });
+
+const supervised = String.raw`
+private = supervised = True
+root = Path.cwd()
+Path("publisher").mkdir()
+shutil.copyfile(source.parent/"publisher/client.py", "publisher/client.py")
+code = (source/"supervisor.py").read_text()
+(package/"supervisor.py").write_text(code.replace('"/usr/local/lib/omnislash-deploy"', repr(str(root))))
+
+adapter = r'''
+import json, os, signal, stat, sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+assert sys.flags.isolated and sys.flags.dont_write_bytecode
+assert os.getcwd() == "/" and sys.argv == [__file__]
+assert "FIXTURE_CANARY" not in os.environ
+root = Path(__file__).parents[1]
+os.chdir(root)
+sys.path.insert(0, str(root))
+from evidence import reader_input, mediated, manager_source
+
+roles[os.getpid()] = 101
+manager_source.mapped = lambda pid, pin: os.getuid() if roles.get(pid) == pin else -1
+completion = mediated.completion
+def observe(*args, **kwargs):
+    completion(*args, **kwargs)
+    Path("completed").write_text(kwargs["deadline"].hex())
+    if stall:
+        # Only the descendant keeps capture waiting for EOF while the leader stalls.
+        signal.alarm(3)
+        if not os.fork():
+            signal.alarm(3)
+            assert stat.S_ISFIFO(os.fstat(1).st_mode)
+            Path("descendant").write_text(str(os.getpid()))
+        else:
+            os.close(1)
+            os.close(2)
+        signal.pause()
+        os._exit(2)
+
+mediated.completion = observe
+answer = reader_input.read(sys.stdin.buffer, listener_path=client, manager_path=manager,
+    reader=101, owner=202, recorder=303, output=str(root/"output"),
+    now=datetime.fromtimestamp(1767268810, timezone.utc), journal=journal)
+if type(answer) is not dict or answer.keys() != {"attempt", "decision", "runId", "sha"}:
+    sys.exit(1)
+sys.stdout.buffer.write(json.dumps(answer, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii") + b"\n")
+'''
+
+def decide(fault):
+    from evidence import supervisor
+    assert supervisor.LIB == str(root)
+    os.environ["FIXTURE_CANARY"] = "present"
+    launch = supervisor.subprocess.Popen
+    children = []
+    def observe(*args, **kwargs):
+        proc = launch(*args, **kwargs)
+        children.append(proc)
+        Path("launched").write_text(str(proc.pid))
+        return proc
+
+    read = os.read
+    captured = bytearray()
+    def observe_read(fd, size):
+        data = read(fd, size)
+        if children:
+            captured.extend(data)
+        return data
+
+    deadline = time.monotonic() + (1 if fault == "stall" else 3)
+    request = reader_input.encode((sha+"\n").encode(), deadline)
+    with patch.object(supervisor.subprocess, "Popen", observe), patch.object(os, "read", observe_read):
+        try:
+            response = supervisor.decision(request, deadline)
+        except ValueError:
+            assert fault and not captured
+            response = None
+    finished = time.monotonic()
+    proc, = children
+    assert Path("completed").read_text() == deadline.hex()
+    assert finished < deadline + 0.75
+    try:
+        os.killpg(proc.pid, 0)
+    except ProcessLookupError:
+        pass
+    else:
+        raise AssertionError("reader group survived")
+    try:
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        pass
+    else:
+        raise AssertionError("supervisor left children")
+    if fault == "stall":
+        assert finished >= deadline and response is None and proc.returncode == -signal.SIGKILL
+        assert not Path("/proc", Path("descendant").read_text()).exists()
+        assert not result.exists()
+    elif fault == "listener":
+        assert Path("dropped").exists() and response is None and proc.returncode == 1
+        assert result.exists()
+    else:
+        assert proc.returncode == 0
+        assert response == b'{"attempt":2,"decision":"verified","runId":42,"sha":"' + sha.encode() + b'"}\n'
+
+def supervise(client, manager, fault):
+    for marker in ("launched", "completed", "descendant", "dropped"):
+        Path(marker).unlink(missing_ok=True)
+    peers = {pid: role for pid, role in roles.items() if role != 101}
+    config = f"roles, client, manager, journal, stall = {peers!r}, {client!r}, {manager!r}, {journal!r}, {fault == 'stall'}\n"
+    (package/"operator.py").write_text(config + adapter)
+    # Only this sibling becomes a subreaper. The fixture owns both servers.
+    pid = os.fork()
+    if not pid:
+        try:
+            decide(fault)
+        except BaseException:
+            traceback.print_exc()
+            os._exit(1)
+        os._exit(0)
+    reap(pid, False)
+`;
+
+for (const scenario of ["fresh replay", "lost listener OK", "stalled reader and descendant"]) {
+  test(`supervised mediated decision with ${scenario}`, () => {
+    const f = fixture();
+    f.run("verified");
+    const expected = readFileSync(f.path(f.result));
+    unlinkSync(f.path(f.result));
+    const cases = scenario === "fresh replay" ? `
+run()
+original, first = result.stat(), result.read_bytes()
+run()
+assert os.path.samestat(original, result.stat()) and result.read_bytes() == first
+` : scenario === "lost listener OK" ? 'run("listener")' : `
+run("stall")
+assert not result.exists()
+run()
+`;
+    exercise(supervised + cases, f);
+    assert.deepEqual(readFileSync(f.path(f.result)), expected);
+  });
+}
