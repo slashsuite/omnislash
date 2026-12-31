@@ -206,9 +206,21 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
     const [, source, field] = match;
     if (source === "initiative" && field === "workspace") {
       scoped = from === register && values.length === 1 && values[0] === "test";
-    } else if (["initiative", "initiative_key", "release_id", "snapshot_id"].includes(field!) ||
+    } else if (field === "snapshot_id" || (source === "package_snapshot" && field === "id")) {
+      // Neither the snapshot nor its children can establish ownership by ID.
+      if (!db || !values.every(id => {
+        if (typeof id !== "string" || !/^TEST-\d+\//.test(id)) return false;
+        const snapshot = db.query<{ release_id: string }, [string]>(
+          "select release_id from package_snapshot where id = ?",
+        ).get(id);
+        if (!snapshot || !/^TEST-\d+\/R\d+$/.test(snapshot.release_id)) return false;
+        return !!db.query(`select 1 from initiative_release r join initiative i on i.key = r.initiative_key
+          where r.id = ? and r.id = i.key || '/R' || r.seq and i.workspace = 'test'`).get(snapshot.release_id);
+      })) return false;
+      scoped = true;
+    } else if (["initiative", "initiative_key", "release_id"].includes(field!) ||
       (source === "initiative" && field === "key") ||
-      (field === "id" && (source === "initiative_release" || source === "package_snapshot"))) {
+      (field === "id" && source === "initiative_release")) {
       if (!values.every(v => typeof v === "string" && /^TEST-\d+(?:\/|$)/.test(v))) return false;
       scoped = true;
     }
@@ -387,6 +399,8 @@ export async function serveStore(store: Store, port: number, domain: string, opt
               .leftJoin(entry, and(eq(entry.snapshot_id, snapshot.id), inArray(entry.source, ["planning", "popia"])))
               .where(eq(snapshot.release_id, "TEST-1/R1"));
             if (!unsafe.some(row => row.owner === "jasper-live")) throw new Error("Missing foreign snapshot control");
+            // An unowned Test-shaped ID must fail closed even for an empty read.
+            await store.q.select({ release: snapshot.release_id }).from(snapshot).where(eq(snapshot.id, "TEST-1/R1/S-404"));
             const e = store.t.event;
             const projected = await store.q.select({ name: jobs.name }).from(e).innerJoin(jobs, sql`1 = 1`)
               .where(and(eq(e.type, "release.refused"),
