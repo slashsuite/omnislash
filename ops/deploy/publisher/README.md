@@ -21,7 +21,8 @@ checkout, journal, deployment credentials or environment configuration.
   full installation grant. Both must cover only slashsuite/omnislash with commit statuses
   write and metadata read. The token's repository listing is checked separately.
 - Keep signing outside the library. The clock returns epoch milliseconds and the signer
-  takes App ID and epoch seconds. The transport must bound requests and response sizes,
+  takes App ID and epoch seconds. Reject tokens with more than one hour remaining at receipt.
+  The transport must bound requests and response sizes,
   reject redirects before following them, never retry writes, return decoded JSON and
   report pagination accurately in `more`. Never log credentials, bodies or exceptions.
   The listing must preserve GitHub's newest-first order.

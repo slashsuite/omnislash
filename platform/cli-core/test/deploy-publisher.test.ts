@@ -121,6 +121,15 @@ const broader = [
     ({ repositories: [{ ...repository, ...change }] })),
 ];
 
+test("the token can have a full hour remaining after issuance latency", () => {
+  const h = setup();
+  const request = h.op.request;
+  h.op.now = () => h.calls.length ? start + 1000 : start;
+  h.op.request = req => req.url.endsWith("/access_tokens")
+    ? { ...request(req), body: { ...token, expires_at: "2026-01-01T01:00:01Z" } } : request(req);
+  expect(h.run()).toBe("confirmed");
+});
+
 test("configuration is captured before evidence and expiry is checked again before send", () => {
   const h = setup();
   expect(publish(h.op, () => {
@@ -186,10 +195,10 @@ test("newest exact context wins even across pages, before creator validation", (
 });
 
 test("malformed, repetitive, shortened or exhausted pages cannot prove absence", () => {
-  for (const body of [null, [{}], [other(1), other(1)], [other(0)], Array(101).fill(other(1)), []]) {
+  for (const body of [null, [{}], [other(1), other(1)], [other(0)], Array.from({ length: 101 }, (_, i) => other(i + 1)), []]) {
     const h = setup();
     const request = h.op.request;
-    h.op.request = req => req.url.includes("/commits/") ? { ...request(req), body, more: true } : request(req);
+    h.op.request = req => req.url.includes("/commits/") ? { ...request(req), body, more: body?.length === 0 } : request(req);
     expect(h.run()).toBe("withheld");
     expect(h.writes).toHaveLength(0);
   }

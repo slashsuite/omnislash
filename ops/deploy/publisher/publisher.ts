@@ -37,7 +37,6 @@ function positive(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-// Copy own JSON fields once. Never carry a producer's object into the request.
 function fields(value: unknown, keys?: string) {
   check(typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype);
   const result: Record<string, unknown> = Object.create(null);
@@ -131,9 +130,11 @@ export function publish(operator: Operator, reconcile: () => unknown): "confirme
     check(typeof token.expires_at === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(token.expires_at));
     const expires = Date.parse(token.expires_at);
     check(new Date(expires).toISOString() === token.expires_at.replace("Z", ".000Z"));
+    const received = now();
+    check(positive(received) && received >= start && expires <= received + 3_600_000);
     function fresh() {
       const time = now();
-      check(time >= start && time < expires && expires <= start + 3_600_000);
+      check(time >= received && time < expires);
     }
     fresh();
     const access = send(`${api}/installation/repositories?per_page=100`, bearer);
