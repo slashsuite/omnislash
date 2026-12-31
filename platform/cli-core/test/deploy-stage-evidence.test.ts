@@ -192,7 +192,6 @@ test("staged modules load in isolation and the unit resolves its collector offli
   const system = join(dest, units);
   const service = readFileSync(join(system, template), "utf8");
   expect(service.split("\n")).toContain(`ExecStart=/usr/bin/python3 -I /${lib}/manager-exit.py`);
-  // Match the entire policy so added hooks, grants and activation also fail.
   expect(readFileSync(join(system, reader), "utf8")).toBe(`[Unit]
 Description=OmniSlash deployment evidence reader
 AssertPathExists=/etc/omnislash-reader/approved
