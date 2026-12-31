@@ -38,6 +38,7 @@ payload = {
     f"{lib}/evidence/manager_source.py": "evidence/manager_source.py",
     f"{lib}/evidence/mediated.py": "evidence/mediated.py",
     f"{lib}/evidence/operator.py": "evidence/operator.py",
+    f"{lib}/evidence/reader_input.py": "evidence/reader_input.py",
     f"{lib}/evidence/reconcile.py": "evidence/reconcile.py",
     f"{lib}/evidence/supervisor.py": "evidence/supervisor.py",
     f"{lib}/publisher/bridge.ts": "publisher/bridge.ts",

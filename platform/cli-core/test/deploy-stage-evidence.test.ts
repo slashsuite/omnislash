@@ -23,6 +23,7 @@ const files = new Map([
   [`${lib}/evidence/manager_source.py`, "evidence/manager_source.py"],
   [`${lib}/evidence/mediated.py`, "evidence/mediated.py"],
   [`${lib}/evidence/operator.py`, "evidence/operator.py"],
+  [`${lib}/evidence/reader_input.py`, "evidence/reader_input.py"],
   [`${lib}/evidence/reconcile.py`, "evidence/reconcile.py"],
   [`${lib}/evidence/supervisor.py`, "evidence/supervisor.py"],
   [`${lib}/manager-exit.py`, "evidence/manager-exit.py"],
@@ -64,7 +65,7 @@ function fixture() {
 }
 
 function verify(root: string) {
-  assert.equal(files.size, 19);
+  assert.equal(files.size, 20);
   const dirs = new Set(["."]);
   for (const path of files.keys()) {
     for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) dirs.add(dir);
@@ -102,23 +103,24 @@ test("independent inventory and reviewed bytes agree across umasks", () => {
   expect(() => verify(second)).toThrow();
 });
 
-test("review rejects missing, linked or altered mediated code even with matching checksums", () => {
-  const { stage, source, dest, parent } = fixture();
-  const relative = "evidence/mediated.py";
-  expect(stage([dest])).toBe(0);
-  verify(dest);
-  const staged = join(dest, lib, relative);
-  unlinkSync(staged);
-  expect(() => verify(dest)).toThrow();
-  symlinkSync(join(deploy, relative), staged);
-  expect(() => verify(dest)).toThrow();
+for (const relative of ["evidence/mediated.py", "evidence/reader_input.py"]) {
+  test(`review rejects missing, linked or altered ${relative} even with matching checksums`, () => {
+    const { stage, source, dest, parent } = fixture();
+    expect(stage([dest])).toBe(0);
+    verify(dest);
+    const staged = join(dest, lib, relative);
+    unlinkSync(staged);
+    expect(() => verify(dest)).toThrow();
+    symlinkSync(join(deploy, relative), staged);
+    expect(() => verify(dest)).toThrow();
 
-  const altered = join(parent, "altered");
-  writeFileSync(join(source, relative), "# changed");
-  expect(stage([altered])).toBe(0);
-  expect(Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd: altered }).exitCode).toBe(0);
-  expect(() => verify(altered)).toThrow();
-});
+    const altered = join(parent, "altered");
+    writeFileSync(join(source, relative), "# changed");
+    expect(stage([altered])).toBe(0);
+    expect(Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd: altered }).exitCode).toBe(0);
+    expect(() => verify(altered)).toThrow();
+  });
+}
 
 test("invalid arguments and existing or linked destinations leave sentinels intact", () => {
   const { stage, parent, dest } = fixture();
@@ -167,13 +169,15 @@ test("missing, nonregular and linked sources fail before staging", () => {
   reject();
   unlinkSync(path);
   renameSync(saved, path);
-  const mediated = join(source, "evidence/mediated.py");
-  unlinkSync(mediated);
-  reject();
-  symlinkSync(join(deploy, "evidence/mediated.py"), mediated);
-  reject();
-  unlinkSync(mediated);
-  cpSync(join(deploy, "evidence/mediated.py"), mediated);
+  for (const relative of ["evidence/mediated.py", "evidence/reader_input.py"]) {
+    const module = join(source, relative);
+    unlinkSync(module);
+    reject();
+    symlinkSync(join(deploy, relative), module);
+    reject();
+    unlinkSync(module);
+    cpSync(join(deploy, relative), module);
+  }
   const service = join(source, "evidence", reader);
   renameSync(service, service + ".saved");
   symlinkSync(service + ".saved", service);
@@ -208,10 +212,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, sys.argv[1])
-from evidence import mediated, listener_source, manager_source, reconcile
-for module in (mediated, listener_source, manager_source, reconcile):
+from evidence import reader_input, mediated, listener_source, manager_source, reconcile
+for module in (reader_input, mediated, listener_source, manager_source, reconcile):
     filename = module.__name__.split(".")[-1] + ".py"
     assert Path(module.__file__).resolve() == Path(sys.argv[1], "evidence", filename).resolve()
+assert reader_input.mediated is mediated
+assert callable(reader_input.encode) and callable(reader_input.read)
 assert callable(mediated.reconcile)
 
 listener, manager = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
