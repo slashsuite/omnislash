@@ -142,7 +142,9 @@ describe("main push deployment reporting", () => {
       });
     }
     check(job);
-    expect(script).not.toMatch(/\$\{\{|\brequire\b|\bimport\b|child_process|dispatches/);
+    const checkScript = (source: string) => expect(source).not.toMatch(/\$\{\{|\brequire\b|\bimport\b|child_process|dispatches/);
+    checkScript(script);
+    expect(() => checkScript(script + "require('child_process')")).toThrow();
     expect(() => check({ ...job, if: "github.event_name == 'push'" })).toThrow();
     expect(() => check({ ...job, permissions: { statuses: "write" } })).toThrow();
     expect(() => check({ ...job, needs: "gate" })).toThrow();
@@ -225,6 +227,7 @@ describe("main push deployment reporting", () => {
     ]) await run([{ body: [{ ...pass, ...patch }, older] }], "invalid-evidence");
     for (const body of [null, {}, [null, pass], [...page(1), pass]]) await run([{ body }], "invalid-evidence");
     await run([{ body: [pass], headers: { link: '<https://example.com/>; rel="next"' } }], "invalid-evidence");
+    await run([{ body: [pass], headers: { link: "<https://example.com/>; rel=next" } }], "invalid-evidence");
     expect((await run(Array.from({ length: 10 }, (_, i) => ({ body: page(i + 1) })), "invalid-evidence")).pages).toHaveLength(10);
   });
 
@@ -239,6 +242,12 @@ describe("main push deployment reporting", () => {
 
   test("restart transient polls at page one within the request and wall clock budgets", async () => {
     const success = { body: [pass] };
+    const exhausted = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1600" };
+    for (const body of [[pending], page(1)]) {
+      expect((await run([{ body, headers: exhausted }, success], "unresolved")).pages).toEqual([1]);
+    }
+    const reset = { ...exhausted, "x-ratelimit-reset": "45" };
+    expect(await run([{ body: page(1), headers: reset }, success], "verified")).toEqual({ pages: [1, 2], now: 45000 });
     const limited = { status: 403, headers: { "retry-after": "30", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "45" } };
     expect(await run([{ body: page(1) }, limited, success], "verified")).toEqual({ pages: [1, 2, 1], now: 45000 });
     expect(await run([{ timeout: true, elapsed: 15000 }, success], "verified")).toEqual({ pages: [1, 1], now: 30000 });
