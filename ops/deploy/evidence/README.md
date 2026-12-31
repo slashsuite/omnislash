@@ -66,7 +66,7 @@ activation and live verification are separate work.
 
 ## Offline manager exchange
 
-The seventeen staged payloads include `evidence.manager_source`, a library
+The eighteen staged payloads include `evidence.manager_source`, a library
 only. Run `bun test platform/cli-core/test/deploy-manager-source.test.ts`.
 The fixtures use separate processes and kernel credentials with a test-only
 UID mapping. They cannot establish cross-user isolation.
@@ -93,6 +93,40 @@ to the full transaction under the original listener lock, including late
 collision checks, receipt and time comparisons and authoritative journal
 evidence. Identity provisioning, service containment and live proof remain
 separate. Direct offline reconciliation below is unchanged.
+
+## Offline listener exchange
+
+The bundle also stages `evidence.listener_source` as a library only. Run
+`bun test platform/cli-core/test/deploy-listener-source.test.ts`. Disposable
+copies map synthetic identities onto one UID, so this exercises kernel peer
+checks without proving real user separation.
+
+A trusted launcher must supply separate Linux processes with connected
+Unix-domain SOCK_SEQPACKET endpoints, distinct pinned static UIDs and one
+absolute monotonic deadline within eight seconds. Both
+`serve(conn, *, reader, owner, deadline)` and
+`read(conn, sha, prepare, commit, *, reader, owner, deadline)` authenticate
+the peer and close the endpoint. A supervisor must bound blocking work.
+
+The reader requests one lowercase full SHA. Only the deployment owner opens
+`/var/lib/omnislash-ci-deploy` (0700), locks the original lock exclusively
+without waiting and checks for competing reservations. It pins the accepted
+push and the matching claim and receipt under the owner’s 0750
+`/var/lib/omnislash` parent, in private 0700 deploy-claims and deploy-results
+directories. Files must be single-link 0600. Both ends validate the three
+records in one canonical JSON packet (8192 bytes each, 24576 total).
+
+Trusted local `prepare(copy)` must validate provisional facts and sync
+anonymous output before returning exactly True. PRELINK requests a fresh
+reservation and pathname check under lock. Only after READY may `commit()`
+link without replacement or verify identical replay, sync the file and
+directory and return exactly True. FINAL repeats the checks under the same
+lock. Only OK permits return of pristine facts. Failure leaves the attempt
+unresolved even with visible output. No fallback or retry is permitted.
+
+Completion confers no publication authority. Separate checks do not form an
+atomic snapshot. Manager evidence, independent journal proof, real identity
+separation, containment and integrated publication remain separate work.
 
 ## Offline attempt reconciliation
 

@@ -34,6 +34,7 @@ reader = "omnislash-deploy-reader.service"
 payload = {
     f"{lib}/manager-exit.py": "evidence/manager-exit.py",
     f"{lib}/evidence/bridge.py": "evidence/bridge.py",
+    f"{lib}/evidence/listener_source.py": "evidence/listener_source.py",
     f"{lib}/evidence/manager_source.py": "evidence/manager_source.py",
     f"{lib}/evidence/operator.py": "evidence/operator.py",
     f"{lib}/evidence/reconcile.py": "evidence/reconcile.py",
