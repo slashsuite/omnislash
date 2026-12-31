@@ -21,6 +21,7 @@ const files = new Map([
   [`${lib}/evidence/bridge.py`, "evidence/bridge.py"],
   [`${lib}/evidence/listener_source.py`, "evidence/listener_source.py"],
   [`${lib}/evidence/manager_source.py`, "evidence/manager_source.py"],
+  [`${lib}/evidence/mediated.py`, "evidence/mediated.py"],
   [`${lib}/evidence/operator.py`, "evidence/operator.py"],
   [`${lib}/evidence/reconcile.py`, "evidence/reconcile.py"],
   [`${lib}/evidence/supervisor.py`, "evidence/supervisor.py"],
@@ -63,7 +64,7 @@ function fixture() {
 }
 
 function verify(root: string) {
-  assert.equal(files.size, 18);
+  assert.equal(files.size, 19);
   const dirs = new Set(["."]);
   for (const path of files.keys()) {
     for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) dirs.add(dir);
@@ -99,6 +100,24 @@ test("independent inventory and reviewed bytes agree across umasks", () => {
   writeFileSync(join(second, lib, "manager-exit.py"), "changed");
   expect(check(second)).toBe(1);
   expect(() => verify(second)).toThrow();
+});
+
+test("review rejects missing, linked or altered mediated code even with matching checksums", () => {
+  const { stage, source, dest, parent } = fixture();
+  const relative = "evidence/mediated.py";
+  expect(stage([dest])).toBe(0);
+  verify(dest);
+  const staged = join(dest, lib, relative);
+  unlinkSync(staged);
+  expect(() => verify(dest)).toThrow();
+  symlinkSync(join(deploy, relative), staged);
+  expect(() => verify(dest)).toThrow();
+
+  const altered = join(parent, "altered");
+  writeFileSync(join(source, relative), "# changed");
+  expect(stage([altered])).toBe(0);
+  expect(Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd: altered }).exitCode).toBe(0);
+  expect(() => verify(altered)).toThrow();
 });
 
 test("invalid arguments and existing or linked destinations leave sentinels intact", () => {
@@ -148,6 +167,13 @@ test("missing, nonregular and linked sources fail before staging", () => {
   reject();
   unlinkSync(path);
   renameSync(saved, path);
+  const mediated = join(source, "evidence/mediated.py");
+  unlinkSync(mediated);
+  reject();
+  symlinkSync(join(deploy, "evidence/mediated.py"), mediated);
+  reject();
+  unlinkSync(mediated);
+  cpSync(join(deploy, "evidence/mediated.py"), mediated);
   const service = join(source, "evidence", reader);
   renameSync(service, service + ".saved");
   symlinkSync(service + ".saved", service);
@@ -167,6 +193,43 @@ test("a write limit leaves an incomplete tree without a completion manifest", ()
   expect(readFileSync(join(dest, units, template))).toEqual(readFileSync(join(deploy, "evidence", template)));
   expect(existsSync(join(dest, "SHA256SUMS"))).toBe(false);
   expect(() => verify(dest)).toThrow();
+});
+
+test("staged mediated reconciliation refuses an expired deadline before peer checks", () => {
+  const { stage, dest, parent } = fixture();
+  expect(stage([dest])).toBe(0);
+  verify(dest);
+  const cwd = join(parent, "output");
+  mkdirSync(cwd);
+  const result = Bun.spawnSync(["python3", "-I", "-B", "-c", `
+import socket, sys, time
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+from evidence import mediated, listener_source, manager_source, reconcile
+for module in (mediated, listener_source, manager_source, reconcile):
+    filename = module.__name__.split(".")[-1] + ".py"
+    assert Path(module.__file__).resolve() == Path(sys.argv[1], "evidence", filename).resolve()
+assert callable(mediated.reconcile)
+
+listener, manager = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+with patch.object(manager_source, "require", wraps=manager_source.require) as check, \
+     patch.object(socket.socket, "getsockopt") as peer, patch("subprocess.Popen") as spawn:
+    decision = mediated.reconcile("a" * 40, listener=listener, manager=manager,
+        reader=101, owner=102, recorder=103, output=str(Path.cwd()),
+        now=datetime.now(timezone.utc), journal=["unused"], deadline=time.monotonic() - 1)
+    check.assert_called_once_with(False)
+    peer.assert_not_called()
+    spawn.assert_not_called()
+assert decision is None
+assert listener.fileno() == manager.fileno() == -1
+`, join(dest, lib)], { cwd, env: {} });
+  expect(result.stderr.toString()).toBe("");
+  expect(result.exitCode).toBe(0);
+  expect(readdirSync(cwd)).toEqual([]);
+  verify(dest);
 });
 
 test("staged modules load in isolation and the unit resolves its collector offline", () => {

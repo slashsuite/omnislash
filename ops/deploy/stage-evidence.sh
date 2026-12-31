@@ -36,6 +36,7 @@ payload = {
     f"{lib}/evidence/bridge.py": "evidence/bridge.py",
     f"{lib}/evidence/listener_source.py": "evidence/listener_source.py",
     f"{lib}/evidence/manager_source.py": "evidence/manager_source.py",
+    f"{lib}/evidence/mediated.py": "evidence/mediated.py",
     f"{lib}/evidence/operator.py": "evidence/operator.py",
     f"{lib}/evidence/reconcile.py": "evidence/reconcile.py",
     f"{lib}/evidence/supervisor.py": "evidence/supervisor.py",
