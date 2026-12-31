@@ -352,8 +352,7 @@ complete.__globals__["completion"] = check
   for (const name of ["closed", "reaped"]) expect(readFileSync(f.path(name), "utf8")).toBe("");
 });
 
-// Exercise the standalone module in the fixture driver. An invalid pin keeps
-// the driver's subsequent direct reconciliation from touching the fixture.
+// An invalid pin keeps the driver's subsequent reconciliation from touching the fixture.
 function prepared(body: string) {
   const f = fixture();
   f.run(null, `
@@ -416,6 +415,23 @@ test("anonymous decisions close on abandonment or exception and cannot escape", 
     spent(commit)
     assert events == ["anonymous"] * 2 and not os.listdir(output)
     assert set(os.listdir("/proc/self/fd")) == pinned`);
+});
+
+test("concurrent callers can consume only one commit", () => {
+  prepared(`
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    start = Barrier(2)
+    def attempt():
+        start.wait(timeout=2)
+        try:
+            return commit()
+        except ValueError:
+            return False
+    with files.prepare_output(output, result) as commit, ThreadPoolExecutor(2) as pool:
+        calls = [pool.submit(attempt) for _ in range(2)]
+        assert sorted(call.result() for call in calls) == [False, True]
+    assert events == ["anonymous", "link", "file", "directory"]`);
 });
 
 test("commit snapshots the name and bytes, then pins and syncs the named file even on replay", () => {

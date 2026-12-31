@@ -8,6 +8,7 @@ import re
 import select
 import stat
 import subprocess
+import threading
 import time
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
@@ -256,12 +257,14 @@ class Evidence(ExitStack):
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
+            guard = threading.Lock()
             available = True
 
             def commit():
                 nonlocal available
-                require(available)
-                available = False
+                with guard:
+                    require(available)
+                    available = False
                 self.check()
                 try:
                     os.link(f"/proc/self/fd/{tmp.fileno()}", name, dst_dir_fd=output)
@@ -277,7 +280,8 @@ class Evidence(ExitStack):
             try:
                 yield commit
             finally:
-                available = False
+                with guard:
+                    available = False
 
     def publish(self, output, result, listener):
         with self.prepare_output(output, result) as commit:
