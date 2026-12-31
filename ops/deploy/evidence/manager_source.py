@@ -6,6 +6,7 @@ import re
 import socket
 import struct
 import sys
+from contextlib import contextmanager, suppress
 from time import monotonic
 
 from .reconcile import Evidence, UNIT, decode, require, schema, stamp
@@ -85,10 +86,13 @@ def serve(conn, *, reader, recorder, deadline):
     remaining(deadline)
 
 
-def read(conn, invocation, validate, *, reader, recorder, deadline):
-    """Return facts only after local validation and the recorder's final check."""
-    entered = monotonic()
-    with conn:
+@contextmanager
+def session(conn, invocation, *, reader, recorder, deadline):
+    """Yield provisional facts and a one-shot recorder check for this scope."""
+    pending = True
+    finished = False
+    try:
+        entered = monotonic()
         authenticate(conn, reader, recorder, deadline, entered)
         packet = invocation.encode("ascii")
         invocation_id(packet)
@@ -97,8 +101,30 @@ def read(conn, invocation, validate, *, reader, recorder, deadline):
         facts = decode(response)
         require(canonical(facts, invocation) == response)
         remaining(deadline)
-        require(validate(facts.copy()) is True)
-        send(conn, deadline, b"CHECK")
-        require(receive(conn, deadline, 2) == b"OK")
-    remaining(deadline)
-    return facts
+
+        def finish():
+            nonlocal pending, finished
+            require(pending)
+            pending = False
+            with conn:
+                send(conn, deadline, b"CHECK")
+                require(receive(conn, deadline, 2) == b"OK")
+            remaining(deadline)
+            finished = True
+            return facts
+
+        yield facts.copy(), finish
+        require(finished)
+    finally:
+        if pending:
+            pending = False
+            # An entry or scope error is already propagating.
+            with suppress(OSError):
+                conn.close()
+
+
+def read(conn, invocation, validate, *, reader, recorder, deadline):
+    """Return facts only after local validation and the recorder's final check."""
+    with session(conn, invocation, reader=reader, recorder=recorder, deadline=deadline) as (data, finish):
+        require(validate(data) is True)
+        return finish()

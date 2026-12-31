@@ -74,19 +74,31 @@ UID mapping. They cannot establish cross-user isolation.
 A future trusted launcher must arrange a real Linux Unix-domain
 `SOCK_SEQPACKET` connect and accept in separate processes under distinct,
 verified static identities. Pass each endpoint once to `read(conn, invocation,
-validate, *, reader, recorder, deadline)` or `serve(conn, *, reader, recorder,
-deadline)`. Both close their connection. Pin the two UIDs locally and share
+validate, *, reader, recorder, deadline)`, `session(conn, invocation, *, reader,
+recorder, deadline)` or `serve(conn, *, reader, recorder, deadline)`. Each
+closes its connection. Pin the two UIDs locally and share
 an absolute monotonic deadline within the supervisor's eight-second budget.
 A supervisor must still bound blocking filesystem calls and local validation.
 
 Both ends check the opposite UID with SO_PEERCRED. Only the recorder opens
 the fixed private path. It syncs the file and directory and checks their
 names before sending the seven provisional fields. The reader validates the
-canonical packet for the requested invocation. Its trusted callback must
+canonical packet for the requested invocation. The trusted `read` callback must
 return exactly True to request CHECK. The recorder rechecks the pinned
 evidence before OK. Missing acknowledgement or any failure leaves the
 attempt unresolved. Never retry within the exchange or use a detached copy.
 
+For separate preparation and commit callbacks, keep the `session` context
+open across both. It yields `(provisional, finish)`. Preparation may inspect
+or modify the copy and return without sending CHECK. In commit, keep the
+pins through durable output sync, then call `finish()` once. It sends CHECK,
+requires exact OK, closes the connection and checks the original deadline
+before returning pristine facts. Leaving without a successful finish fails.
+An exception aborts the scope. Never reuse or retain the finish callback.
+
+The transaction also requires successful completion of the outer
+listener exchange and durable sync of the output file and directory. These
+checks do not provide an atomic observation across sources.
 OK covers only the instant of the final check. Neither the callback nor
 returned facts authorize publication. Before integration, couple the exchange
 to the full transaction under the original listener lock, including late
