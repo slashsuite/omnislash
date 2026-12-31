@@ -138,7 +138,9 @@ function run() {
     },
     request(request) {
       validate();
-      return transport.request(request);
+      const response = transport.request(request);
+      validate();
+      return response;
     },
   }, () => {
     const decision = reconcile();
