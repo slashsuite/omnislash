@@ -118,7 +118,6 @@ def session(conn, invocation, *, reader, recorder, deadline):
     finally:
         if pending:
             pending = False
-            # An entry or scope error is already propagating.
             with suppress(OSError):
                 conn.close()
 

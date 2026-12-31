@@ -378,7 +378,6 @@ def client(conn):
             m.monotonic = lambda: 10
             reject(saved)
     saved = None
-    # In the late case only the budget check after close sees expiry.
     m.monotonic = lambda: 12 if mode == "late" and conn.fileno() == -1 else 10
     with patch.object(m, "send", wraps=m.send) as send:
         reject(transaction)
