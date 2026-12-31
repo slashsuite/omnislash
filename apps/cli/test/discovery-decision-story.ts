@@ -161,6 +161,12 @@ export async function discoveryStory(s: Store) {
   await review(first);
   await check(true);
   const h = t.popiaHistory;
+  const mark = and(eq(h.initiative, key), eq(h.release, target.release), eq(h.pop_id, first), eq(h.action, "mark"));
+  const [original] = await q.select().from(h).where(mark);
+  await q.update(h).set({ payload: '{"revision":99,' + original!.payload.slice(1) }).where(mark);
+  await check(false);
+  await q.update(h).set({ payload: original!.payload }).where(mark);
+  await check(true);
   const [entry] = await q.select().from(h).where(and(eq(h.pop_id, second), eq(h.action, "sign")));
   await q.insert(h).values(entry!);
   await check(false);

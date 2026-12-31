@@ -58,8 +58,11 @@ export function validAnswer(input: Answer) {
 }
 
 function parse(raw: string) {
-  try { return JSON.parse(raw); }
-  catch { return null; }
+  try {
+    // The writers use JSON.stringify. A duplicate key would disappear during parsing.
+    const value = JSON.parse(raw);
+    return JSON.stringify(value) === raw ? value : null;
+  } catch { return null; }
 }
 
 function hash(value: unknown) {
