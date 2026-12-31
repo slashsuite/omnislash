@@ -56,6 +56,7 @@ describe("every (status, event) pair through the machine (OS-211)", () => {
           const row = await moveSpinoff(db, id, event);
           expect(row.status).toBe(to);
           expect(statusOf(db, id)).toBe(to);
+          expect((await getSpinoffRow(db, id))?.status).toBe(to);
         } else {
           const err = await moveSpinoff(db, id, event).catch((e) => e);
           expect(err).toBeInstanceOf(SpinoffTransitionRefused);
@@ -235,9 +236,16 @@ describe("land (OS-211)", () => {
       await landSpinoff(db, id, ZERO);
       expect(statusOf(db, id)).toBe("merged");
     }
-    for (const from of ["pending", "launching", "merged", "failed"] as const) {
+    for (const [from, displayStatus] of [
+      ["pending", "queued"],
+      ["launching", "launching"],
+      ["merged", "landed"],
+      ["failed", "failed"],
+    ] as const) {
       const { db, id } = await seed(from);
-      await expect(landSpinoff(db, id, ZERO)).rejects.toBeInstanceOf(SpinoffTransitionRefused);
+      const err = await landSpinoff(db, id, ZERO).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SpinoffTransitionRefused);
+      expect((err as Error).message).toBe(`spinoff #${id} is ${displayStatus}: 'land' is not a move from there`);
       expect(statusOf(db, id)).toBe(from);
     }
   });
