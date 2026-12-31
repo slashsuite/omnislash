@@ -104,7 +104,8 @@ export function ObFrame({ children, groups, session, retry }: {
     });
   };
   const routePerson = useMatches({
-    select: matches => matches.find(match => match.routeId === "/projects")?.context.person,
+    select: matches => matches[0]?.context.testPerson ??
+      matches.find(match => match.routeId === "/projects")?.context.person,
   });
   const person = projects ? routePerson : session;
   const workspaceKey = `dashboard.workspace.${person?.personId}`;

@@ -156,6 +156,6 @@ export function cliEnv(): Record<string, string> {
 export const countersPath = "/__fixture/workspace";
 export const incidentBody = "Disposable incident details";
 export function emptyCounters() {
-  return { shared: 0, test: 0, live: 0, writes: 0, sockets: 0, host: 0, incidents: 0, groups: 0, posts: 0,
-    functions: 0, references: 0, trackers: 0, sidecar: 0, tables: [] as string[] };
+  return { shared: 0, test: 0, live: 0, writes: 0, sockets: 0, activeSockets: 0, host: 0, incidents: 0, groups: 0, posts: 0,
+    functions: 0, references: 0, snapshots: 0, trackers: 0, sidecar: 0, tables: [] as string[] };
 }

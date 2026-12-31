@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { countersPath, emptyCounters } from "./world.ts";
 import { fileURLToPath } from "node:url";
-import { eq, or, sql } from "../../cli/src/db/orm.ts";
+import { and, eq, inArray, or, sql } from "../../cli/src/db/orm.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
@@ -69,7 +69,6 @@ const scopedJoins = new Set([
   'from "overlap_check" left join "overlap_match" on "overlap_check"."id" = "overlap_match"."check_id"',
   'from "pack_revision" left join "pack_review" on "pack_review"."revision_id" = "pack_revision"."id"',
   'from "package_snapshot" inner join "initiative_release" on "package_snapshot"."release_id" = "initiative_release"."id"',
-  'from "package_snapshot" left join "item" on "item"."id" = "package_snapshot"."doc_item_id" left join "snapshot_item" on ("snapshot_item"."snapshot_id" = "package_snapshot"."id" and "snapshot_item"."source" in (?, ?))',
   'from "planning_detail" inner join "item" on "item"."id" = "planning_detail"."item_id"',
   'from "project_role" inner join "initiative_release" on "initiative_release"."initiative_key" = "project_role"."initiative_key"',
   'from "staff_record" inner join "initiative_release" on "staff_record"."release_id" = "initiative_release"."id"',
@@ -82,7 +81,30 @@ const deadlines = 'select "check_deadline"."check_id", "check_deadline"."revisio
   deadlineFilter + ' group by "check_deadline"."check_id") "latest" on ("check_deadline"."check_id" = "latest"."check_id" ' +
   'and "check_deadline"."revision" = "latest_revision")' + deadlineFilter;
 
+// The snapshot foreign key alone does not establish ownership. Check which
+// documents the real join admits, even when their reference is null.
+function testSnapshot(db: Store["sqlite"], query: string, params: unknown[]) {
+  if (!db || !params.every(p => typeof p === "string" || typeof p === "number")) return false;
+  const [key, workspace, release, seq, plan] = params;
+  if (typeof key !== "string" || !/^TEST-\d+$/.test(key) || workspace !== "test" || plan !== key ||
+    release !== key + "/R" + seq || params.at(-1) !== release) return false;
+  const from = query.indexOf(' from "package_snapshot" left join "item" on (');
+  if (from < 0 || !/^select (?:"package_snapshot"\."[a-z_]+", )+"item"\."ref", count\("snapshot_item"\."key"\)$/.test(query.slice(0, from)) ||
+    !query.includes('"item"."project_id" in (select "project"."id"') ||
+    !query.endsWith(' where "package_snapshot"."release_id" = ? group by "package_snapshot"."id", "item"."ref" order by "package_snapshot"."n" desc')) return false;
+  const rows = db.query<{ owner: string | null; kind: string | null }, (string | number)[]>(
+    'select "item"."project_id" as owner, "item"."type" as kind' + query.slice(from),
+  ).all(...params);
+  const owners = db.query<{ owner: string | null }, [string]>(`
+    select distinct item.project_id as owner from planning_detail d
+    left join item on item.id = d.item_id where d.initiative = ?
+  `).all(key);
+  return rows.every(({ owner, kind }) => kind === null ||
+    (kind === "reference" && owner !== null && owner !== "jasper-live" && owners.length === 1 && owners[0]?.owner === owner));
+}
+
 function testPredicate(table: string, sql: string, params: unknown[], db: Store["sqlite"]) {
+  if (table === "package_snapshot" && sql.includes('left join "item"')) return testSnapshot(db, sql, params);
   if (!scopedTables.has(table) || /\b(?:not|union|except|intersect)\b/i.test(sql)) return false;
   if (table === "event") return testJournal(db, sql, params);
   if (sql === deadlines) return typeof params[0] === "string" && /^TEST-\d+\/R\d+$/.test(params[0]) &&
@@ -225,6 +247,7 @@ export async function serveStore(store: Store, port: number, domain: string) {
         "select 1 from planning_detail d join initiative i on i.key = d.initiative where d.item_id = ? and i.workspace = 'test' and d.kind = 'scope'",
       ).get(id));
     if (!hasLive && (hasTest || scopeHistory || tracker || reference)) {
+      if (table === "package_snapshot" && sql.includes('left join "item"')) counts.snapshots++;
       if (reference) counts.references++;
       if (tracker) counts.trackers++;
       counts.test++;
@@ -281,6 +304,12 @@ export async function serveStore(store: Store, port: number, domain: string) {
             await store.q.select({ key: a.initiative_key }).from(v)
               .innerJoin(p, eq(p.id, v.person_id)).innerJoin(a, eq(a.id, v.assignment_id))
               .where(eq(v.release_id, fixture.key + "/R1"));
+            const { packageSnapshot: snapshot, item, snapshotItem: entry } = store.t;
+            const unsafe = await store.q.select({ owner: item.project_id }).from(snapshot)
+              .leftJoin(item, eq(item.id, snapshot.doc_item_id))
+              .leftJoin(entry, and(eq(entry.snapshot_id, snapshot.id), inArray(entry.source, ["planning", "popia"])))
+              .where(eq(snapshot.release_id, "TEST-1/R1"));
+            if (!unsafe.some(row => row.owner === "jasper-live")) throw new Error("Missing foreign snapshot control");
             const e = store.t.event;
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
@@ -288,7 +317,7 @@ export async function serveStore(store: Store, port: number, domain: string) {
             await store.q.update(jobs).set({ name: "unused" }).where(eq(jobs.name, "missing-fixture-job"));
           });
         }
-        return Response.json(current);
+        return Response.json({ ...current, activeSockets: srv.pendingWebSockets });
       }
       if (path === "/api/realtime") {
         current.sockets++;

@@ -3,7 +3,7 @@ import { getJasperSession } from "../server/jasper/session.ts";
 
 export const Route = createFileRoute("/projects")({
   beforeLoad: async ({ location, context }) => {
-    const person = await getJasperSession();
+    const person = context.scope === "test" ? context.testPerson : await getJasperSession();
     if (!person) throw redirect({ to: "/projects/sign-in", search: { returnTo: location.href } });
     if (context.scope === "test" && !person.staff) throw notFound();
     return { person };

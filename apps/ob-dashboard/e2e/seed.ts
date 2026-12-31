@@ -557,6 +557,19 @@ if (import.meta.main) {
   if (what === "day-focus") console.log(JSON.stringify(await seedDayFocus(store, state === "clear")));
   else if (what === "ticket-views") console.log(JSON.stringify(await seedTicketViews(store, state === "reset")));
   else if (what === "jasper") await seedJasper(store);
+  else if (what === "workspace-snapshot") {
+    const { ensureTracker } = await import("../../cli/src/scoping-plan.ts");
+    const p = store.t.packageSnapshot;
+    const [local] = await store.q.select().from(p).where(eq(p.id, "TEST-1/R1/S-1"));
+    if (!local) throw new Error("Missing Test package");
+    const id = "TEST-1/R1/S-2";
+    if (!(await store.q.select().from(p).where(eq(p.id, id))).length) {
+      await ensureTracker(store, "live");
+      const doc = await createItem(store, { type: "reference", projectId: "jasper-live", title: "Foreign document" });
+      await store.q.update(store.t.item).set({ ref: "FOREIGN-1" }).where(eq(store.t.item.id, doc));
+      await store.q.insert(p).values({ ...local, id, n: 2, doc_item_id: doc });
+    }
+  }
   else if (what === "workspace-expire") {
     const { createSigninSession, deleteSigninSession } = await import("../../cli/src/jasper-signin.ts");
     await deleteSigninSession(store, "expired-token");

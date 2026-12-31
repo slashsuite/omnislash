@@ -10,15 +10,17 @@ import { ObFrame } from "../components/ObFrame.tsx";
 import { PWA_LINKS, PWA_META, VIEWPORT } from "../lib/pwa.ts";
 import { workspaceScope } from "../lib/use-test-workspace.ts";
 import { useOptionalAccount } from "../lib/use-optional-account.ts";
+import { getJasperSession } from "../server/jasper/session.ts";
 import { getProjectGroups } from "../server/items.ts";
 
 const isSignIn = (path: string) => /^\/projects\/sign-in\/?$/i.test(path);
 
 export const Route = createRootRoute({
-  beforeLoad: ({ matches, location }) => {
+  beforeLoad: async ({ matches, location }) => {
     const scope = workspaceScope(matches, location.pathname);
     if (scope === "invalid") throw notFound();
-    return { scope };
+    // Keep the account available even when Projects denies the child match.
+    return { scope, testPerson: scope === "test" ? await getJasperSession() : undefined };
   },
   notFoundComponent: () => <main>Page unavailable.</main>,
   shouldReload: true,

@@ -9,7 +9,8 @@ const signIn = (context: BrowserContext, value = "intake-token") =>
 const radio = (page: Page, test: boolean) => page.getByRole("banner").getByRole("radio", { name: test ? /^test$/i : "Live" });
 const reset = (api: APIRequestContext) => api.post(countersPath);
 const counts = async (api: APIRequestContext): Promise<ReturnType<typeof emptyCounters>> => (await api.get(countersPath)).json();
-async function isolated(api: APIRequestContext, path: string) {
+async function isolated(api: APIRequestContext, path: string, activeSockets = 0) {
+  await expect.poll(async () => (await counts(api)).activeSockets, { message: path }).toBe(activeSockets);
   expect(await counts(api), path).toMatchObject({
     live: 0, writes: 0, sockets: 0, host: 0, incidents: 0, groups: 0, posts: 0, tables: [],
   });
@@ -17,6 +18,7 @@ async function isolated(api: APIRequestContext, path: string) {
 
 test.beforeAll(() => {
   seed("jasper");
+  seed("workspace-snapshot");
   seed("conditions", "live");
   seed("conditions", "test");
   seed("schedules", "full");
@@ -26,8 +28,8 @@ test("Test Schedules has no Live controls", async ({ page, context }, info) => {
   await signIn(context);
   await page.request.post(countersPath + "?calibrate");
   expect(await counts(page.request)).toMatchObject({
-    writes: 1, shared: 0, live: 8, test: 0,
-    tables: ["scheduled_job", "initiative", "staff_role", "measure_signature", "event"],
+    writes: 1, shared: 0, live: 9, test: 0,
+    tables: ["scheduled_job", "initiative", "staff_role", "measure_signature", "package_snapshot", "event"],
   });
   await reset(page.request);
   await openPage(page, "/projects/test");
@@ -72,11 +74,12 @@ test("server rendering and hydration keep Test reads isolated", async ({ page, c
     const response = await page.request.get(path);
     const html = await response.text();
     expect(html, path).toContain("data-test-workspace");
-    expect(html).not.toMatch(/PRJ-14|db-copy|No alerts|Run now/);
+    expect(html).not.toMatch(/FOREIGN-1|PRJ-14|db-copy|No alerts|Run now/);
     await isolated(page.request, path);
     const server = await counts(page.request);
     expect(server.shared).toBeGreaterThan(0);
     if (path.includes("unavailable")) expect(server.test).toBe(0);
+    if (path === base + "/gate") expect(server.snapshots).toBeGreaterThan(0);
     if (path === "/projects/test/") expect(server.test).toBeGreaterThan(0);
     if (path === "/projects/test/my-work") {
       expect(server.references).toBeGreaterThan(0);
@@ -99,13 +102,22 @@ test("server rendering and hydration keep Test reads isolated", async ({ page, c
   expect(live.trackers).toBe(0);
 });
 
-test("a denied Test visit never loads a child record", async ({ page, context }) => {
+test("a denied Test visit never loads a child record", async ({ page, context }, info) => {
   await signIn(context, "visitor-token");
+  await reset(page.request);
+  const denied = await page.request.get("/projects/test");
+  expect(denied.status()).toBe(404);
+  expect(await denied.text()).toContain("Sign out");
+  await isolated(page.request, "denied SSR");
+  expect((await counts(page.request)).test).toBe(0);
   for (const path of [...paths, "/projects/test/unavailable?page=schedules"]) {
     await reset(page.request);
     await openPage(page, path);
     await expect(page.getByText("This page is not available to you.")).toBeVisible();
     await expect(radio(page, true)).toHaveCount(0);
+    const nav = await pagesNav(page, info);
+    await nav.getByRole("button", { name: /^Account Visitor / }).click();
+    await expect(nav.getByRole("button", { name: "Sign out" })).toBeVisible();
     await isolated(page.request, path);
     expect((await counts(page.request)).test).toBe(0);
   }
@@ -151,6 +163,8 @@ test("switching releases drops identifiers and keeps separate tab choices", asyn
   await signIn(context);
   const other = await context.newPage();
   await openPage(other, "/projects");
+  // The separate Live tab keeps its own badge and bell connected.
+  await expect.poll(async () => (await counts(page.request)).activeSockets).toBe(2);
   await openPage(page, "/projects/releases/PRJ-14/R1/activity");
   await expect(radio(page, false)).toBeChecked();
   await reset(page.request);
@@ -159,7 +173,7 @@ test("switching releases drops identifiers and keeps separate tab choices", asyn
   await expect(page).toHaveURL("/projects/test");
   await expect(radio(page, true)).toBeChecked();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
-  await isolated(page.request, "release switch");
+  await isolated(page.request, "release switch", 2);
   await openPage(page, "/queue");
   await openPage(other, "/queue");
   for (const tab of [page, other]) {
@@ -194,9 +208,10 @@ test("a delayed Live lookup cannot restore a stale header after Test navigation"
   await openPage(page, "/");
   await started.promise;
   // Home, AlertBell and LiveBadge each open a socket. Account lookup can finish before the upgrades.
-  await expect.poll(async () => (await counts(page.request)).sockets).toBe(3);
+  await expect.poll(() => counts(page.request)).toMatchObject({ sockets: 3, activeSockets: 3 });
   await expect(radio(page, false)).toHaveCount(0);
   await reset(page.request);
+  expect(await counts(page.request)).toMatchObject({ sockets: 0, activeSockets: 3 });
   try {
     await page.evaluate(() => window.__TSR_ROUTER__!.navigate({ to: "/projects/test" }));
     await expect(radio(page, true)).toBeChecked();
