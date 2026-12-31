@@ -7,7 +7,13 @@ HTTPS and disposable keys. Never point a test at GitHub or a live installation.
 
 ## Inactive command contract
 
-A trusted operator supplies the full 40-character lowercase hexadecimal push SHA.
+Keep the [guarded reader unit](../evidence/README.md#inactive-local-channel)
+inactive. Its effective socket group could otherwise expose publisher material.
+The unit hides configuration, runtime inventory and intents. Readiness cannot
+prove isolation or access to private evidence and journals. No publisher
+service or automatic ordering is supplied.
+
+For a future launch, a trusted operator supplies the full 40-character lowercase hexadecimal push SHA.
 Prepare all inputs first, start the one-shot supervisor immediately before invocation
 and connect within its eight-second window. For future `Type=notify` ordering,
 the trusted launcher supplies an absolute filesystem `NOTIFY_SOCKET` only to

@@ -121,12 +121,16 @@ provisioned dedicated static UID distinct from the reader and deployment
 owner, with no local aliases. Root, nobody and 61184 through 65519 are
 excluded. Independently verify the service actually owns and uses that
 identity before activation. A local entry or file owner cannot prove this.
-The staged template grants no reader access. Provision the reader service and
-verify actual cross-user access separately.
+Activation is blocked. The observed deployment state at `/var/lib/omnislash`
+was 0750. `Evidence.root` requires exactly 0700. Both it and the 0700 listener
+state belong to `omnislash`. Even with matching modes, discretionary access
+controls deny a distinct reader UID access to private records. Read-only
+mounts cannot grant that access. Before activation, design narrow mediation
+for listener records and their lock, deployment state, recorder evidence
+and the scoped journal query. Do not widen modes or ACLs, add groups,
+grant broad journal access or run with elevated privileges.
 
-Provide read-only access to `/var/lib/omnislash-ci-deploy` (including the
-existing nonblocking lock), `/var/lib/omnislash` and
-`/var/lib/omnislash-deploy-evidence`. Pre-provision a separate
+The output requires a separate pre-existing
 reader-owned 0700 `/var/lib/omnislash-deploy-decisions`. Each request uses
 current UTC and `/usr/bin/journalctl` for one reconciliation. Accept only
 the direct synced bytes on stdout with zero exit and empty stderr. Failure
@@ -140,12 +144,25 @@ publisher integration and handover separately before any live use.
 
 ## Inactive local channel
 
-A future trusted operator starts one
-`/usr/bin/python3 -I -B /usr/local/lib/omnislash-deploy/evidence/supervisor.py`
-as `omnislash-reader` with effective group `omnislash-publisher`, from
-`/`. The supervisor now requires one environment variable, `NOTIFY_SOCKET`,
-supplied only by the trusted launcher as an absolute filesystem socket path.
-It removes the variable before channel checks. Keep the isolated reader and
+The staged `omnislash-deploy-reader.service` is an offline specification only.
+Never install or start it or supply the asserted `/etc/omnislash-reader/approved`.
+There is no activation hook. The assertion is an additional guard. The unit
+masks publisher configuration, runtime data and intents because the reader
+runs as `omnislash-reader` with effective group `omnislash-publisher` for the
+socket. Keep both accounts free of supplementary groups. The supervisor
+still imports `publisher/client.py`. Listener, deployment and recorder inputs,
+the checkout and host journals are hidden. Only the pre-existing socket and
+decision directories are declared writable.
+
+From `/`, `/usr/bin/env -i` passes only the manager's absolute filesystem
+`NOTIFY_SOCKET` to the isolated Python supervisor. Verify expansion on the
+target systemd 257, main PID attribution, actual manager receipt, sandbox
+paths and distinct account permissions separately. Local systemd 262 syntax
+checks and same-user synthetic tests cannot establish those properties.
+The unit allows 5 seconds for startup, 10 seconds of runtime and 2 seconds
+for control-group shutdown, with no restart.
+
+The supervisor removes the variable before channel checks. Keep the isolated reader and
 publisher environments empty.
 
 For future `Type=notify` ordering, start the publisher once the manager receives
@@ -154,7 +171,7 @@ and rechecking the socket inode, owner, group and mode, before accept. Missing,
 relative, abstract or unusable targets and full queues fail silently without
 retry. Readiness says only that the channel is listening. It proves neither a
 decision nor deployment success. Never probe the single connection.
-No dispatcher, grants or service changes are included.
+No dispatcher or grants are included.
 Require Linux inotify, pidfds, child subreaping and Unix stream peer credentials.
 
 Pre-provision a trusted, reader-owned `/run/omnislash-evidence` with mode

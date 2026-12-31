@@ -24,6 +24,11 @@ function staged() {
   expect(Bun.spawnSync([stage, path("bundle")]).success).toBe(true);
   const lib = path("bundle" + library);
   const server = lib + "/evidence/supervisor.py", client = lib + "/publisher/client.py";
+  const unit = read(path("bundle/etc/systemd/system/omnislash-deploy-reader.service"));
+  const argv = unit.match(/^ExecStart=(.+)$/m)![1]!.split(" ");
+  const launch = (address: string) => argv.map(arg => arg
+    .replace("${NOTIFY_SOCKET}", address)
+    .replace(library + "/evidence/supervisor.py", server));
   const operator = lib + "/evidence/operator.py", runner = lib + "/publisher/runner.ts";
   const dir = path("run"), socket = dir + "/decision.sock";
   mkdirSync(dir);
@@ -35,7 +40,9 @@ function staged() {
     .replace("/etc/passwd", path("passwd")).replace("/etc/group", path("group"))
     .replace("return uids[READER], uids[PUBLISHER], group", `
     return os.geteuid(), os.geteuid(), os.getegid()`));
-  writeFileSync(server, read(server).replace(library, lib));
+  writeFileSync(server, read(server).replace(library, lib)
+    .replace("def main():", `def main():
+    assert "AMBIENT_CANARY" not in os.environ`));
   writeFileSync(runner, read(runner).replace(library, lib));
   writeFileSync(operator, read(operator).replace("/etc/passwd", path("passwd"))
     .replace("owner, recorder = identities()", `identities()
@@ -62,7 +69,7 @@ function staged() {
   function refuse(target: string | null = path("notify.sock"), full = false) {
     const p = Bun.spawnSync([...python, "-c", `
 import select, socket, subprocess, sys
-address, server = sys.argv[1:]
+address, *command = sys.argv[1:]
 with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
     receiver.bind(address)
     receiver.setblocking(False)
@@ -78,29 +85,35 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
                 except BlockingIOError:
                     assert queued
                     break
-    result = subprocess.run([sys.executable, "-I", "-B", server], capture_output=True,
-                            env=${target === null ? "{}" : JSON.stringify({ NOTIFY_SOCKET: target })}, timeout=2)
+    result = subprocess.run(command, capture_output=True, env={}, timeout=2)
     assert result.returncode == 1 and result.stdout == result.stderr == b""
     for _ in range(queued):
         assert receiver.recv(1024) == b"busy"
     assert not select.select([receiver], [], [], 0)[0]
-`, path("notify.sock"), server], options);
+`, path("notify.sock"), ...(target === null ? [...python, server] : launch(target))], options);
     unlinkSync(path("notify.sock"));
     expect(p.stderr.toString()).toBe("");
     expect(p.exitCode).toBe(0);
   }
   const manager = ["-c", `
-import os, select, socket, subprocess, sys
-address, server = sys.argv[1:]
+import os, select, socket, struct, subprocess, sys
+address, *command = sys.argv[1:]
 with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+    receiver.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
     receiver.bind(address)
     try:
-        with subprocess.Popen([sys.executable, "-I", "-B", server], env={"NOTIFY_SOCKET": address},
+        with subprocess.Popen(command, env={"AMBIENT_CANARY": "strip-me"},
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
             receiver.settimeout(2)
             try:
-                os.write(1, receiver.recv(1024))
-            except TimeoutError:
+                size = struct.calcsize("3i")
+                data, ancillary, flags, _ = receiver.recvmsg(1024, socket.CMSG_SPACE(size))
+                assert data == b"READY=1" and flags == 0
+                [(level, kind, credentials)] = ancillary
+                assert (level, kind) == (socket.SOL_SOCKET, socket.SCM_CREDENTIALS)
+                assert struct.unpack("3i", credentials) == (child.pid, os.geteuid(), os.getegid())
+                os.write(1, data)
+            except Exception:
                 child.kill()
                 raise
             assert child.communicate() == (b"", b"")
@@ -108,7 +121,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
             sys.exit(child.returncode)
     finally:
         os.unlink(address)
-`, path("notify.sock"), server];
+`, path("notify.sock"), ...launch(path("notify.sock"))];
   async function start(cmd = manager) {
     const p = Bun.spawn([...python, ...cmd], { ...options, stdout: "pipe", stderr: "pipe" });
     const stream = p.stdout.getReader();
