@@ -133,6 +133,8 @@ def main():
     deadline = monotonic() + 8
     for sig in INTERRUPTS:
         signal.signal(sig, interrupt)
+    address = os.environ.pop("NOTIFY_SOCKET")
+    require(address.startswith("/"))
     peer = channel(True)
     require(not os.path.lexists(ENDPOINT))
     os.umask(0o777)
@@ -143,6 +145,13 @@ def main():
             os.chmod(ENDPOINT, 0o660, follow_symlinks=False)
             require(owned(original) and stat.S_IMODE(os.lstat(ENDPOINT).st_mode) == 0o660)
             server.listen(1)
+            entry = os.lstat(ENDPOINT)
+            require(os.path.samestat(original, entry) and entry.st_mode == stat.S_IFSOCK | 0o660
+                    and entry.st_uid == os.geteuid() and entry.st_gid == os.getegid())
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as manager:
+                manager.setblocking(False)
+                remaining(deadline)
+                require(not cancelled and manager.sendto(b"READY=1", address) == 7)
             server.settimeout(remaining(deadline))
             with interruptible():
                 conn, _ = server.accept()

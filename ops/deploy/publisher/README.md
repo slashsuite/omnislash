@@ -9,7 +9,11 @@ HTTPS and disposable keys. Never point a test at GitHub or a live installation.
 
 A trusted operator supplies the full 40-character lowercase hexadecimal push SHA.
 Prepare all inputs first, start the one-shot supervisor immediately before invocation
-and connect within its eight-second window. Run from `/` with an empty environment,
+and connect within its eight-second window. For future `Type=notify` ordering,
+the trusted launcher supplies an absolute filesystem `NOTIFY_SOCKET` only to
+the supervisor. Wait for the manager to receive `READY=1` before starting the
+publisher. A probe consumes the sole connection. Readiness conveys no deployment
+result. Run the publisher from `/` with an empty environment,
 as the static nonroot `omnislash-publisher` account with its exclusive primary group
 and no other groups. The only invocation is
 `/usr/local/bin/bun /usr/local/lib/omnislash-deploy/publisher/operator.ts <sha>`.

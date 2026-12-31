@@ -32,8 +32,7 @@ function staged(f = fixture()) {
     .replace("/etc/passwd", path("passwd")).replace("/etc/group", path("group"))
     .replace("return uids[READER], uids[PUBLISHER], group", `
     return os.geteuid(), os.geteuid(), os.getegid()`));
-  writeFileSync(server, read(server).replace(library, lib)
-    .replace("server.listen(1)", 'server.listen(1)\n            print("ready", flush=True)'));
+  writeFileSync(server, read(server).replace(library, lib));
   writeFileSync(runner, read(runner).replace(library, lib));
   writeFileSync(operator, read(operator).replace("/etc/passwd", path("passwd"))
     .replace("owner, recorder = identities()", `identities()
@@ -52,10 +51,30 @@ function staged(f = fixture()) {
     .replace("datetime.now(timezone.utc)", "datetime.fromtimestamp(1767268810, timezone.utc)")
     .replace('["/usr/bin/journalctl"]', '[sys.executable, "-I", "-c", open("reader").read()]'));
   const options = { cwd: "/", env: {}, timeout: 10_000, killSignal: "SIGKILL" as const };
-  async function start(cmd = [server]) {
-    const p = Bun.spawn([...python, ...cmd], { ...options, stdout: "pipe", stderr: "pipe" });
+  const manager = ["-c", `
+import os, select, socket, subprocess, sys
+address, server = sys.argv[1:]
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+    receiver.bind(address)
+    try:
+        with subprocess.Popen([sys.executable, "-I", "-B", server], env={"NOTIFY_SOCKET": address},
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            receiver.settimeout(2)
+            try:
+                os.write(1, receiver.recv(1024))
+            except TimeoutError:
+                child.kill()
+                raise
+            assert child.communicate() == (b"", b"")
+            assert not select.select([receiver], [], [], 0)[0]
+            sys.exit(child.returncode)
+    finally:
+        os.unlink(address)
+`, path("notify.sock"), server];
+  async function start() {
+    const p = Bun.spawn([...python, ...manager], { ...options, stdout: "pipe", stderr: "pipe" });
     const stream = p.stdout.getReader();
-    expect(Buffer.from((await stream.read()).value ?? []).toString()).toBe("ready\n");
+    expect(Buffer.from((await stream.read()).value ?? []).toString()).toBe("READY=1");
     expect(lstatSync(socket).mode & 0o777).toBe(0o660);
     return async (code = 1) => {
       expect(await p.exited).toBe(code);

@@ -35,8 +35,7 @@ function staged() {
     .replace("/etc/passwd", path("passwd")).replace("/etc/group", path("group"))
     .replace("return uids[READER], uids[PUBLISHER], group", `
     return os.geteuid(), os.geteuid(), os.getegid()`));
-  writeFileSync(server, read(server).replace(library, lib)
-    .replace("server.listen(1)", 'server.listen(1)\n            print("ready", flush=True)'));
+  writeFileSync(server, read(server).replace(library, lib));
   writeFileSync(runner, read(runner).replace(library, lib));
   writeFileSync(operator, read(operator).replace("/etc/passwd", path("passwd"))
     .replace("owner, recorder = identities()", `identities()
@@ -55,15 +54,65 @@ function staged() {
     .replace("datetime.now(timezone.utc)", "datetime.fromtimestamp(1767268810, timezone.utc)")
     .replace('["/usr/bin/journalctl"]', '[sys.executable, "-I", "-c", open("reader").read()]'));
   const options = { cwd: "/", env: {}, timeout: 10_000, killSignal: "SIGKILL" as const };
-  function call(script = client, args: string[] = []) {
-    const p = Bun.spawnSync([...python, script, ...args], { ...options, stdin: request });
+  function call() {
+    const p = Bun.spawnSync([...python, client], { ...options, stdin: request });
     expect(p.stderr.length + p.stdout.length).toBe(0);
     expect(p.exitCode).toBe(1);
   }
-  async function start(cmd = [server]) {
+  function refuse(target: string | null = path("notify.sock"), full = false) {
+    const p = Bun.spawnSync([...python, "-c", `
+import select, socket, subprocess, sys
+address, server = sys.argv[1:]
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+    receiver.bind(address)
+    receiver.setblocking(False)
+    queued = 0
+    if ${full ? "True" : "False"}:
+        # A single sender can exhaust its own buffer before the receiver fills.
+        while True:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+                sender.setblocking(False)
+                try:
+                    sender.sendto(b"busy", address)
+                    queued += 1
+                except BlockingIOError:
+                    assert queued
+                    break
+    result = subprocess.run([sys.executable, "-I", "-B", server], capture_output=True,
+                            env=${target === null ? "{}" : JSON.stringify({ NOTIFY_SOCKET: target })}, timeout=2)
+    assert result.returncode == 1 and result.stdout == result.stderr == b""
+    for _ in range(queued):
+        assert receiver.recv(1024) == b"busy"
+    assert not select.select([receiver], [], [], 0)[0]
+`, path("notify.sock"), server], options);
+    unlinkSync(path("notify.sock"));
+    expect(p.stderr.toString()).toBe("");
+    expect(p.exitCode).toBe(0);
+  }
+  const manager = ["-c", `
+import os, select, socket, subprocess, sys
+address, server = sys.argv[1:]
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+    receiver.bind(address)
+    try:
+        with subprocess.Popen([sys.executable, "-I", "-B", server], env={"NOTIFY_SOCKET": address},
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            receiver.settimeout(2)
+            try:
+                os.write(1, receiver.recv(1024))
+            except TimeoutError:
+                child.kill()
+                raise
+            assert child.communicate() == (b"", b"")
+            assert not select.select([receiver], [], [], 0)[0]
+            sys.exit(child.returncode)
+    finally:
+        os.unlink(address)
+`, path("notify.sock"), server];
+  async function start(cmd = manager) {
     const p = Bun.spawn([...python, ...cmd], { ...options, stdout: "pipe", stderr: "pipe" });
     const stream = p.stdout.getReader();
-    expect(Buffer.from((await stream.read()).value ?? []).toString()).toBe("ready\n");
+    expect(Buffer.from((await stream.read()).value ?? []).toString()).toBe(cmd === manager ? "READY=1" : "ready\n");
     expect(lstatSync(socket).mode & 0o777).toBe(0o660);
     return async (code = 1) => {
       expect(await p.exited).toBe(code);
@@ -71,7 +120,7 @@ function staged() {
       expect((await stream.read()).done).toBe(true);
     };
   }
-  return { ...f, dir, socket, server, client, operator, runner, call, start };
+  return { ...f, dir, socket, server, client, operator, runner, call, refuse, start };
 }
 
 function transport(directory: string) {
@@ -136,27 +185,53 @@ test("local identity and directory policy precede bind", () => {
   expect(check.success).toBe(true);
   for (const id of ["0", "65534", "61184", "65519", "51000", "51001", "51002", "051003"]) {
     f.put("passwd", accounts.replace("51003", id));
-    f.call(f.server);
+    f.refuse();
   }
   f.put("passwd", accounts + "alias:x:51002:100::/:/bin/false\n");
-  f.call(f.server);
+  f.refuse();
   f.put("passwd", accounts);
   for (const row of ["", group + group, group.replace("52003", "52002"), group.trimEnd() + "other\n"]) {
     f.put("group", row);
-    f.call(f.server);
+    f.refuse();
   }
   f.put("group", group);
   chmodSync(f.dir, 0o730);
-  f.call(f.server);
+  f.refuse();
   chmodSync(f.dir, 0o710);
   renameSync(f.dir, f.dir + ".real");
   symlinkSync(f.dir + ".real", f.dir);
-  f.call(f.server);
+  f.refuse();
   unlinkSync(f.dir);
   renameSync(f.dir + ".real", f.dir);
   writeFileSync(f.socket, "keep");
-  f.call(f.server);
+  f.refuse();
   expect(read(f.socket)).toBe("keep");
+});
+
+test("failed notification leaves no endpoint even with a full manager queue", () => {
+  const f = staged();
+  for (const target of [null, "", "relative", "@abstract", f.path("missing"), "/" + "x".repeat(108)]) {
+    f.refuse(target);
+    expect(existsSync(f.socket)).toBe(false);
+  }
+  f.refuse(undefined, true);
+  expect(existsSync(f.socket)).toBe(false);
+});
+
+test("bind contention and post-listen changes cannot signal readiness", () => {
+  const f = staged();
+  const source = read(f.server);
+  writeFileSync(f.server, source.replace("server.bind(ENDPOINT)",
+    'open(ENDPOINT, "w").write("keep"); os.chmod(ENDPOINT, 0o600)\n        server.bind(ENDPOINT)'));
+  f.refuse();
+  expect(read(f.socket)).toBe("keep");
+  unlinkSync(f.socket);
+  for (const change of ["os.chmod(ENDPOINT, 0o600)", 'os.unlink(ENDPOINT); open(ENDPOINT, "w").write("keep"); os.chmod(ENDPOINT, 0o600)']) {
+    writeFileSync(f.server, source.replace("server.listen(1)", `server.listen(1)\n            ${change}`));
+    f.refuse();
+    if (change.startsWith("os.unlink")) expect(read(f.socket)).toBe("keep");
+    else expect(existsSync(f.socket)).toBe(false);
+  }
 });
 
 test("each end independently refuses the wrong kernel peer before invoking the reader", async () => {
@@ -175,7 +250,7 @@ test("a replacement before the first inode snapshot is never claimed", () => {
     const f = staged();
     writeFileSync(f.server, read(f.server).replace("server.bind(ENDPOINT)",
       `server.bind(ENDPOINT)\n        os.unlink(ENDPOINT)\n        ${create}`));
-    f.call(f.server);
+    f.refuse();
     expect(existsSync(f.socket)).toBe(true);
     expect(lstatSync(f.socket).mode & 0o777).toBe(0);
   }
