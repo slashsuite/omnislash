@@ -98,5 +98,24 @@ export async function packageSnapshotStory(s: Store) {
   for (const [key, status] of Object.entries({ S8: "new", F10: "new", S1: "same", F9: "gone" }))
     expect(changes.find(i => i.key === key)?.status).toBe(status);
   await expect(compareSnapshot(s, id, ["S8", "S99"])).rejects.toThrow(`S99 is not in ${id} and is not an item of ${releaseId}`);
+  const { item, project } = s.t;
+  const ref = "LOCAL" + "-9";
+  await s.q.update(item).set({ project_id: "intake", ref }).where(eq(item.id, doc));
+  const history = () => listSnapshots(s, releaseId);
+  const rows = await history();
+  expect(rows.map(row => [row.n, row.doc_version, row.doc_ref, row.item_count])).toEqual(
+    Array.from({ length: 9 }, (_, index) => [9 - index, 9 - index, ref, index ? 0 : 43]),
+  );
+  await s.q.update(project).set({ status: "moving" }).where(eq(project.id, "intake"));
+  expect((await history())[0]).toMatchObject({ id, item_count: 43, doc_ref: null });
+  await s.q.update(project).set({ status: "active" }).where(eq(project.id, "intake"));
+  const other = (await planRead(s, key + ":F9")).id;
+  await registerTestProject(s, { name: "other", kind: "side" });
+  for (const project_id of ["other", null]) {
+    await s.q.update(item).set({ project_id }).where(eq(item.id, other));
+    expect((await history())[0]?.doc_ref).toBeNull();
+  }
+  await s.q.update(item).set({ project_id: "intake" }).where(eq(item.id, other));
+  expect((await history())[0]?.doc_ref).toBe(ref);
   return { freeze, f3, releaseId, directory, personId };
 }
