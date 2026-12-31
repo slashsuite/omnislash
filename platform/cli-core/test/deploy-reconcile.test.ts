@@ -190,26 +190,29 @@ print(open("journal").read(), end="")`);
   });
 }
 
-test("all reservation scans hold the listener lock and allow unrelated names", () => {
+test("fresh reservation scans hold the listener lock and allow unrelated names", () => {
   const f = fixture();
   f.put(f.reservation + "x.pending", "");
   f.put("listener/" + previous + "-other", "");
   f.run("verified", `scan = os.listdir
 def probe(fd):
     assert isinstance(fd, int) and os.path.samefile(fd, "listener")
+    # A reused or duplicated description shares the previous scan's cursor.
+    assert os.lseek(fd, 0, os.SEEK_CUR) == 0
     with open("listener/lock") as other:
         try:
             fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             with open("scans", "a") as log:
-                print(fd, file=log)
+                print("held", file=log)
         else:
             raise AssertionError
-    return scan(fd)
+    names = scan(fd)
+    os.lseek(fd, 1, os.SEEK_SET)
+    return names
 os.listdir = probe`);
   const scans = readFileSync(f.path("scans"), "utf8").trim().split("\n");
-  expect(scans).toHaveLength(3);
-  expect(new Set(scans).size).toBe(1);
+  expect(scans).toEqual(["held", "held", "held"]);
 });
 
 test("lock replacement and directory scan errors withhold publication at either boundary", () => {

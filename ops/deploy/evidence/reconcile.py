@@ -216,7 +216,13 @@ class Evidence(ExitStack):
 
     def check_reservation(self, listener, sha):
         self.check()
-        require(not any(n.startswith((sha + ".", sha + "-")) for n in os.listdir(listener)))
+        # Btrfs can retain a stale listing on a reused directory description.
+        scan = os.open(".", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=listener)
+        try:
+            require(os.path.samestat(os.fstat(listener), os.fstat(scan)))
+            require(not any(n.startswith((sha + ".", sha + "-")) for n in os.listdir(scan)))
+        finally:
+            os.close(scan)
 
     def publish(self, output, result, listener):
         name = "{sha}-{runId}-{attempt}.json".format(**result)
