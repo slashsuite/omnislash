@@ -99,15 +99,16 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
     const limit = schedule[schedule.length - 1]! + 1000;
     let leaseLimit = 0;
     let count = 0;
+    const reaped = child.exited.then(idle, idle);
     const close = () => {
-      if (emit !== send) return;
+      if (emit !== send) return reaped;
       clearInterval(pulse);
       emit = undefined;
       armLease = undefined;
       attach = undefined;
       observedPid = undefined;
       try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* already closed */ }
-      retiring = child.exited.then(idle, idle).finally(() => { retiring = undefined; });
+      retiring = reaped.finally(() => { retiring = undefined; });
       return retiring;
     };
     const write = (fields: unknown[]) => {
@@ -143,7 +144,7 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
         write([fixture?.pid, fixture?.dir]);
         write([at, name, schedules[name][0]]);
         return () => {
-          if (emit !== send) return;
+          if (emit !== send) return reaped;
           write([elapsed(), "disarm", null]);
           leaseLimit = 0;
           if (elapsed() >= limit) return close();
@@ -151,7 +152,7 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       };
     }
     return () => {
-      if (emit !== send) return;
+      if (emit !== send) return reaped;
       write([elapsed(), "complete", "end", null, null]);
       if (phase !== "migration" || (elapsed() < 19_000 && !leaseLimit)) return close();
     };

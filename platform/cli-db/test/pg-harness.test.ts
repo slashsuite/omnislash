@@ -428,8 +428,18 @@ test.skipIf(process.platform !== "linux")("a fast migration hands observation to
     import { observe, observeLease } from ${JSON.stringify(module)};
     const count = () => readFileSync("/proc/thread-self/children", "utf8").trim().split(" ").filter(Boolean).length;
     observe()();
+    const timer = globalThis.setInterval;
+    let pulse;
+    globalThis.setInterval = (fn, ms) => {
+      pulse = fn;
+      return timer(fn, ms);
+    };
     const finish = await observeLease("document");
     console.log(count());
+    // Simulate a timer closing the pipe before the phase finally block runs.
+    const now = performance.now.bind(performance);
+    performance.now = () => now() + 4100;
+    pulse();
     await finish();
     console.log(count());
   `]);
