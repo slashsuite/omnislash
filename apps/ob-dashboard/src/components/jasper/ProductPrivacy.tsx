@@ -17,7 +17,6 @@ export function ProductPrivacy({ privacy, save }: Props) {
       <p role="status" className="text-sm">Current answer: {current}</p>
     </div>
     <p className="max-w-prose">{privacy.reminder}</p>
-    {privacy.held && <p>This answer is held for review.</p>}
     {privacy.canEdit && save && <form onSubmit={async event => {
       event.preventDefault();
       if (!draft || saving) return;

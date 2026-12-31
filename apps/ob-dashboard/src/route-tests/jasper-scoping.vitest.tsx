@@ -31,7 +31,7 @@ const view = (over: Partial<ScopingView> = {}): ScopingView => ({
 
 describe("ScopingPage", () => {
   it("keeps the product privacy version from the first selection across a refresh", async () => {
-    const privacy = { held: false, revision: 0, version: "first", canEdit: true, reminder: "Product question", answer: null };
+    const privacy = { revision: 0, version: "first", canEdit: true, reminder: "Product question", answer: null };
     const changes: unknown[] = [];
     const page = (version: string) => <ScopingPage register="requirements"
       view={view({ productPrivacy: { ...privacy, version } })} savePrivacy={async change => {

@@ -1,4 +1,5 @@
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { hasOpenHold } from "./held-input.ts";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
@@ -28,14 +29,11 @@ export async function readProductPrivacy(store: Store, releaseId: string) {
   const [row] = await store.q.select({ revision: t.revision, record: t.record }).from(t)
     .where(and(eq(t.release_id, releaseId), eq(t.kind, "product_privacy"), eq(t.key, "product")))
     .orderBy(desc(t.revision)).limit(1);
-  const h = store.t.heldInput;
-  const [hold] = await store.q.select({ id: h.id }).from(h).where(and(eq(h.state, "held"),
-    gt(h.expires_at, new Date().toISOString()), inArray(h.target, [releaseId + "/product", releaseId + "/product:other"]))).limit(1);
   const revision = row?.revision ?? 0;
   const version = Buffer.from(JSON.stringify({ action: "product-privacy", releaseId, revision })).toString("base64url");
   return {
     reminder: "Will the finished product collect, use, store or share personal information? If yes, add a POPIA requirement before real data is used.",
-    held: !!hold, revision, version, answer: row ? decode(row.record) : null,
+    revision, version, answer: row ? decode(row.record) : null,
   };
 }
 
@@ -70,7 +68,7 @@ export async function saveProductPrivacy(store: Store, directory: StaffDirectory
     const actor = await resolveActor(tx, directory, { personId }, { releaseId });
     if (!actor?.roles.includes("pm")) throw new Error("Assigned PM required");
     const old = await readProductPrivacy(tx, releaseId);
-    if (old.held) throw new Error("held for review");
+    if (await hasOpenHold(tx, releaseId + "/product")) throw new Error("held for review");
     if (old.version !== version || old.revision >= 2147483647) throw new Error("Stale scoping revision");
     if (old.answer === answer) throw new Error("Duplicate scoping revision");
     return old.revision;

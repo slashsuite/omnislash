@@ -180,8 +180,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     plans = { ...pair, canEdit: canEdit && !!actor?.roles.includes("pm") };
     if (init.smoke_run_id === null) {
       if (actor && !await smokeSubject(s, planReaderId)) {
-        const privacy = await readProductPrivacy(s, rel.id);
-        productPrivacy = { ...privacy, canEdit: plans.canEdit && !privacy.held };
+        productPrivacy = { ...await readProductPrivacy(s, rel.id), canEdit: plans.canEdit };
       }
       const { overlapOn, blocked, ...review } = await readScopingOverlap(s, initiative, release, rel.stage_entered_at);
       facts.scopeChangedOn = review.scopeChangedOn;
