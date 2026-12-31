@@ -27,16 +27,42 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
   const release = params.find(p => typeof p === "string" && /^TEST-\d+\/R\d+$/.test(p));
   if (typeof release !== "string") return false;
   const [initiative, name] = release.split("/");
+  // Overlap checks count duplicates across releases. Both the check and its
+  // duplicate count must bind the same ID, with Test ownership on the count.
+  if (params.includes("scoping.overlap")) {
+    const field = (match: string) => 'case when instr("event"."payload", char(0)) > 0 then 0 ' +
+      'when json_valid("event"."payload") then (select ' + match + ' from json_each("event"."payload") where key = ? order by id desc limit 1) ' +
+      'when length("event"."payload") > 2000 then scoping_json_match("event"."payload", ?, ?) else 0 end';
+    const check = '("event"."source" = ? and "event"."type" = ? and ' +
+      field(`case when type = 'real' then scoping_json_match("event"."payload", ?, ?) else type = 'integer' and atom = ? end`) + ')';
+    const expected = 'select "actor", "ts", "payload" from "event" where (' + check + ' and ' +
+      field("type = 'text' and atom = ?") + ' and ((select count(*) from "event" inner join "initiative_release" ' +
+      'on "initiative_release"."id" = case when instr("event"."payload", char(0)) = 0 then scoping_release("event"."payload") end ' +
+      'inner join "initiative" on "initiative"."key" = "initiative_release"."initiative_key" where (' + check +
+      ' and "initiative"."workspace" = ? and "initiative"."key" glob ? and substr("initiative"."key", ?) ' +
+      `not glob '*[^0-9]*' and "initiative_release"."id" = "initiative"."key" || '/R' || "initiative_release"."seq"))) = 1)`;
+    const id = params[3];
+    const keys = ["jasper", "scoping.overlap", "checkId", id, id, "checkId", "checkId", id];
+    const bindings = [...keys, release, "release", "release", release, ...keys, "test", "TEST-[0-9]*", 6];
+    if (query.replace(/\s+/g, " ") !== expected || !Number.isSafeInteger(id) ||
+      params.length !== bindings.length || !bindings.every((value, i) => params[i] === value)) return false;
+    return db.query<{ payload: string }, (number | string)[]>(query).all(...params)
+      .every(row => JSON.parse(row.payload)?.release === release);
+  }
+  if (/\bnot\b/i.test(query)) return false;
   const from = query.indexOf(' from "event" ');
   if (!query.startsWith("select ") || from < 0 || !/^ from "event" (?:"event" )?where /.test(query.slice(from)) ||
     !query.includes("json_each(") || /\bjoin\b/i.test(query)) return false;
   const fields = query.slice(7, from).split(", ");
   if (!fields.every(field => /^(?:"event"\.)?"(?:id|ts|source|actor|payload)"$/.test(field))) return false;
   // A nested read can depend on Live rows even when the outer event is Test.
-  const nested = query.slice(from + ' from "event" '.length);
+  const nested = query.slice(from + ' from "event" '.length).replace(/\s+/g, " ");
+  const guardedPayload = 'case when instr("event"."payload", char(0)) = 0 and json_valid("event"."payload") then "event"."payload" end';
   for (const match of nested.matchAll(/\bfrom\b/gi)) {
     const source = nested.slice(match.index);
-    if (source.startsWith("from json_each(")) continue;
+    // WHERE must immediately follow the iterator. A comma can introduce a second table.
+    if (source.startsWith('from json_each("event"."payload") where key = ?') ||
+      source.startsWith(`from json_each(${guardedPayload}) where key = ?`)) continue;
     const index = nested.slice(0, match.index).split("?").length - 1;
     if (source.startsWith('from "package_snapshot" where "package_snapshot"."release_id" = ?)') &&
       params[index] === release) continue;
@@ -47,7 +73,7 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
   const activity = params.includes("history.imported");
   if (activity && !(params.includes("jasper.write") && params.includes("target") && params.includes("release") &&
     query.includes('from "package_snapshot"') && query.includes('from "planning_detail"'))) return false;
-  if (!activity && !params.includes("release.refused") && !params.includes("scoping.overlap")) return false;
+  if (!activity && !params.includes("release.refused")) return false;
   const rows = db.query<{ source: string; type: string; payload: string }, (number | string)[]>(
     // Append ownership fields so positional ORDER BY still refers to the original columns.
     query.slice(0, from) + ', "event"."source", "event"."type", "event"."payload"' + query.slice(from),
@@ -123,8 +149,9 @@ function testSnapshot(db: Store["sqlite"], query: string, params: unknown[]) {
 
 function testPredicate(table: string, sql: string, params: unknown[], db: Store["sqlite"]) {
   if (table === "package_snapshot" && sql.includes('left join "item"')) return testSnapshot(db, sql, params);
-  if (!scopedTables.has(table) || /\b(?:not|union|except|intersect)\b/i.test(sql)) return false;
+  if (!scopedTables.has(table) || /\b(?:union|except|intersect)\b/i.test(sql)) return false;
   if (table === "event") return testJournal(db, sql, params);
+  if (/\bnot\b/i.test(sql)) return false;
   if (table === "process_validation") {
     return sql === 'select "release_id", "revision", "owner", "signed_by", "signed_at" from "process_validation" ' +
       'where ("process_validation"."release_id" = ? and "process_validation"."revision" >= ?)' &&
@@ -361,6 +388,11 @@ export async function serveStore(store: Store, port: number, domain: string, opt
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`,
               sql`exists (select 1 from ${e} where actor = ${"journal-control"} and json_extract(payload, '$.release') <> ${"TEST-1/R1"})`));
             if (!dependent.length) throw new Error("Missing nested event control");
+            const comma = await store.q.select({ actor: e.actor }).from(e).where(and(eq(e.type, "release.refused"),
+              sql`exists (select 1 from json_each(${e.payload}) j, ${e} x
+                where j.key = ${"release"} and j.value = ${"TEST-1/R1"} and x.actor = ${"journal-control"}
+                and json_extract(x.payload, '$.release') <> j.value)`));
+            if (!comma.length) throw new Error("Missing comma join control");
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
             if (!mixed.some(row => row.source === "jasper")) throw new Error("Missing mixed journal control");
