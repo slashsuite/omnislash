@@ -90,6 +90,16 @@ describe("the export against a real Postgres 17 (323)", () => {
 			('retained', 'two', 42, 'https://accounts.google.com', 'revoked', ?, NULL)`, [now, now]);
 		db.run("UPDATE work_identity SET disabled_at = '2026-08-21 01:00:00' WHERE subject = 'disabled'");
 		db.run("UPDATE signin_identity SET revoked_at = '2026-08-22 01:00:00' WHERE subject = 'revoked'");
+		db.run("INSERT INTO initiative (key, seq, title, business, created_at) VALUES ('demo', 1, 'Demo', 'Demo', ?)", [now]);
+		db.run(`INSERT INTO initiative_release (id, initiative_key, seq, stage, state, opened_at, stage_entered_at)
+			VALUES ('release', 'demo', 1, 1, 'active', ?, ?)`, [now, now]);
+		db.run(`INSERT INTO release_intake (release_id, problem, who_today, volume, success, safe_example,
+			requested_by, revision, updated_by, updated_at) VALUES ('release','work','team','daily','done','demo','Ada',2,'Ada',?)`, [now]);
+		const at = "2026-08-19T01:00:00.000Z";
+		db.run(`INSERT INTO discovery_decision VALUES
+			('release',3,2,42,?,'intake','withdrawn','scope changed',NULL,NULL,NULL),
+			('release',1,1,42,?,'intake','no','anonymous',NULL,NULL,NULL),
+			('release',2,2,42,?,'intake','yes',NULL,'names','routing','["POP-14", "POP-1"]')`, [at, at, at]);
 		db.close();
 	});
 
@@ -122,14 +132,14 @@ describe("the export against a real Postgres 17 (323)", () => {
 		const tables = await pg.query(
 			`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
 		);
-		expect(tables[0]!.n).toBe(133);
+		expect(tables[0]!.n).toBe(134);
 	}, 60_000);
 
-	test("every one of the 132 ported tables is planned, loaded and verified on both sides", async () => {
+	test("every one of the 133 ported tables is planned, loaded and verified on both sides", async () => {
 		const report = await load();
 		expect(report.failures).toEqual([]);
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(132);
+		expect(report.tables).toHaveLength(133);
 		for (const table of report.tables) {
 			expect({ table: table.table, rows: table.sourceRows, hash: table.sourceHash }).toEqual({
 				table: table.table,
@@ -138,6 +148,14 @@ describe("the export against a real Postgres 17 (323)", () => {
 			});
 		}
 		const byName = new Map(report.tables.map((t) => [t.table, t]));
+		expect(byName.get("discovery_decision")).toMatchObject({ sourceRows: 3, targetRows: 3 });
+		const history = "SELECT * FROM discovery_decision ORDER BY version";
+		const source = openDb(sourcePath);
+		try {
+			expect(await pg.query(history)).toEqual(source.query<Record<string, unknown>, []>(history).all());
+		} finally {
+			source.close();
+		}
 		expect(byName.get("signin_identity")!.targetRows).toBe(5);
 		expect(await pg.query(`SELECT subject, person_id, google_sub, revoked_at FROM signin_identity
 			JOIN signin_person ON person_id = id WHERE issuer = 'https://issuer.test' ORDER BY subject`)).toEqual([
@@ -177,7 +195,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 			return target.query(statement, params);
 		} };
 		await expect(load()).rejects.toThrow(/Failed to restore signin_identity.revoked_at/);
-		for (const table of ["item", "signin_person", "signin_identity", "organization", "work_identity", "organization_membership"]) {
+		for (const table of ["discovery_decision", "release_intake", "item", "signin_person", "signin_identity", "organization", "work_identity", "organization_membership"]) {
 			expect(await target.query(`SELECT * FROM ${table}`)).toEqual([]);
 		}
 	}, 60_000);
@@ -281,7 +299,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 	test("a dry run against a real target reads everything and leaves it empty", async () => {
 		const report = await load({ dryRun: true });
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(132);
+		expect(report.tables).toHaveLength(133);
 		const counted = await pg.query(`SELECT count(*)::int AS n FROM item`);
 		expect(counted[0]!.n).toBe(0);
 	}, 60_000);

@@ -1442,6 +1442,38 @@ export const releaseIntake = sqliteTable("release_intake", {
   updated_at: text().notNull(),
 });
 
+// Append-only PM statements about a request revision, never checklist decisions or permission.
+// The writer authenticates the PM, screens categories (no samples), formats UTC ISO timestamps
+// and sequences versions under lock. Imports can replay old revisions in any order.
+export const discoveryDecision = sqliteTable("discovery_decision", {
+	release_id: text().notNull().references(() => releaseIntake.release_id),
+	version: integer().notNull(),
+	request_revision: integer().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	recorded_at: text().notNull(),
+	scope: text().notNull(),
+	answer: text({ enum: ["no", "yes", "unsure", "withdrawn"] }).notNull(),
+	reason: text(), // Clarifying question for unsure.
+	information: text(),
+	purpose: text(),
+	selected_ids: text(), // Distinct checklist IDs as JSON text, validated by the insert trigger.
+}, (t) => [
+	primaryKey({ columns: [t.release_id, t.version] }),
+	check("discovery_versions", sql`typeof(${t.version}) = 'integer' AND typeof(${t.request_revision}) = 'integer'
+		AND ${t.version} BETWEEN 1 AND 2147483647 AND ${t.request_revision} BETWEEN 1 AND 2147483647`),
+	check("discovery_shape", sql`
+		(${t.answer} = 'yes' AND ${t.reason} IS NULL AND ${t.information} IS NOT NULL
+			AND ${t.purpose} IS NOT NULL AND ${t.selected_ids} IS NOT NULL)
+		OR (${t.answer} IN ('no', 'unsure', 'withdrawn') AND ${t.reason} IS NOT NULL
+			AND ${t.information} IS NULL AND ${t.purpose} IS NULL AND ${t.selected_ids} IS NULL)`),
+	check("discovery_text", sql.join(
+		[t.release_id, t.recorded_at, t.scope, t.reason, t.information, t.purpose, t.selected_ids].map(column =>
+			sql`(${column} IS NULL OR (typeof(${column}) = 'text' AND instr(${column}, char(0)) = 0
+				AND trim(${column}, char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)) <> ''))`),
+		sql` AND `,
+	)),
+]);
+
 export const staffRole = sqliteTable("staff_role", {
   id: integer().primaryKey({ autoIncrement: true }),
   email: text().notNull(),

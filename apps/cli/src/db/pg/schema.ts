@@ -1283,6 +1283,36 @@ export const releaseIntake = pgTable("release_intake", {
   updated_at: text().notNull(),
 });
 
+// Append-only PM statements about a request revision, never checklist decisions or permission.
+// The writer authenticates the PM, screens categories (no samples), formats UTC ISO timestamps
+// and sequences versions under lock. Imports can replay old revisions in any order.
+export const discoveryDecision = pgTable("discovery_decision", {
+	release_id: text().notNull().references(() => releaseIntake.release_id),
+	version: integer().notNull(),
+	request_revision: integer().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	recorded_at: text().notNull(),
+	scope: text().notNull(),
+	answer: text({ enum: ["no", "yes", "unsure", "withdrawn"] }).notNull(),
+	reason: text(), // Clarifying question for unsure.
+	information: text(),
+	purpose: text(),
+	selected_ids: text(), // Distinct checklist IDs as JSON text, validated by the insert trigger.
+}, (t) => [
+	primaryKey({ columns: [t.release_id, t.version] }),
+	check("discovery_versions", sql`${t.version} > 0 AND ${t.request_revision} > 0`),
+	check("discovery_shape", sql`
+		(${t.answer} = 'yes' AND ${t.reason} IS NULL AND ${t.information} IS NOT NULL
+			AND ${t.purpose} IS NOT NULL AND ${t.selected_ids} IS NOT NULL)
+		OR (${t.answer} IN ('no', 'unsure', 'withdrawn') AND ${t.reason} IS NOT NULL
+			AND ${t.information} IS NULL AND ${t.purpose} IS NULL AND ${t.selected_ids} IS NULL)`),
+	check("discovery_text", sql.join(
+		[t.release_id, t.recorded_at, t.scope, t.reason, t.information, t.purpose, t.selected_ids].map(column =>
+			sql`(${column} IS NULL OR (btrim(${column}, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF') <> ''))`),
+		sql` AND `,
+	)),
+]);
+
 export const staffRole = pgTable("staff_role", {
   id: integer().primaryKey().generatedByDefaultAsIdentity(),
   email: text().notNull(),
