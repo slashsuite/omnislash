@@ -14,7 +14,7 @@ function exercise(cases: string, f = fixture()) {
 }
 
 const setup = String.raw`
-import fcntl, json, os, shutil, socket, sys, time, traceback
+import errno, fcntl, json, os, select, signal, shutil, socket, sys, time, traceback
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +28,7 @@ lock = listener/"lock"
 collision = listener/(sha+".other")
 package = Path("evidence")
 package.mkdir()
-for name in ("reconcile.py", "mediated.py", "listener_source.py"):
+for name in ("reconcile.py", "mediated.py", "listener_source.py", "reader_input.py"):
     shutil.copyfile(source/name, package/name)
 
 # Only the scratch package maps the kernel UID to the role of each peer PID.
@@ -37,7 +37,7 @@ code = code.replace("os.geteuid() == local", "os.geteuid() == mapped(os.getpid()
 code = code.replace("uid == peer", "uid == mapped(pid, peer)")
 (package/"manager_source.py").write_text(code)
 sys.path.insert(0, os.getcwd())
-from evidence import mediated as m, listener_source as l, manager_source as r
+from evidence import mediated as m, listener_source as l, manager_source as r, reader_input
 
 l.LISTENER, l.STATE, r.ROOT = map(os.path.abspath, (listener, state, record.parent))
 roles = {os.getpid(): 101}
@@ -60,7 +60,7 @@ def locked():
             return
         raise AssertionError("lock released early")
 
-def serve(role, fault):
+def serve(role, fault, conn):
     roles[os.getpid()] = 303 if fault == "shared" else role
     module = l if role == 202 else r
     module.authenticate = auth
@@ -75,36 +75,94 @@ def serve(role, fault):
                 replace(result)
         send(conn, deadline, packet)
     module.send = reply
-    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as conn:
-        conn.connect(str(role))
-        pins = {"owner" if role == 202 else "recorder": os.getuid()}
-        try:
-            module.serve(conn, reader=101, deadline=time.monotonic()+5, **pins)
-        except (OSError, ValueError):
-            if not fault:
-                raise
+    pins = {"owner" if role == 202 else "recorder": os.getuid()}
+    try:
+        module.serve(conn, reader=101, deadline=time.monotonic()+5, **pins)
+    except (OSError, ValueError):
+        if not fault:
+            raise
 
-def connect(role, fault, inherited):
+class StartupFailed(Exception):
+    pass
+
+def reap(pid, abort):
+    with os.fdopen(os.pidfd_open(pid), "rb", buffering=0) as handle:
+        if abort:
+            os.kill(pid, signal.SIGKILL)
+        if not select.select([handle], [], [], 4)[0]:
+            os.kill(pid, signal.SIGKILL)
+            assert select.select([handle], [], [], 1)[0]
+        child, status = os.waitpid(pid, os.WNOHANG)
+        assert child == pid
+        if not abort:
+            assert status == 0, status
+    del roles[pid]
+
+def endpoint(stack, role, fault, private, inherited=()):
+    path = Path(str(role)).absolute()
+    path.unlink(missing_ok=True)
+    if fault == "startup" and role == 303:
+        path.touch()
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as sock:
-        path = Path(str(role))
-        path.unlink(missing_ok=True)
-        sock.bind(str(path))
-        sock.listen()
         sock.settimeout(4)
-        pid = os.fork()
+        if not private:
+            sock.bind(str(path))
+            sock.listen()
+        read, write = os.pipe()
+        try:
+            pid = os.fork()
+        except OSError:
+            os.close(read)
+            os.close(write)
+            raise
         if not pid:
             try:
-                sock.close()
+                os.close(read)
                 for c in inherited:
                     c.close()
-                serve(role, fault)
+                if private:
+                    # Linux identifies the process that listened via SO_PEERCRED.
+                    try:
+                        sock.bind(str(path))
+                    except OSError as error:
+                        if fault == "startup" and role == 303 and error.errno == errno.EADDRINUSE:
+                            os._exit(0)
+                        raise
+                    sock.listen()
+                    os.write(write, b"1")
+                    os.close(write)
+                    conn, _ = sock.accept()
+                else:
+                    os.close(write)
+                    sock.close()
+                    conn = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+                    conn.settimeout(4)
+                    conn.connect(str(path))
+                with conn:
+                    serve(role, fault, conn)
             except BaseException:
                 traceback.print_exc()
                 os._exit(1)
             os._exit(0)
         roles[pid] = 303 if fault == "shared" else role
-        return pid, sock.accept()[0]
+        stack.callback(reap, pid, fault == "startup" and role == 202)
+        os.close(write)
+        with os.fdopen(read, "rb") as ready:
+            if private:
+                assert select.select([ready], [], [], 4)[0]
+                if not ready.read(1):
+                    raise StartupFailed(role)
+                return str(path)
+        return stack.enter_context(sock.accept()[0])
 
+def read_pipe(client, manager, deadline, **args):
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as stream:
+        with os.fdopen(write, "wb") as sender:
+            sender.write(reader_input.encode((sha+"\n").encode(), deadline))
+        return reader_input.read(stream, listener_path=client, manager_path=manager, **args)
+
+private = False
 now = datetime.fromtimestamp(1767268810, timezone.utc)
 journal = [sys.executable, "-I", "-c", Path("reader").read_text()]
 complete = ["journal", "prepare", "PRELINK", "READY", "link", "file", "directory",
@@ -112,9 +170,19 @@ complete = ["journal", "prepare", "PRELINK", "READY", "link", "file", "directory
 
 def run(fault="", decision=None, **changes):
     before = set(os.listdir("/proc/self/fd"))
-    a, client = connect(202, fault, [])
-    b, manager = connect(303, fault, [client])
-    args = dict(listener=client, manager=manager, owner=202, recorder=303, reader=101,
+    try:
+        with ExitStack() as servers:
+            client = endpoint(servers, 202, fault, private)
+            manager = endpoint(servers, 303, fault, private, () if private else (client,))
+            return transact(client, manager, fault, decision, changes)
+    finally:
+        assert set(os.listdir("/proc/self/fd")) == before
+        assert list(roles) == [os.getpid()]
+        with lock.open() as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+def transact(client, manager, fault, decision, changes):
+    args = dict(owner=202, recorder=303, reader=101,
                 now=now, journal=journal, output=os.path.abspath("output"), deadline=time.monotonic()+4)
     args.update(changes)
     deadline = args["deadline"]
@@ -188,25 +256,19 @@ def run(fault="", decision=None, **changes):
         if fault == "late":
             expired = True
 
-    try:
-        with ExitStack() as stack:
-            track(l)
-            track(r)
-            stack.enter_context(patch.object(os, "fsync", fsync))
-            stack.enter_context(patch.object(os, "link", track_link))
-            stack.enter_context(patch.object(m, "completion", check_journal))
-            stack.enter_context(patch.object(m.Evidence, "__exit__", cleanup))
-            stack.enter_context(patch.object(r, "monotonic", lambda: deadline if expired else time.monotonic()))
-            answer = m.reconcile(sha, **args)
-        assert client.fileno() == manager.fileno() == -1
-    finally:
-        client.close()
-        manager.close()
-        statuses = [os.waitpid(pid, 0)[1] for pid in (a, b)]
-        assert statuses == [0, 0], statuses
-    assert set(os.listdir("/proc/self/fd")) == before
-    with lock.open() as f:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with ExitStack() as stack:
+        track(l)
+        track(r)
+        stack.enter_context(patch.object(os, "fsync", fsync))
+        stack.enter_context(patch.object(os, "link", track_link))
+        stack.enter_context(patch.object(m, "completion", check_journal))
+        stack.enter_context(patch.object(m.Evidence, "__exit__", cleanup))
+        stack.enter_context(patch.object(r, "monotonic", lambda: deadline if expired else time.monotonic()))
+        if private:
+            answer = read_pipe(client, manager, **args)
+        else:
+            answer = m.reconcile(sha, listener=client, manager=manager, **args)
+            assert client.fileno() == manager.fileno() == -1
     if decision:
         assert answer == dict(sha=sha, runId=42, attempt=2, decision=decision), events
         assert events == complete, events
@@ -215,20 +277,23 @@ def run(fault="", decision=None, **changes):
     return events
 `;
 
-test("all direct decisions match byte for byte through durable commit and fresh replay", () => {
-  for (const { f, decision } of [{ f: fixture(), decision: "verified" }, ...outcomes()]) {
-    f.run(decision);
-    const bytes = readFileSync(f.path(f.result));
-    unlinkSync(f.path(f.result));
-    exercise(`
+for (const mode of ["connected", "pipe"]) {
+  test(`${mode} decisions match direct bytes through durable commit and fresh replay`, () => {
+    for (const { f, decision } of [{ f: fixture(), decision: "verified" }, ...outcomes()]) {
+      f.run(decision);
+      const bytes = readFileSync(f.path(f.result));
+      unlinkSync(f.path(f.result));
+      exercise(`
+private = ${mode === "pipe" ? "True" : "False"}
 run(decision="${decision}")
-original = result.stat()
+original, first = result.stat(), result.read_bytes()
 run(decision="${decision}")
-assert os.path.samestat(original, result.stat())
+assert os.path.samestat(original, result.stat()) and result.read_bytes() == first
 `, f);
-    assert.deepEqual(readFileSync(f.path(f.result)), bytes);
-  }
-});
+      assert.deepEqual(readFileSync(f.path(f.result)), bytes);
+    }
+  });
+}
 
 test("both channels close on invalid pins, entry budgets and early listener refusal", () => {
   exercise(`
@@ -268,8 +333,10 @@ for fault in ("prepare", "ready", "collision"):
 `);
 });
 
-test("visible output cannot rescue sync, revalidation, acknowledgement or cleanup failure", () => {
-  exercise(`
+for (const mode of ["connected", "pipe"]) {
+  test(`${mode} visible output cannot rescue sync, revalidation, acknowledgement or cleanup failure`, () => {
+    exercise(`
+private = ${mode === "pipe" ? "True" : "False"}
 for fault, count in [("file", 6), ("directory", 7), ("replace", 8), ("manager", 8),
                      ("budget", 9), ("late collision", 10), ("listener", 10),
                      ("swap", 11), ("cleanup", 11), ("late", 11)]:
@@ -287,5 +354,20 @@ Path("journal").write_bytes(original)
 result.write_text("conflict")
 assert run("conflict") == complete[:5]
 assert result.read_text() == "conflict"
+`);
+  });
+}
+
+test("failed second bind reaps both servers and leaves the pipe reader reusable", () => {
+  exercise(`
+private = True
+try:
+    run("startup")
+except StartupFailed as error:
+    assert error.args == (303,)
+else:
+    raise AssertionError("manager unexpectedly started")
+assert not result.exists()
+run(decision="verified")
 `);
 });
