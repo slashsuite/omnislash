@@ -170,7 +170,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 	test("a missed final restoration rolls back the entire transfer", async () => {
 		const target = pg;
 		pg = { async query(statement, params) {
-			if (statement.startsWith('UPDATE "signin_identity"')) return [];
+			if (statement.toLowerCase().startsWith('update "signin_identity"')) return [];
 			return target.query(statement, params);
 		} };
 		await expect(load()).rejects.toThrow(/Failed to restore signin_identity.revoked_at/);

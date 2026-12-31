@@ -29,6 +29,11 @@
 
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/bun-sql";
+import { orm } from "./db/orm.ts";
+import { organizationMembership, workIdentity } from "./db/schema.ts";
+import { signinIdentity as reservation, workIdentity as binding } from "./db/pg/schema.ts";
 
 // --- the Postgres seam ------------------------------------------------------------------------------
 //
@@ -571,11 +576,12 @@ function membershipReplay(db: Database, tables: TablePlan[]) {
 	const pending: { table: string; column: string; subject: string; timestamp: string }[] = [];
 	const issuer = "https://accounts.google.com";
 	const references = new Map<string, Set<string>>();
-	for (const [parent, child] of [["signin_identity", "work_identity"], ["work_identity", "organization_membership"]] as const) {
+	for (const [parent, child, source] of [
+		["signin_identity", "work_identity", workIdentity],
+		["work_identity", "organization_membership", organizationMembership],
+	] as const) {
 		if (!tables.some(t => t.table === child)) continue;
-		const rows = db.query<{ subject: string }, [string]>(
-			`SELECT DISTINCT subject FROM ${quoteIdent(child)} WHERE issuer = ?`,
-		).all(issuer);
+		const rows = orm(db).selectDistinct({ subject: source.subject }).from(source).where(eq(source.issuer, issuer)).all();
 		references.set(parent, new Set(rows.map(row => row.subject)));
 	}
 	return {
@@ -589,13 +595,19 @@ function membershipReplay(db: Database, tables: TablePlan[]) {
 			return column;
 		},
 		async restore(pg: PgClient) {
+			// Compile only. Execution must stay on the exporter's transaction connection.
+			const builder = drizzle.mock();
 			for (const { table, column, subject, timestamp } of pending.reverse()) {
-				const rows = await pg.query(
-					`UPDATE ${quoteIdent(table)} SET ${quoteIdent(column)} = $1
-					 WHERE issuer = $2 AND subject = $3 AND ${quoteIdent(column)} IS NULL
-					 RETURNING ${quoteIdent(column)} AS restored`, [timestamp, issuer, subject],
-				);
-				if (rows.length !== 1 || rows[0]?.restored !== timestamp) throw new Error(`Failed to restore ${table}.${column}`);
+				const query = column === "revoked_at"
+					? builder.update(reservation).set({ revoked_at: timestamp }).where(and(
+						eq(reservation.issuer, issuer), eq(reservation.subject, subject), isNull(reservation.revoked_at),
+					)).returning({ revoked_at: reservation.revoked_at })
+					: builder.update(binding).set({ disabled_at: timestamp }).where(and(
+						eq(binding.issuer, issuer), eq(binding.subject, subject), isNull(binding.disabled_at),
+					)).returning({ disabled_at: binding.disabled_at });
+				const { sql, params } = query.toSQL();
+				const rows = await pg.query(sql, params);
+				if (rows.length !== 1 || rows[0]?.[column] !== timestamp) throw new Error(`Failed to restore ${table}.${column}`);
 			}
 		},
 	};
