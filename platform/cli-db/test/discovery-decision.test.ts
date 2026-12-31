@@ -78,7 +78,7 @@ async function exercise<M extends { tag: string }>(upgrade: boolean, chain: M[],
 
   for (const patch of [
     { release_id: "missing" }, { person_id: 999 }, { version: 0 }, { version: -1 }, { request_revision: 0 },
-    { request_revision: -1 }, { scope: " \t\n" }, { recorded_at: "" }, { answer: "maybe" },
+    { request_revision: -1 }, { scope: " \t\n" }, { scope: "\u0085" }, { reason: "\u0085" }, { recorded_at: "" }, { answer: "maybe" },
     ...["no", "unsure", "withdrawn"].flatMap(answer => [
       { answer, reason: null }, { answer, reason: " " }, { answer, information: "names" },
       { answer, purpose: "routing" }, { answer, selected_ids: yes.selected_ids },
