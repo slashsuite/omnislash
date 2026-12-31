@@ -1,4 +1,6 @@
 /// <reference lib="dom.asynciterable" />
+import { scopingResponse } from "../src/server/jasper/scoping.ts";
+import { setConfig } from "../../cli/src/config.ts";
 import { saveProductPrivacy } from "../../cli/src/scoping-privacy.ts";
 import { POPIA } from "../../cli/src/popia.ts";
 import { jasperChecks, jasperFacts } from "../../cli/src/release-facts.ts";
@@ -325,7 +327,11 @@ test("reading a new release creates nothing and reopened blocking records restor
   await saveProductPrivacy(s, directory, personId, { ...target, version: productPrivacy!.version, answer: "yes" });
   const answered = await read();
   expect(answered).toMatchObject({ checks, coverage, scopeCounts, requirements: [], productPrivacy: { answer: "yes" } });
-  const summary = await scopingFor(s, { personId }, target.initiative, target.release);
+  await setConfig(s, "jasper_signin_domain", "example.test");
+  const response = (smoke: boolean) => scopingResponse(s, { person: { personId, staff: true }, smoke }, target);
+  expect(await response(false)).toMatchObject({ signedIn: true, view: { productPrivacy: answered.productPrivacy } });
+  const summary = await response(true);
+  expect(summary).toMatchObject({ signedIn: true, view: { requirements: [] } });
   expect(JSON.stringify(summary)).not.toContain("productPrivacy");
   expect(JSON.stringify(summary)).not.toContain(answered.productPrivacy!.version);
   expect(await s.q.select().from(s.t.project).where(eq(s.t.project.id, "jasper-test"))).toHaveLength(0);

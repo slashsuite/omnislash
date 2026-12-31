@@ -19,7 +19,7 @@ function decode(raw: string): PrivacyAnswer | null {
     if (value && typeof value === "object" && Object.keys(value).length === 1 &&
       "answer" in value && validAnswer(value.answer)) return value.answer;
   } catch {
-    // A corrupt revision still owns its place in history.
+    return null;
   }
   return null;
 }

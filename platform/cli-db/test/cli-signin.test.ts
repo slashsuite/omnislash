@@ -461,8 +461,12 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     const overview = await run("project", "show", releaseId, "--json");
     expect(overview.err).toBe("");
     expect(JSON.parse(overview.out).id).toBe(releaseId);
-    for (const text of ["productPrivacy", "product-privacy", '"yes"', positive.productPrivacy.version, reminder])
-      expect(overview.out).not.toContain(text);
+    const leaks = (output: string) => ["productPrivacy", "product-privacy", '"yes"', positive.productPrivacy.version, reminder]
+      .filter(text => output.includes(text));
+    const exposed = JSON.stringify({ ...JSON.parse(overview.out), answer: positive.productPrivacy.answer,
+      version: positive.productPrivacy.version });
+    expect(leaks(exposed)).toEqual(['"yes"', positive.productPrivacy.version]);
+    expect(leaks(overview.out)).toEqual([]);
     expect(await webPrivacy((await fromDashboard()).version)).toEqual({ error: null });
     expect((await scoping()).productPrivacy.answer).toBe("unsure");
     expect((await cliPrivacy({ answer: "no" }, positive.productPrivacy.version)).err).toContain("changed");
