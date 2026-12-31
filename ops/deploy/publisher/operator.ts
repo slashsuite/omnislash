@@ -30,7 +30,6 @@ function isolated(cmd: string[]) {
 
 function identity() {
   check(process.platform === "linux" && process.cwd() === "/" && !Object.keys(process.env).length);
-  // Share the channel's static account, UID alias and exclusive group policy.
   check(isolated(["/usr/bin/python3", "-I", "-B", "-c", `
 import os, runpy
 _, uid, gid = runpy.run_path("${library}/client.py")["identities"]()
@@ -78,7 +77,6 @@ export function input(path: string) {
 function decode(file: ReturnType<typeof input>) {
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file.data);
   const value = JSON.parse(text);
-  // Require lossless compact JSON, including numeric spelling and unique keys.
   check(JSON.stringify(value) === text.replace(/\n$/, ""));
   return value;
 }

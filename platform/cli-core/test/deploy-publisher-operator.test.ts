@@ -28,7 +28,6 @@ function staged(f = fixture()) {
   chmodSync(dir, 0o710);
   put("passwd", accounts);
   put("group", group);
-  // Validate distinct synthetic accounts before mapping them to this unprivileged process.
   writeFileSync(client, read(client).replace("/run/omnislash-evidence", dir)
     .replace("/etc/passwd", path("passwd")).replace("/etc/group", path("group"))
     .replace("return uids[READER], uids[PUBLISHER], group", `
@@ -74,12 +73,14 @@ function staged(f = fixture()) {
   const clock = path("clock");
   put("clock", now);
   put("calls", "");
+  put("returned", "");
   put("pins.json", pins);
   put("inventory.json", envelope);
   writeFileSync(key, privateKey.export({ type: "pkcs8", format: "pem" }));
   for (const file of [pinsFile, proof, key]) chmodSync(file, 0o640);
   const fakeTime = 'Date.now = () => Number(require("node:fs").readFileSync("' + clock + '", "utf8"));\n';
   writeFileSync(entry, fakeTime + read(entry).replace(library, lib)
+    .replace("return push;", `require("node:fs").appendFileSync("${path("returned")}", "1"); return push;`)
     .replace("/usr/local/bin/bun", process.execPath)
     .replace("/etc/omnislash-publisher", path("."))
     .replace("/run/omnislash-publisher/inventory.json", proof)
@@ -200,7 +201,6 @@ test("staged command signs only after reconciliation, posts once and confirms bo
 
 test("rejects malformed or broader independent evidence before the reader", () => {
   const h = staged();
-  // A rejected preflight must not even invoke the decision client.
   writeFileSync(h.entry, read(h.entry).replace("const reconcile = reconciliation", 'require("node:fs").writeFileSync("' +
     h.path("reader-start") + '", ""); const reconcile = reconciliation'));
   for (const args of [[], [sha.toUpperCase()], [sha, "extra"]]) h.command(1, args);
@@ -269,9 +269,11 @@ for (const target of ["clock", "pins.json", "inventory.json"]) {
     const first = staged();
     await first.execute(1, current, 1, target);
     expect(first.calls().match(/GET /g)).toHaveLength(3);
+    expect(read(first.path("returned"))).toBe("");
     expect(first.signed()).toBe(false);
     const second = staged();
     await second.execute(2, [...before, ...current], 7, target);
+    expect(read(second.path("returned"))).toBe("1");
     expect(second.intent()).toBe(true);
     expect(second.calls().match(/GET /g)).toHaveLength(8);
     await second.execute(2, before);
