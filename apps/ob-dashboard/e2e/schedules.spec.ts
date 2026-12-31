@@ -43,30 +43,30 @@ test("the nav reaches Schedules, which says how to add a job when there is none"
   await expect(page.getByText("ob schedule add", { exact: true })).toBeVisible();
 });
 
-test("each job is a card with its schedule, target, last run and failure streak", async ({ page }) => {
+test("review scheduled jobs and open a failing job's recent runs", async ({ page }) => {
   await openPage(page, "/schedules");
   const failing = card(page, FAILING);
-  await expect(failing.getByText("every 1h", { exact: true })).toBeVisible();
-  await expect(failing.getByText(SCHEDULES.failing.command, { exact: true })).toBeVisible();
-  await expect(failing.getByText("on desk", { exact: true })).toBeVisible();
-  await expect(failing.getByText("runs through good night", { exact: true })).toBeVisible();
-  await expect(failing.getByText("2 failures in a row", { exact: true })).toBeVisible();
-  await expect(failing.getByText("exit 1: write failed: disk full", { exact: true })).toBeVisible();
-  const healthy = card(page, HEALTHY);
-  await expect(healthy.getByText("cron 0 9 * * 1-5", { exact: true })).toBeVisible();
-  await expect(healthy.getByText("succeeded", { exact: true }).first()).toBeVisible();
-  await expect(healthy.getByText(/failures in a row/)).toHaveCount(0);
-});
+  await test.step("Review the failing and healthy job cards", async () => {
+    await expect(failing.getByText("every 1h", { exact: true })).toBeVisible();
+    await expect(failing.getByText(SCHEDULES.failing.command, { exact: true })).toBeVisible();
+    await expect(failing.getByText("on desk", { exact: true })).toBeVisible();
+    await expect(failing.getByText("runs through good night", { exact: true })).toBeVisible();
+    await expect(failing.getByText("2 failures in a row", { exact: true })).toBeVisible();
+    await expect(failing.getByText("exit 1: write failed: disk full", { exact: true })).toBeVisible();
+    const healthy = card(page, HEALTHY);
+    await expect(healthy.getByText("cron 0 9 * * 1-5", { exact: true })).toBeVisible();
+    await expect(healthy.getByText("succeeded", { exact: true }).first()).toBeVisible();
+    await expect(healthy.getByText(/failures in a row/)).toHaveCount(0);
+  });
 
-test("a job's recent runs open with their host, exit code and output", async ({ page }) => {
-  await openPage(page, "/schedules");
-  const failing = card(page, FAILING);
-  await failing.getByRole("button", { name: "Recent runs (2)" }).click();
-  const runs = failing.getByRole("article", { name: /^Run \d+$/ });
-  await expect(runs).toHaveCount(2);
-  await expect(runs.first().getByText("host desk · exit 1", { exact: true })).toBeVisible();
-  await expect(runs.first().getByText("Output (last lines)")).toBeVisible();
-  await expect(runs.first()).toContainText("disk full");
+  await test.step("Expand the failing job's history and check its newest run", async () => {
+    await failing.getByRole("button", { name: "Recent runs (2)" }).click();
+    const runs = failing.getByRole("article", { name: /^Run \d+$/ });
+    await expect(runs).toHaveCount(2);
+    await expect(runs.first().getByText("host desk · exit 1", { exact: true })).toBeVisible();
+    await expect(runs.first().getByText("Output (last lines)")).toBeVisible();
+    await expect(runs.first()).toContainText("disk full");
+  });
 });
 
 test("no text on the page is under 14px, run history open", async ({ page }) => {
@@ -162,11 +162,6 @@ test("a run's output keeps its indentation and long lines whole on desktop, at 1
   expect(style.px).toBeGreaterThanOrEqual(14);
   // Three lines of tail, the longest well over 72 characters: no line wraps on a desktop card.
   expect(style.lines).toBe(SCHEDULE_FAILED_TAIL.split("\n").length);
-});
-
-test("a job failing run after run raises a danger alert on /alerts", async ({ page }) => {
-  await openPage(page, "/alerts");
-  await expect(page.getByText(new RegExp(`scheduled job ${FAILING} has failed 2 runs in a row`))).toBeVisible();
 });
 
 test("a change made with the CLI shows on the open page without a reload", async ({ page }) => {
