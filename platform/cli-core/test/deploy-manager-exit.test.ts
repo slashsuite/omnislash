@@ -34,7 +34,17 @@ test("offline units preserve deployment handlers and isolate the inactive collec
     "OnFailure=omnislash-job-failed@%n.service",
     "SuccessExitStatus=3",
   ]);
-  expect(read("install.sh")).not.toContain("evidence");
+  const dest = mkdtempSync(join(tmpdir(), "installed-"));
+  roots.push(dest);
+  const install = Bun.spawnSync(["bash", "install.sh"], {
+    cwd: root, env: { DESTDIR: dest, PATH: "/usr/bin:/bin" },
+  });
+  expect(install.exitCode).toBe(0);
+  const files = new Bun.Glob("**/*").scanSync({ cwd: dest, dot: true, onlyFiles: true });
+  expect([...files].sort()).toEqual([
+    "etc/systemd/system/omnislash-deploy.service",
+    "usr/local/lib/omnislash-deploy/omnislash-deploy.sh",
+  ]);
   expect(read("evidence/manager.conf").trim().split("\n")).toEqual([
     "[Unit]", "OnSuccess=omnislash-deploy-evidence@%n.service",
     "OnFailure=omnislash-deploy-evidence@%n.service",
