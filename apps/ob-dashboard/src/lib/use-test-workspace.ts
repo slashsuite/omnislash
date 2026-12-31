@@ -37,7 +37,8 @@ export function unavailablePage(value: unknown) {
 }
 
 export function unavailableFromSearch(search: string) {
-  return unavailablePage(defaultParseSearch(search).page);
+  const parsed = defaultParseSearch(search);
+  return unavailablePage("page" in parsed ? parsed.page : undefined);
 }
 
 export function testDestination(path: string) {
