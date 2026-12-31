@@ -71,6 +71,27 @@ Inspect `journalctl -u omnislash-ci-deploy.service -u omnislash-deploy.service`,
 
 To stop or roll back, run `systemctl disable --now omnislash-ci-deploy.timer`, wait for both oneshots to finish and check status. Restore saved listener files and config or remove only these listener files, then reload systemd. Leave durable state in place. This does not undo a deployment or database change.
 
+### Stage evidence for offline verification
+
+From a trusted reviewed checkout, use Bash and Python 3 to stage a new directory under a private parent you own. Keep both trees and their ancestors under trusted control throughout staging and verification. Use absolute destinations without symlinks or dot components. The command never installs files or starts services.
+
+```sh
+parent=$(mktemp -d) || exit 1
+ops/deploy/stage-evidence.sh "$parent/bundle" || exit 1
+```
+
+Require a successful exit and the final `SHA256SUMS`. Leave a failed tree aside and retry with a fresh destination. Independently compare the complete inventory and file bytes against these sources in a trusted checkout of the reviewed revision, relative to `ops/deploy`.
+
+| Source | Bundle destination |
+| --- | --- |
+| `evidence/manager-exit.py` | `usr/local/lib/omnislash-deploy/manager-exit.py` |
+| `evidence/bridge.py`, `evidence/reconcile.py` | Same names under `usr/local/lib/omnislash-deploy/evidence/` |
+| `publisher/bridge.ts`, `publisher/publisher.ts` | Same names under `usr/local/lib/omnislash-deploy/publisher/` |
+| `evidence/omnislash-deploy-evidence@.service` | `etc/systemd/system/omnislash-deploy-evidence@.service` |
+| `evidence/manager.conf` | `etc/systemd/system/omnislash-deploy.service.d/manager.conf` |
+
+Require only the seven regular files above, their directories and the root manifest. Reject links, missing or extra entries (including hidden files and empty directories), and modes other than 0755 for directories and 0644 for files. Recompute the manifest from the reviewed bytes in C order by destination path. Require exactly seven LF-terminated lines, each with a lowercase SHA-256 digest, two spaces and the relative destination. Then run `(cd "$parent/bundle" && sha256sum -c SHA256SUMS)`. Checksums alone cannot detect extras or establish provenance. Offline verification leaves ownership, service access, journal delivery and publication untested.
+
 ### Private deployment evidence
 
 Keep automatic dispatch disabled pending coordinated cutover. Stop the listener and wait for both services to finish. Reconcile all claims and pending files before proceeding. Install the backward-compatible service reader first, then the authenticated API, then the sender last. Never downgrade a reader while correlated requests may exist. Direct SSH is operator-only with the listener stopped, both services idle and no pending request. It can replace the request file.
