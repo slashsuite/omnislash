@@ -494,15 +494,22 @@ describe("step summary tail", () => {
   test("separate record and byte budgets", () => {
     writeFileSync(path, "");
     const env = { ...hosted, GITHUB_STEP_SUMMARY: path };
-    watchPgStalls("moon", env, collect);
-    append(frame().repeat(33));
-    expect(lines).toHaveLength(32);
+    const stopRecords = watchPgStalls("moon", env, collect);
+    append("pg-progress runner test 1\n" + frame().repeat(33));
+    expect(lines.filter(line => line.startsWith("pg-stall-live "))).toHaveLength(32);
+    expect(lines.at(-1)).toStartWith("pg-progress-live ");
+    stopRecords();
     lines = [];
-    watchPgStalls("moon", env, collect);
+    const stopBytes = watchPgStalls("moon", env, collect);
     append(frame({ backends: totals, pending: Array(32).fill([11000, "templateConnect", null]) }).repeat(32));
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.length).toBeLessThan(32);
     expect(lines.join("").length).toBeLessThanOrEqual(32768);
+    const count = lines.length;
+    append(frame() + "pg-progress runner drain 1\n");
+    expect(lines).toHaveLength(count + 1);
+    expect(lines.at(-1)).toStartWith("pg-progress-live ");
+    stopBytes();
     expect(jest.getTimerCount()).toBe(0);
   });
 

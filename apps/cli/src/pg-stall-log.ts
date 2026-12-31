@@ -140,7 +140,11 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
         const next = fstatSync(fd).size;
         if (next < size) return stop();
         size = next;
-        if (size === offset) return publish();
+        if (!hardLimit || size === offset) {
+          publish();
+          if (!hardLimit && snapshots >= 20) stop();
+          return;
+        }
         const length = Math.min(size - offset, buf.length, hardLimit);
         if (readSync(fd, buf, 0, length, offset) !== length) return stop();
         offset += length;
@@ -155,16 +159,21 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
           if (skip || !accept(line)) remaining -= recordBytes;
           recordBytes = 0;
           if (remaining < 0) break;
-          const live = skip ? undefined : project(line);
+          const live = skip || !samples ? undefined : project(line);
           line = "";
           skip = false;
           if (!live) continue;
-          if (live.length > output || emit(live) !== live.length) return stop();
+          if (live.length > output) {
+            samples = 0;
+            continue;
+          }
+          if (emit(live) !== live.length) return stop();
           output -= live.length;
-          if (--samples === 0 || !output) return stop();
+          samples--;
         }
         publish();
-        if (!hardLimit || remaining <= 0 || (skip && recordBytes >= remaining)) stop();
+        if (remaining < 0 || (skip && recordBytes >= remaining)) hardLimit = 0;
+        if (!hardLimit && (last === undefined || snapshots >= 20)) stop();
       } catch {
         stop();
       }
