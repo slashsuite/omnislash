@@ -17,7 +17,6 @@ def reconcile(sha, *, listener, manager, reader, owner, recorder, output, now, j
             stack.callback(listener.close)
             stack.callback(manager.close)
             require(owner != recorder)
-            # Check the original entry bound before either exchange spends time.
             manager_source.authenticate(manager, reader, recorder, deadline, entered)
             remaining(deadline)
             files = stack.enter_context(Evidence())
@@ -31,7 +30,6 @@ def reconcile(sha, *, listener, manager, reader, owner, recorder, output, now, j
                 recorded, finish = stack.enter_context(manager_source.session(
                     manager, invocation, reader=reader, recorder=recorder, deadline=deadline))
                 remaining(deadline)
-                # Both sources have checked their schemas and local correlations.
                 code = receipt["exit"]
                 require(recorded["exitStatus"] == code)
                 require(recorded["serviceResult"] == ("exit-code" if code == 1 else "success"))

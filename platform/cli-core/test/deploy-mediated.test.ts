@@ -61,7 +61,7 @@ def locked():
         raise AssertionError("lock released early")
 
 def serve(role, fault):
-    roles[os.getpid()] = role
+    roles[os.getpid()] = 303 if fault == "shared" else role
     module = l if role == 202 else r
     module.authenticate = auth
     send = module.send
@@ -102,7 +102,7 @@ def connect(role, fault, inherited):
                 traceback.print_exc()
                 os._exit(1)
             os._exit(0)
-        roles[pid] = role
+        roles[pid] = 303 if fault == "shared" else role
         return pid, sock.accept()[0]
 
 now = datetime.fromtimestamp(1767268810, timezone.utc)
@@ -234,7 +234,9 @@ test("both channels close on invalid pins, entry budgets and early listener refu
   exercise(`
 for deadline in [None, True, float("nan"), float("inf"), time.monotonic(), time.monotonic()+10]:
     assert run("entry", deadline=deadline) == []
-for pins in [dict(owner=303), dict(reader=202), dict(recorder=101), dict(owner=0),
+# Both server PIDs authenticate as the same otherwise valid static UID.
+assert run("shared", owner=303) == []
+for pins in [dict(reader=202), dict(recorder=101), dict(owner=0),
              dict(reader=65534), dict(recorder=61184), dict(owner=404), dict(recorder=404)]:
     assert run("pins", **pins) == []
 collision.touch()
