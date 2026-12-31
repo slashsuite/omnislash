@@ -2176,7 +2176,7 @@ async function route(
         // The private sender has exactly one field. Reject duplicate pins before JSON parsing loses them.
         const text = await req.text();
         if (text.length > 512) bad("deployment pin too large");
-        const pin = /^\s*\{\s*"sha"\s*:\s*"([a-f0-9]{40})"\s*\}\s*$/.exec(text);
+        const pin = /^[ \t\r\n]*\{[ \t\r\n]*"sha"[ \t\r\n]*:[ \t\r\n]*"([a-f0-9]{40})"[ \t\r\n]*\}[ \t\r\n]*$/.exec(text);
         if (!pin) bad("expected a single full deployment pin");
         return json(await kickLiveDeploy(store, { sha: pin[1], requestId }, deps.deployKick));
       }

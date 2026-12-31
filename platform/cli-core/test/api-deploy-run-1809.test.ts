@@ -288,6 +288,10 @@ describe("the server: POST /deploys/run", () => {
 
 	test("only one authorized UUID with a full unambiguous pin may dispatch", async () => {
 		const id = crypto.randomUUID();
+		for (const body of [String.fromCharCode(11) + JSON.stringify({ sha: full }), `{"sha":"${full}","sha":"${full}"}`]) {
+			const req = correlated(id);
+			expect((await api()(new Request(req.url, { method: "POST", headers: req.headers, body }))).status).toBe(400);
+		}
 		const duplicate = correlated(id);
 		duplicate.headers.append(header, id);
 		for (const req of [duplicate, correlated(""), correlated("invalid"), correlated(id.toUpperCase()),
