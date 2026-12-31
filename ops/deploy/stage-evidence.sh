@@ -30,6 +30,7 @@ reject_links(script)
 lib = "usr/local/lib/omnislash-deploy"
 units = "etc/systemd/system"
 template = "omnislash-deploy-evidence@.service"
+reader = "omnislash-deploy-reader.service"
 payload = {
     f"{lib}/manager-exit.py": "evidence/manager-exit.py",
     f"{lib}/evidence/bridge.py": "evidence/bridge.py",
@@ -45,6 +46,7 @@ payload = {
     f"{lib}/publisher/publisher.ts": "publisher/publisher.ts",
     f"{lib}/publisher/runner.ts": "publisher/runner.ts",
     f"{units}/{template}": f"evidence/{template}",
+    f"{units}/{reader}": f"evidence/{reader}",
     f"{units}/omnislash-deploy.service.d/manager.conf": "evidence/manager.conf",
 }
 for name in payload.values():

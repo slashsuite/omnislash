@@ -13,8 +13,10 @@ const lib = "usr/local/lib/omnislash-deploy";
 const units = "etc/systemd/system";
 const unit = "omnislash-deploy.service";
 const template = "omnislash-deploy-evidence@.service";
+const reader = "omnislash-deploy-reader.service";
 const files = new Map([
   [`${units}/${template}`, `evidence/${template}`],
+  [`${units}/${reader}`, `evidence/${reader}`],
   [`${units}/${unit}.d/manager.conf`, "evidence/manager.conf"],
   [`${lib}/evidence/bridge.py`, "evidence/bridge.py"],
   [`${lib}/evidence/operator.py`, "evidence/operator.py"],
@@ -143,6 +145,12 @@ test("missing, nonregular and linked sources fail before staging", () => {
   reject();
   unlinkSync(path);
   renameSync(saved, path);
+  const service = join(source, "evidence", reader);
+  renameSync(service, service + ".saved");
+  symlinkSync(service + ".saved", service);
+  reject();
+  unlinkSync(service);
+  renameSync(service + ".saved", service);
   const dir = join(source, "evidence");
   renameSync(dir, dir + ".saved");
   symlinkSync(dir + ".saved", dir);
@@ -153,7 +161,7 @@ test("missing, nonregular and linked sources fail before staging", () => {
 test("a write limit leaves an incomplete tree without a completion manifest", () => {
   const { stage, dest } = fixture();
   expect(stage([dest], "077", true)).not.toBe(0);
-  expect(existsSync(join(dest, units, unit + ".d/manager.conf"))).toBe(true);
+  expect(readFileSync(join(dest, units, template))).toEqual(readFileSync(join(deploy, "evidence", template)));
   expect(existsSync(join(dest, "SHA256SUMS"))).toBe(false);
   expect(() => verify(dest)).toThrow();
 });
@@ -184,11 +192,42 @@ test("staged modules load in isolation and the unit resolves its collector offli
   const system = join(dest, units);
   const service = readFileSync(join(system, template), "utf8");
   expect(service.split("\n")).toContain(`ExecStart=/usr/bin/python3 -I /${lib}/manager-exit.py`);
+  // Match the entire policy so added hooks, grants and activation also fail.
+  expect(readFileSync(join(system, reader), "utf8")).toBe(`[Unit]
+Description=OmniSlash deployment evidence reader
+AssertPathExists=/etc/omnislash-reader/approved
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=omnislash-reader
+Group=omnislash-publisher
+WorkingDirectory=/
+ExecStart=/usr/bin/env -i NOTIFY_SOCKET=\${NOTIFY_SOCKET} /usr/bin/python3 -I -B /${lib}/evidence/supervisor.py
+Restart=no
+KillMode=control-group
+TimeoutStartSec=5s
+RuntimeMaxSec=10s
+TimeoutStopSec=2s
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/run/omnislash-evidence /var/lib/omnislash-deploy-decisions
+InaccessiblePaths=-/etc/omnislash-publisher -/run/omnislash-publisher -/var/lib/omnislash-publisher-intents
+InaccessiblePaths=-/opt/omnislash -/var/lib/omnislash -/var/lib/omnislash-ci-deploy -/var/lib/omnislash-deploy-evidence
+InaccessiblePaths=-/run/log/journal -/var/log/journal -/run/systemd/journal
+`);
   const original = readFileSync(join(deploy, unit), "utf8");
   writeFileSync(join(system, unit), original.replace(/^ExecStart=.*$/m, "ExecStart=/usr/bin/true"));
   for (const target of ["sysinit", "basic", "network-online"]) {
     writeFileSync(join(system, target + ".target"), "[Unit]\nDefaultDependencies=no\n");
   }
-  run(["systemd-analyze", "verify", "--man=no", "--generators=no", join(system, unit), join(system, template)],
+  run(["systemd-analyze", "verify", "--man=no", "--generators=no", join(system, unit), join(system, template), join(system, reader)],
     { SYSTEMD_UNIT_PATH: system });
 });
