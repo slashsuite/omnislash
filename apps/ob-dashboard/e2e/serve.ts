@@ -34,5 +34,5 @@ await createSigninSession(store, {
 await createSigninSession(store, {
   google_sub: "visitor", email: "visitor@outside.test", name: "Visitor", hd: domain,
 }, "visitor-token");
-const { url } = await serveStore(store, PORT, domain);
+const { url } = await serveStore(store, PORT, domain, { workspaceCounters: true });
 console.log(`ob-dashboard e2e: ${url} on ${DB_PATH}`);

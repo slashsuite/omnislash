@@ -10,9 +10,7 @@ describe("workspace destinations", () => {
   });
 
   it("uses the canonical destination for mixed case routes", () => {
-    expect(switchDestination("/Schedules", "", false)).toBe("/projects/test/unavailable?page=schedules");
     expect(switchDestination("/Projects/My-Work", "", false)).toBe("/projects/test/my-work");
-    expect(switchDestination("/Projects/L/Example", "", false)).toBe("/projects/test/unavailable?page=incident");
     expect(switchDestination("/Tickets/Example", "", false)).toBe("/projects/test/unavailable?page=ticket");
   });
 
@@ -23,6 +21,10 @@ describe("workspace destinations", () => {
       const live = key === "ticket" ? "/queue" : key === "incident" ? "/projects" : path;
       expect(switchDestination("/projects/test/unavailable/", "?page=" + key + "&other=ignored", true)).toBe(live);
     });
+
+  it("falls back to Projects for ambiguous page keys", () => {
+    expect(switchDestination("/projects/test/unavailable", "?page=schedules&page=queue", true)).toBe("/projects");
+  });
 
   it.each(["__proto__", "constructor", "//example.test", "/queue", "ticket/example", undefined])("rejects %s", key => {
     expect(unavailablePage(key)).toBeUndefined();

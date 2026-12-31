@@ -26,7 +26,14 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
   if (typeof release !== "string") return false;
   const [initiative, name] = release.split("/");
   const from = query.indexOf(' from "event" ');
-  if (from < 0 || !/^select ["a-z_., ]+$/.test(query.slice(0, from)) || !query.includes("json_each(")) return false;
+  // Replaying with a different projection is safe only for event columns.
+  if (from < 0 || !/^ from "event" (?:"event" )?where /.test(query.slice(from)) ||
+    !query.includes("json_each(") || /\bjoin\b/i.test(query)) return false;
+  const fields = query.slice(7, from).split(", ");
+  if (!fields.every(field => /^(?:"event"\.)?"(?:id|ts|source|actor|payload)"$/.test(field))) return false;
+  for (const [, source] of query.matchAll(/\bfrom\s+([^\s(]+)/gi)) {
+    if (!['"event"', '"planning_detail"', '"package_snapshot"', "json_each"].includes(source!)) return false;
+  }
   const activity = params.includes("history.imported");
   if (activity && !(params.includes("jasper.write") && params.includes("target") && params.includes("release") &&
     query.includes('from "package_snapshot"') && query.includes('from "planning_detail"'))) return false;
@@ -182,7 +189,7 @@ function sharedRead(sql: string, params: unknown[]) {
   return identityReads.has(sql.replace(/ in \(\?(?:, \?)*\)/g, " in (?)"));
 }
 
-export async function serveStore(store: Store, port: number, domain: string) {
+export async function serveStore(store: Store, port: number, domain: string, options?: { workspaceCounters: true }) {
   provideStore(async () => store);
   // Only instrument the disposable Playwright server. The sidecar polls
   // independently, including when no page has subscribed.
@@ -192,7 +199,7 @@ export async function serveStore(store: Store, port: number, domain: string) {
   const observation = () => ({ counts: current, trackers: new Set<string>(), documents: new Map<string, string>() });
   const request = new AsyncLocalStorage<ReturnType<typeof observation>>();
   const env = process.env;
-  process.env = new Proxy(env, {
+  if (options?.workspaceCounters) process.env = new Proxy(env, {
     get(target, key) {
       const active = request.getStore();
       if (active && key === "OB_MODELS_FILE") active.counts.host++;
@@ -201,7 +208,7 @@ export async function serveStore(store: Store, port: number, domain: string) {
   });
   const session = (store.q as unknown as { session: { logger: { logQuery(sql: string, params: unknown[]): void } } }).session;
   const logger = session.logger;
-  session.logger = { logQuery(sql, params) {
+  if (options?.workspaceCounters) session.logger = { logQuery(sql, params) {
     const active = request.getStore();
     if (!active) { current.sidecar++; return; }
     const { counts, trackers, documents } = active;
@@ -276,6 +283,7 @@ export async function serveStore(store: Store, port: number, domain: string) {
   const pending = new Set<Promise<unknown>>();
   const server = Bun.serve({ port, hostname: "127.0.0.1", idleTimeout: 255, websocket: handler.websocket,
     async fetch(req, srv) {
+      if (!options?.workspaceCounters) return handler.fetch(req, srv);
       const path = new URL(req.url).pathname;
       if (path === countersPath) {
         // Include in-flight loader work in the assertion before resetting.
@@ -311,6 +319,10 @@ export async function serveStore(store: Store, port: number, domain: string) {
               .where(eq(snapshot.release_id, "TEST-1/R1"));
             if (!unsafe.some(row => row.owner === "jasper-live")) throw new Error("Missing foreign snapshot control");
             const e = store.t.event;
+            const projected = await store.q.select({ name: jobs.name }).from(e).innerJoin(jobs, sql`1 = 1`)
+              .where(and(eq(e.type, "release.refused"),
+                sql`(select value from json_each(${e.payload}) where key = ${"release"}) = ${"TEST-1/R1"}`)).limit(1);
+            if (!projected.length) throw new Error("Missing Live projection control");
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
             if (!mixed.some(row => row.source === "jasper")) throw new Error("Missing mixed journal control");
@@ -333,8 +345,10 @@ export async function serveStore(store: Store, port: number, domain: string) {
   return {
     url: server.url.origin,
     async stop() {
-      process.env = env;
-      session.logger = logger;
+      if (options?.workspaceCounters) {
+        process.env = env;
+        session.logger = logger;
+      }
       sidecar.stop();
       await server.stop(true);
     },

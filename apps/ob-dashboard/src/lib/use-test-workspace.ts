@@ -1,4 +1,4 @@
-import { useMatches } from "@tanstack/react-router";
+import { defaultParseSearch, useMatches } from "@tanstack/react-router";
 
 type Match = { routeId: string; params: Record<string, unknown> };
 const releaseRoute = "/projects/releases/$initiative/$release";
@@ -36,6 +36,10 @@ export function unavailablePage(value: unknown) {
   return { key, label, live };
 }
 
+export function unavailableFromSearch(search: string) {
+  return unavailablePage(defaultParseSearch(search).page);
+}
+
 export function testDestination(path: string) {
   const key = path.startsWith("/tickets/") ? "ticket" : path.startsWith("/projects/l/") ? "incident"
     : path === "/" ? "home" : path.slice(1);
@@ -45,7 +49,7 @@ export function testDestination(path: string) {
 
 export function switchDestination(pathname: string, search: string, test: boolean) {
   const path = pathname.toLowerCase().replace(/\/$/, "") || "/";
-  if (test && path === unavailable) return unavailablePage(new URLSearchParams(search).get("page"))?.live ?? "/projects";
+  if (test && path === unavailable) return unavailableFromSearch(search)?.live ?? "/projects";
   const base = test ? "/projects/test" : "/projects";
   const other = test ? "/projects" : "/projects/test";
   const suffix = path.slice(base.length);

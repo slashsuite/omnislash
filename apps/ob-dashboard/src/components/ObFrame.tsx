@@ -3,7 +3,7 @@ import { AppShell, AppShellBrand, Caption, Cluster, LinkProvider, type LinkAdapt
 import { createContext, useContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
-import { testDestination, unavailable, unavailablePage, useTestWorkspace } from "../lib/use-test-workspace.ts";
+import { testDestination, unavailable, unavailableFromSearch, useTestWorkspace } from "../lib/use-test-workspace.ts";
 import { AlertBell } from "./AlertBell.tsx";
 import { MobileAccount, ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
 
@@ -117,7 +117,7 @@ export function ObFrame({ children, groups, session, retry }: {
   const projectTest = staff && (projects ? test : remembered === "Test");
   const workspace = person ? { path: route, test: projectTest, person } : undefined;
   const current = route.replace(/\/$/, "") || "/";
-  const blocked = current === unavailable ? unavailablePage(new URLSearchParams(searchStr).get("page")) : undefined;
+  const blocked = current === unavailable ? unavailableFromSearch(searchStr) : undefined;
   function page(label: string) {
     const path = label === "Home" ? "/" : label === "Today’s Focus" ? FOCUS_PATH : "/" + label.toLowerCase();
     const href = test ? testDestination(path) : withTeam(path, path === FOCUS_PATH ? "" : navigationTeam);
