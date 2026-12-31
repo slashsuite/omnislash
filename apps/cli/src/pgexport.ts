@@ -565,17 +565,49 @@ function insertStatement(plan: TablePlan, rows: number): string {
 	return `INSERT INTO ${quoteIdent(plan.table)} (${columns}) VALUES ${tuples.join(", ")}`;
 }
 
-/**
- * Reads one source table, hashing every row as it goes, and (unless this is a dry run or a verify) writes
- * it to the target. The hash is computed from the values ACTUALLY SENT, so the source side of the report
- * describes what was transmitted rather than a separate re-reading that could disagree with it.
- */
+// Only referenced parents need to be active while their children are inserted.
+// Keep the original values for hashing and restore them before any sequence work.
+function membershipReplay(db: Database, tables: TablePlan[]) {
+	const pending: { table: string; column: string; subject: string; timestamp: string }[] = [];
+	const issuer = "https://accounts.google.com";
+	const references = new Map<string, Set<string>>();
+	for (const [parent, child] of [["signin_identity", "work_identity"], ["work_identity", "organization_membership"]] as const) {
+		if (!tables.some(t => t.table === child)) continue;
+		const rows = db.query<{ subject: string }, [string]>(
+			`SELECT DISTINCT subject FROM ${quoteIdent(child)} WHERE issuer = ?`,
+		).all(issuer);
+		references.set(parent, new Set(rows.map(row => row.subject)));
+	}
+	return {
+		defer(table: string, row: Map<string, string | number | null>) {
+			const subject = row.get("subject");
+			if (row.get("issuer") !== issuer || typeof subject !== "string" || !references.get(table)?.has(subject)) return;
+			const column = table === "signin_identity" ? "revoked_at" : "disabled_at";
+			const timestamp = row.get(column);
+			if (typeof timestamp !== "string") return;
+			pending.push({ table, column, subject, timestamp });
+			return column;
+		},
+		async restore(pg: PgClient) {
+			for (const { table, column, subject, timestamp } of pending.reverse()) {
+				const rows = await pg.query(
+					`UPDATE ${quoteIdent(table)} SET ${quoteIdent(column)} = $1
+					 WHERE issuer = $2 AND subject = $3 AND ${quoteIdent(column)} IS NULL
+					 RETURNING ${quoteIdent(column)} AS restored`, [timestamp, issuer, subject],
+				);
+				if (rows.length !== 1 || rows[0]?.restored !== timestamp) throw new Error(`Failed to restore ${table}.${column}`);
+			}
+		},
+	};
+}
+
 async function loadTable(input: {
 	db: Database;
 	pg: PgClient;
 	plan: TablePlan;
 	coercions: CoercionSink;
 	write: boolean;
+	replay?: ReturnType<typeof membershipReplay>;
 }): Promise<{ rows: number; hash: string }> {
 	const { db, pg, plan, coercions, write } = input;
 	const names = plan.columns.map((c) => c.name);
@@ -597,6 +629,8 @@ async function loadTable(input: {
 		names.forEach((name, i) => map.set(name, values[i]!));
 		hash.add(canonicalRow(names, map));
 		if (plan.columns.length === 0) continue;
+		const deferred = input.replay?.defer(plan.table, map);
+		if (deferred) values[names.indexOf(deferred)] = null;
 		batch.push(...values);
 		batched++;
 		if (batched >= size) await flush();
@@ -812,11 +846,13 @@ export async function runExport(input: {
 				);
 				truncated = true;
 			}
+			const replay = membershipReplay(db, plan.tables);
 			const loaded: { table: TablePlan; rows: number; hash: string }[] = [];
 			for (const table of plan.tables) {
-				const src = await loadTable({ db, pg, plan: table, coercions, write: true });
+				const src = await loadTable({ db, pg, plan: table, coercions, write: true, replay });
 				loaded.push({ table, rows: src.rows, hash: src.hash });
 			}
+			await replay.restore(pg);
 			for (const { table } of loaded) sequences.push(...(await resetSequences(pg, table)));
 			await pg.query("COMMIT");
 			for (const entry of loaded) {

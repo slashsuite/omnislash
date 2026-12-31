@@ -77,6 +77,19 @@ describe("the export against a real Postgres 17 (323)", () => {
 		db.run(`INSERT INTO signin_identity (issuer, subject, person_id, verified_email, verified_at, revoked_at)
 			VALUES ('https://issuer.test', 'active', 42, 'a@example.test', ?, NULL),
 			       ('https://issuer.test', 'retired', 42, 'a@example.test', ?, ?)`, [now, now, "2026-08-19 01:00:00"]);
+		db.run(`INSERT INTO signin_identity VALUES
+			('https://accounts.google.com', 'current', 42, 'a@example.test', ?, NULL),
+			('https://accounts.google.com', 'revoked', 42, 'a@example.test', ?, NULL),
+			('https://accounts.google.com', 'disabled', 42, 'a@example.test', ?, NULL)`, [now, now, now]);
+		db.run(`INSERT INTO organization VALUES ('one', 'Team'), ('two', 'Team')`);
+		db.run(`INSERT INTO work_identity SELECT issuer, subject, person_id, ?, NULL FROM signin_identity
+			WHERE issuer = 'https://accounts.google.com'`, [now]);
+		db.run(`INSERT INTO organization_membership VALUES
+			('past', 'one', 42, 'https://accounts.google.com', 'disabled', ?, '2026-08-19 02:00:00'),
+			('current', 'one', 42, 'https://accounts.google.com', 'current', '2026-08-20 01:00:00', NULL),
+			('retained', 'two', 42, 'https://accounts.google.com', 'revoked', ?, NULL)`, [now, now]);
+		db.run("UPDATE work_identity SET disabled_at = '2026-08-21 01:00:00' WHERE subject = 'disabled'");
+		db.run("UPDATE signin_identity SET revoked_at = '2026-08-22 01:00:00' WHERE subject = 'revoked'");
 		db.close();
 	});
 
@@ -106,14 +119,14 @@ describe("the export against a real Postgres 17 (323)", () => {
 		const tables = await pg.query(
 			`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
 		);
-		expect(tables[0]!.n).toBe(130);
+		expect(tables[0]!.n).toBe(133);
 	}, 60_000);
 
-	test("every one of the 129 ported tables is planned, loaded and verified on both sides", async () => {
+	test("every one of the 132 ported tables is planned, loaded and verified on both sides", async () => {
 		const report = await load();
 		expect(report.failures).toEqual([]);
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(129);
+		expect(report.tables).toHaveLength(132);
 		for (const table of report.tables) {
 			expect({ table: table.table, rows: table.sourceRows, hash: table.sourceHash }).toEqual({
 				table: table.table,
@@ -122,9 +135,9 @@ describe("the export against a real Postgres 17 (323)", () => {
 			});
 		}
 		const byName = new Map(report.tables.map((t) => [t.table, t]));
-		expect(byName.get("signin_identity")!.targetRows).toBe(2);
+		expect(byName.get("signin_identity")!.targetRows).toBe(5);
 		expect(await pg.query(`SELECT subject, person_id, google_sub, revoked_at FROM signin_identity
-			JOIN signin_person ON person_id = id ORDER BY subject`)).toEqual([
+			JOIN signin_person ON person_id = id WHERE issuer = 'https://issuer.test' ORDER BY subject`)).toEqual([
 			{ subject: "active", person_id: 42, google_sub: "legacy", revoked_at: null },
 			{ subject: "retired", person_id: 42, google_sub: "legacy", revoked_at: "2026-08-19 01:00:00" },
 		]);
@@ -135,6 +148,35 @@ describe("the export against a real Postgres 17 (323)", () => {
 		// skipped (5 fts5 tables, their 25 shadow tables, sqlite_sequence and __drizzle_migrations).
 		expect(report.expectedSkips).toHaveLength(32);
 		expect(report.unexpectedSkips).toEqual([]);
+	}, 60_000);
+
+	test("history survives replay and inactive parents still reject enrollment", async () => {
+		expect((await load()).ok).toBe(true);
+		expect((await load({ verifyOnly: true })).ok).toBe(true);
+		expect(await pg.query(`SELECT id, removed_at, disabled_at, revoked_at FROM organization_membership
+			JOIN work_identity USING (issuer, subject, person_id)
+			JOIN signin_identity USING (issuer, subject, person_id) ORDER BY id`)).toEqual([
+			{ id: "current", removed_at: null, disabled_at: null, revoked_at: null },
+			{ id: "past", removed_at: "2026-08-19 02:00:00", disabled_at: "2026-08-21 01:00:00", revoked_at: null },
+			{ id: "retained", removed_at: null, disabled_at: null, revoked_at: "2026-08-22 01:00:00" },
+		]);
+		await pg.query("INSERT INTO organization VALUES ('new', 'Team')");
+		for (const subject of ["disabled", "revoked"]) {
+			await expect(pg.query(`INSERT INTO organization_membership VALUES
+				('next', 'new', 42, 'https://accounts.google.com', $1, '2026-08-23', NULL)`, [subject])).rejects.toThrow(/active/);
+		}
+	}, 60_000);
+
+	test("a missed final restoration rolls back the entire transfer", async () => {
+		const target = pg;
+		pg = { async query(statement, params) {
+			if (statement.startsWith('UPDATE "signin_identity"')) return [];
+			return target.query(statement, params);
+		} };
+		await expect(load()).rejects.toThrow(/Failed to restore signin_identity.revoked_at/);
+		for (const table of ["item", "signin_person", "signin_identity", "organization", "work_identity", "organization_membership"]) {
+			expect(await target.query(`SELECT * FROM ${table}`)).toEqual([]);
+		}
 	}, 60_000);
 
 	test("the values themselves survive a real round trip, including the awkward ones", async () => {
@@ -236,7 +278,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 	test("a dry run against a real target reads everything and leaves it empty", async () => {
 		const report = await load({ dryRun: true });
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(129);
+		expect(report.tables).toHaveLength(132);
 		const counted = await pg.query(`SELECT count(*)::int AS n FROM item`);
 		expect(counted[0]!.n).toBe(0);
 	}, 60_000);

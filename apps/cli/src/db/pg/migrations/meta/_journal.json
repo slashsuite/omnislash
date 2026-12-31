@@ -407,6 +407,13 @@
       "when": 1798637509738,
       "tag": "0057_signin_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798699917738,
+      "tag": "0058_organization_membership",
+      "breakpoints": true
     }
   ]
 }
