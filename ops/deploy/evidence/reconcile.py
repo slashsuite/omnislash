@@ -214,14 +214,18 @@ class Evidence(ExitStack):
             os.fsync(directory)
         return data
 
-    def publish(self, output, result):
+    def check_reservation(self, listener, sha):
+        self.check()
+        require(not any(n.startswith((sha + ".", sha + "-")) for n in os.listdir(listener)))
+
+    def publish(self, output, result, listener):
         name = "{sha}-{runId}-{attempt}.json".format(**result)
         data = (json.dumps(result, sort_keys=True) + "\n").encode()
         with os.fdopen(os.open(".", os.O_TMPFILE | os.O_WRONLY, 0o600, dir_fd=output), "wb") as tmp:
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
-            self.check()
+            self.check_reservation(listener, result["sha"])
             try:
                 os.link(f"/proc/self/fd/{tmp.fileno()}", name, dst_dir_fd=output)
             except FileExistsError:
@@ -230,7 +234,7 @@ class Evidence(ExitStack):
             require(os.read(fd, len(data) + 1) == data)
             os.fsync(fd)
             os.fsync(output)
-            self.check()
+            self.check_reservation(listener, result["sha"])
             return result
 
 
@@ -242,8 +246,7 @@ def reconcile(sha, *, listener, state, manager, output, owner, recorder, now, jo
             root = files.root(listener, owner)
             lock = files.open(root, "lock", owner)
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            files.check()
-            require(not any(n.startswith((sha + ".", sha + "-")) for n in os.listdir(root)))
+            files.check_reservation(root, sha)
             push = files.record(root, sha, owner)
             schema(push, "version requestId sha source runId attempt time state")
             require(push["sha"] == sha and push["source"] == "push" and push["state"] == "accepted")
@@ -277,6 +280,6 @@ def reconcile(sha, *, listener, state, manager, output, owner, recorder, now, jo
             decision = classify(r, sha, start, finish)
             completion(journal, invocation, request, r["exit"], start, finish, now)
             result = dict(sha=sha, runId=push["runId"], attempt=push["attempt"], decision=decision)
-            return files.publish(files.root(output, os.geteuid()), result)
+            return files.publish(files.root(output, os.geteuid()), result, root)
     except Exception:
         return None
