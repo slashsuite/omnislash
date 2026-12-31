@@ -39,7 +39,7 @@ def capture(pin, **kw):
     now = kw.pop("now")
     assert now.tzinfo is utc and start <= now <= datetime.datetime.now(utc)
     assert kw == dict(listener="/var/lib/omnislash-ci-deploy", state="/var/lib/omnislash",
-                      manager="/var/lib/private/omnislash-deploy-evidence",
+                      manager="/var/lib/omnislash-deploy-evidence",
                       output="/var/lib/omnislash-deploy-decisions", journal=["/usr/bin/journalctl"],
                       owner=51001, recorder=${recorderUid})
     uid = os.geteuid()

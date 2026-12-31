@@ -52,7 +52,7 @@ def main():
         request[:-1].decode("ascii"),
         listener="/var/lib/omnislash-ci-deploy",
         state="/var/lib/omnislash",
-        manager="/var/lib/private/omnislash-deploy-evidence",
+        manager="/var/lib/omnislash-deploy-evidence",
         output="/var/lib/omnislash-deploy-decisions",
         owner=owner, recorder=recorder, now=datetime.now(timezone.utc),
         journal=["/usr/bin/journalctl"],

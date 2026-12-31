@@ -92,7 +92,7 @@ Require a successful exit and the final `SHA256SUMS`. Leave a failed tree aside 
 
 Require only the fifteen regular files above, their directories and the root manifest. Reject links, missing or extra entries (including hidden files and empty directories), and modes other than 0755 for directories and 0644 for files. Recompute the manifest from the reviewed bytes in C order by destination path. Require exactly fifteen LF-terminated lines, each with a lowercase SHA-256 digest, two spaces and the relative destination. Then run `(cd "$parent/bundle" && sha256sum -c SHA256SUMS)`. Checksums alone cannot detect extras or establish provenance. Offline verification leaves ownership, service access, journal delivery and publication untested.
 
-The [publisher command](publisher/README.md), local channel and [isolated evidence reader](evidence/README.md#inactive-isolated-reader) are staged only. Keep them inactive. The existing DynamicUser collector does not meet its dedicated static identity requirement.
+The [publisher command](publisher/README.md), local channel and [isolated evidence reader](evidence/README.md#inactive-isolated-reader) are staged only. Keep them inactive. Before any future installation or start, follow the [recorder preflight](evidence/README.md#recorder-preflight). Verify the dedicated local static `omnislash-recorder` user and group and direct `/var/lib/omnislash-deploy-evidence` state. Stop on legacy links or incompatible ownership or modes before systemd can change them. Migration, reader service setup and cross-user access require separate work.
 
 ### Private deployment evidence
 

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -51,13 +51,17 @@ test("offline units preserve deployment handlers and isolate the inactive collec
   ]);
   const service = read("evidence/" + template);
   checkDirectives(service, [
-    "Type=oneshot", "DynamicUser=yes", "StateDirectory=omnislash-deploy-evidence",
+    "Type=oneshot", "User=omnislash-recorder", "Group=omnislash-recorder",
+    "RemoveIPC=yes", "PrivateTmp=yes", "PrivateDevices=yes", "CapabilityBoundingSet=",
+    "IPAddressDeny=any", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
+    "ProtectControlGroups=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes",
+    "StateDirectory=omnislash-deploy-evidence",
     "StateDirectoryMode=0700", "UMask=0077", "PrivateNetwork=yes", "ProtectSystem=strict",
     "ProtectHome=yes", "SystemCallFilter=~@network-io", "NoNewPrivileges=yes",
     "InaccessiblePaths=-/opt/omnislash -/etc/omnislash -/run/credentials",
     "ExecStart=/usr/bin/python3 -I /usr/local/lib/omnislash-deploy/manager-exit.py",
   ]);
-  expect(service).not.toMatch(/Environment|Credential|\[Install\]/);
+  expect(service).not.toMatch(/DynamicUser|Environment|Credential|\[Install\]/);
   mkdirSync(join(root, unit + ".d"));
   cpSync(join(root, "evidence/manager.conf"), join(root, unit + ".d/manager.conf"));
   cpSync(join(root, "evidence", template), join(root, template));
@@ -75,16 +79,51 @@ test("offline units preserve deployment handlers and isolate the inactive collec
   expect(result.exitCode).toBe(0);
 });
 
+function stagedCollector() {
+  const root = fixture();
+  const stage = join(root, "stage");
+  const result = Bun.spawnSync(["bash", "stage-evidence.sh", stage], { cwd: root });
+  expect(result.exitCode).toBe(0);
+  const lib = join(stage, "usr/local/lib/omnislash-deploy");
+  const script = join(lib, "manager-exit.py");
+  const source = readFileSync(script, "utf8");
+  const state = "/var/lib/omnislash-deploy-evidence";
+  expect(source).toContain(`STATE = "${state}"`);
+  expect(readFileSync(join(lib, "evidence/operator.py"), "utf8")).toContain(`manager="${state}"`);
+  // Relocate both the direct path and any former private fallback together.
+  writeFileSync(script, source.replaceAll("/var/lib/", root + "/"));
+  return { root, script };
+}
+
+test("staged entry refuses the former private redirect without writing through it", () => {
+  const { root, script } = stagedCollector();
+  const state = join(root, "omnislash-deploy-evidence");
+  const target = join(root, "private", "omnislash-deploy-evidence");
+  mkdirSync(target, { recursive: true, mode: 0o700 });
+  symlinkSync(target, state);
+  const run = () => Bun.spawnSync(["/usr/bin/python3", "-I", script], {
+    cwd: root, env: {
+      MONITOR_UNIT: "omnislash-deploy.service", MONITOR_INVOCATION_ID: "a".repeat(32),
+      MONITOR_SERVICE_RESULT: "success", MONITOR_EXIT_CODE: "exited", MONITOR_EXIT_STATUS: "0",
+    },
+  });
+  expect(run().exitCode).toBe(1);
+  expect(readdirSync(target)).toEqual([]);
+  unlinkSync(state);
+  mkdirSync(state, { mode: 0o700 });
+  expect(run().exitCode).toBe(0);
+  expect(readdirSync(state)).toEqual(["a".repeat(32) + ".json"]);
+});
+
 const setup = String.raw`
 import contextlib, io, json, os, runpy, stat, sys
 from pathlib import Path
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
-m = runpy.run_path("evidence/manager-exit.py")
-state = Path("state")
+m = runpy.run_path(sys.argv.pop())
+state = Path("omnislash-deploy-evidence")
 state.mkdir(mode=0o700)
 main = m["main"]
-main.__globals__["STATE"] = str(state)
 secret = "synthetic-private-value"
 env = dict(MONITOR_UNIT="omnislash-deploy.service", MONITOR_INVOCATION_ID="a"*32,
            MONITOR_SERVICE_RESULT="success", MONITOR_EXIT_CODE="exited",
@@ -98,8 +137,9 @@ path = state / ("a"*32 + ".json")
 `;
 
 function python(body: string) {
-  const result = Bun.spawnSync(["/usr/bin/python3", "-I", "-c", setup + body], {
-    cwd: fixture(), env: {},
+  const { root, script } = stagedCollector();
+  const result = Bun.spawnSync(["/usr/bin/python3", "-I", "-c", setup + body, script], {
+    cwd: root, env: {},
   });
   expect(result.stdout.toString()).toBe("");
   expect(result.stderr.toString()).toBe("");
@@ -126,6 +166,8 @@ for letter, status, result in [("a",0,"success"),("c",3,"success"),("d",1,"exit-
     run(dict(env, MONITOR_INVOCATION_ID=letter*32, MONITOR_EXIT_STATUS=str(status),
              MONITOR_SERVICE_RESULT=result), 0)
     file = state / (letter*32 + ".json")
+    assert file.stat().st_uid == state.stat().st_uid == os.geteuid()
+    assert state.stat().st_mode == stat.S_IFDIR | 0o700
     assert file.stat().st_mode == stat.S_IFREG | 0o600
     record = json.loads(file.read_bytes())
     datetime.strptime(record.pop("recordedAt"), "%Y-%m-%dT%H:%M:%SZ")
