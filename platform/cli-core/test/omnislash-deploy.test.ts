@@ -21,7 +21,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function fixture() {
+function fixture(change?: string) {
   const root = mkdtempSync(join(tmpdir(), "deployment-"));
   roots.push(root);
   const repo = join(root, "checkout");
@@ -50,19 +50,51 @@ function fixture() {
     return git("rev-parse", "HEAD");
   }
   writeFileSync(join(root, "remote/.bun-version"), "1.4.5");
+  const paths = ["apps/cli/src/db/pg/migrations/schema", "apps/cli/src/db/store.ts", "ops/deploy/migrate.ts", "bun.lock"];
+  for (const path of paths) {
+    mkdirSync(join(root, "remote", path, ".."), { recursive: true });
+    writeFileSync(join(root, "remote", path), "initial");
+  }
   git("add", ".");
   const before = commit();
   command("git", "clone", "remote", repo);
+  if (change) writeFileSync(join(root, "remote", change), change === ".bun-version" ? "1.4.4" : "changed");
   const sha = commit();
+  writeFileSync(join(root, "deploy-served-sha"), before);
   writeFileSync(env.OMNISLASH_PG_URL_FILE, "postgres://127.0.0.1/test");
   // Keep the runner and both freshness bounds on one clock even if wall time steps back.
   writeFileSync(join(bin, "date"), "#!/bin/bash\necho 2026-01-01T00:00:00.000Z\n", { mode: 0o755 });
-  for (const name of ["bun", "ob", "curl", "pg_dump", "sudo", "systemctl", "sleep"]) {
+  for (const name of ["bun", "ob", "curl", "pg_dump", "sudo", "systemctl", "sleep", "mv", "git"]) {
     writeFileSync(join(bin, name), `#!/bin/bash
 echo "\${0##*/} $*" >> "$LOG"
 echo 'trace cookie' >&2
 case "\${0##*/} $*" in
-  'bun --version') echo 1.4.5;;
+  'git '*)
+    [[ $MODE != restore || $1 != reset ]] || exit 1
+    exec /usr/bin/git "$@";;
+  'mv '*)
+    [[ $MODE != marker || $(cat "$2") != "$BEFORE" ]] || exit 1
+    exec /usr/bin/mv "$@";;
+  'bun --version')
+    if [[ $MODE == runtime && -e $HOME/started ]]; then echo 1.4.6; else echo 1.4.5; fi;;
+  'bun install '*)
+    [[ $MODE != dependencies || ! -e $HOME/started ]];;
+  'bun -e '*)
+    [[ $MODE != prior-build || -e $HOME/started || \${!#} != "$BEFORE" ]] || exit 1
+    if [[ $MODE == served && -e $HOME/started && \${!#} == "$BEFORE" ]]; then exit 1; fi;;
+  'ob deploy status --json')
+    at=2025-12-31T23:59:59.000Z; smoke=$at; current=$BEFORE; status=ok
+    case "$MODE" in
+      absent) echo '[]'; exit;;
+      old) smoke=2025-12-30T00:00:00.000Z;;
+      different) current=$SHA;;
+      rolled) status=rolled-back;;
+    esac
+    if [[ -e $HOME/started ]]; then
+      current=$SHA; status=ok; at=$(date)
+      if [[ $MODE == superseded ]]; then status=refused; fi
+    fi
+    echo '[{"target":"omnislash","host":"fixture","unit":"omnislash-api.service","sha":"'"$current"'","at":"'"$at"'","result":"'"$status"'","smoke":{"at":"'"$smoke"'","result":"pass","verified":true,"failed_step":null}}]';;
   'pg_dump '*) [[ $MODE != backup ]] || exit 1; echo dump;;
   'bun ops/deploy/migrate.ts')
     [[ $MODE != migration ]] || exit 1
@@ -70,23 +102,43 @@ case "\${0##*/} $*" in
       "$REAL_BUN" -e 'const { resolvePgUrl } = await import(process.env.STORE);
         if (resolvePgUrl() !== (await Bun.file(process.env.OMNISLASH_PG_URL_FILE).text()).trim()) process.exit(1)'
     fi;;
-  'bun run '*) [[ $MODE != build || $BUILD_COMMIT != "$SHA" ]];;
-  'sudo '*) [[ $MODE != restart ]];;
+  'bun run '*) echo "build $BUILD_COMMIT" >>"$LOG"
+    [[ $MODE != rebuild || $BUILD_COMMIT != "$BEFORE" ]] || exit 1
+    [[ $MODE != build || $BUILD_COMMIT != "$SHA" ]];;
+  'sudo '*) [[ $MODE != second-restart || ! -e $HOME/started ]] || exit 1
+    [[ $MODE != restart ]];;
   'ob deploy record '*)
+    [[ $MODE != second-record || ! -e $HOME/started ]] || exit 1
     [[ $MODE != deploy-write ]] || exit 1
     echo "recorded \${12} for fixture";;
   'ob deploy smoke record '*)
+    [[ $MODE != fail-write || $9 != fail ]] || exit 1
+    [[ $MODE != recovery-write || $9 != pass ]] || exit 1
     [[ $MODE != recording ]] || exit 1
     jq -ce --arg result "$9" 'select(.result==$result)' "\${11}" >>"$LOG" || exit 1
     echo "recorded smoke $9 for fixture";;
   'bun apps/ob-dashboard/smoke/run.ts '*)
     file=\${10}
+    SHA=$6
+    flock -n "$HOME/deploy.lock" true && echo unlocked >>"$LOG"
+    touch "$HOME/started"
+    if [[ $SHA == "$BEFORE" ]]; then
+      if [[ $MODE == twice ]]; then MODE=fail; else MODE=; fi
+    fi
     stamp=$(date -u +%FT%T.%3NZ)
     result=pass; rc=0; step=""
     case "$MODE" in
       shell) result=error; rc=1; step="Sign-in disabled";;
       dns) result=error; rc=1; step=$'invalid\\n';;
-      fail) result=fail; rc=2; step=testSteering;;
+      former) result=fail; rc=2; step=testSteering;;
+      violation) result=fail; rc=2; step=noConsoleErrors;;
+      incomplete) result=fail; rc=2; step=gate;;
+      request) echo "$SHA" >"$HOME/deploy-request";;
+      drift) echo "$BEFORE" >"$HOME/deploy-served-sha";;
+      dirty) echo changed >>bun.lock;;
+      branch) /usr/bin/git switch -c other;;
+      late) stamp=2026-01-01T00:00:01.000Z;;
+      bad-exit) result=fail; step=property;;
       mismatch) SHA=bad;;
       timeout) rc=124;;
       stale) stamp=2000-01-01T00:00:00.000Z;;
@@ -94,12 +146,18 @@ case "\${0##*/} $*" in
       missing) exit 0;;
       huge) head -c 16385 /dev/zero > "$file"; exit 0;;
     esac
+    case "$MODE" in
+      ""|dotenv|shell|dns|former|violation|incomplete|mismatch|timeout|stale|late|bad-exit|recording) ;;
+      *) result=fail; rc=2; step=property;;
+    esac
     echo trace
     jq -n --arg at "$stamp" --arg sha "$SHA" --arg step "$step" --arg result "$result" '{
       revision:$sha, origin_host:"127.0.0.1", started_at:$at, finished_at:$at, result:$result,
-      states:8, bombadil_exit:0, failed_step:($step | if . == "" then null else . end), violations:[], trace:"cookie",
+      states:8, bombadil_exit:(if $step=="property" then 2 else 0 end), failed_step:($step | if . == "" then null else . end), violations:[], trace:"cookie",
       steps:("testHome form save intake projects scoping gate testSteering"|split(" ")|map({name:.,reached:true,completed:true}))
-    }' >"$file"
+    } | if $step=="gate" then .steps[6].completed=false | .steps[7].reached=false | .steps[7].completed=false
+        elif $step=="noConsoleErrors" then .violations=[{name:$step}] else . end' >"$file"
+    if [[ $MODE == public ]]; then chmod 644 "$file"; fi
     exit "$rc";;
 esac
 `, { mode: 0o755 });
@@ -107,11 +165,11 @@ esac
   function run(mode = "", overrides: Record<string, string> = {}) {
     writeFileSync(env.LOG, "");
     const p = Bun.spawnSync([join(root, "usr/local/lib/omnislash-deploy/omnislash-deploy.sh")], {
-      cwd: root, env: { ...env, ...overrides, SHA: sha, MODE: mode },
+      cwd: root, env: { ...env, ...overrides, SHA: sha, BEFORE: before, MODE: mode },
     });
     const log = p.stdout.toString() + p.stderr.toString();
     const calls = readFileSync(env.LOG, "utf8");
-    expect(log + calls).not.toMatch(/trace|cookie/);
+    expect(log + calls).not.toMatch(/trace|cookie|unlocked/);
     return { code: p.exitCode, log, calls, head: command("git", "-C", repo, "rev-parse", "HEAD") };
   }
   return { root, sha, before, run };
@@ -149,7 +207,7 @@ test("pin refusal, rollback and failed restart never run a journey", () => {
   for (const mode of ["pin", "backup", "migration", "build", "restart"]) {
     const r = run(mode);
     expect(r.code).toBe(mode === "pin" ? 3 : 1);
-    expect(r.calls).not.toMatch(/smoke/);
+    expect(r.calls).not.toMatch(/--test-journey/);
     expect(r.calls).toContain("--result " + (["pin", "restart"].includes(mode) ? "refused" : "rolled-back"));
     if (mode !== "restart") expect(r.head).toBe(before);
   }
@@ -192,20 +250,95 @@ test("failed deploy recording never starts smoke", () => {
   expect(r.log).toContain("deploy record failed");
 });
 
-test("unavailable or inconsistent evidence and failed recording keep deployment successful", () => {
-  const { sha, run } = fixture();
-  for (const mode of ["shell", "dns", "timeout", "mismatch", "stale", "corrupt", "missing", "huge", "fail", "recording"]) {
+for (const mode of ["fail", "rolled", "violation", "incomplete", "fail-write"]) {
+  test(`confirmed journey failure restores and verifies once (${mode})`, () => {
+    const { root, before, sha, run } = fixture();
     const r = run(mode);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
+    expect(r.head).toBe(before);
+    expect(readFileSync(join(root, "deploy-served-sha"), "utf8").trim()).toBe(before);
+    expect(r.log).toContain("candidate Jasper smoke fail");
+    expect(r.log).toContain("recovery Jasper smoke pass");
+    if (mode === "fail-write") expect(r.log).toContain("recording failed");
+    let cursor = 0;
+    for (const event of [`--expect-sha ${sha}`, `--sha ${sha} --result fail`, `git reset --keep ${before}`,
+      "bun install --frozen-lockfile", `build ${before}`, "systemctl restart", "curl ", `page ${before}`,
+      "mv -T", `--sha ${before} --result rolled-back`, `--expect-sha ${before}`, `--sha ${before} --result pass`]) {
+      cursor = r.calls.indexOf(event, cursor);
+      expect(cursor).toBeGreaterThan(-1);
+      cursor++;
+    }
+    expect(r.calls.match(/--test-journey/g)).toHaveLength(2);
+    expect(r.calls.match(/bun ops\/deploy\/migrate.ts/g)).toHaveLength(1);
+    expect(r.calls).not.toMatch(/pg_restore|git push|reset --hard/);
+  });
+}
+
+for (const mode of ["shell", "dns", "timeout", "mismatch", "late", "stale", "corrupt", "missing", "huge",
+  "public", "former", "bad-exit", "recording"]) {
+  test(`investigate without restoring on uncertain smoke (${mode})`, () => {
+    const { sha, run } = fixture();
+    const r = run(mode);
+    expect(r.code).toBe(1);
     expect(r.head).toBe(sha);
-    expect(r.calls).toContain("--result ok");
-    const step = mode === "fail" ? "testSteering" : mode === "shell" ? "Sign-in disabled"
-      : ["dns", "recording"].includes(mode) ? null : "evidence";
-    if (step) {
-      expect(r.calls).toContain(`--at 2026-01-01T00:00:00.000Z --step ${step}\n`);
-      expect(r.log).toContain(`Jasper smoke ${mode === "fail" ? "fail" : "error"} (${step})`);
-    } else expect(r.calls).not.toContain("--step");
-    expect(r.log).not.toContain("Jasper smoke pass");
-    expect(r.log).toContain("Jasper smoke " + (mode === "recording" ? "recording failed" : mode === "fail" ? "fail" : "error"));
-  }
+    expect(r.log).toContain(mode === "recording" ? "recording failed" : "candidate Jasper smoke error");
+    expect(r.calls).not.toMatch(/git reset|--result rolled-back/);
+  });
+}
+
+for (const mode of ["absent", "old", "different", "prior-build", "runtime", "dirty", "branch", "drift",
+  "request", "superseded", "apps/cli/src/db/pg/migrations/schema", "apps/cli/src/db/store.ts",
+  "ops/deploy/migrate.ts", ".bun-version", "bun.lock"]) {
+  test(`confirmed failure needs safe ownership and compatible proof (${mode})`, () => {
+    const { sha, run } = fixture(mode.includes(".") || mode.includes("/") ? mode : undefined);
+    const r = run(mode);
+    expect(r.code).toBe(1);
+    expect(r.log).toContain("candidate Jasper smoke fail");
+    expect(r.head).toBe(sha);
+    expect(r.calls).not.toContain("git reset");
+  });
+}
+
+for (const mode of ["restore", "dependencies", "rebuild", "second-restart", "served", "marker",
+  "second-record", "twice", "recovery-write"]) {
+  test(`unverified recovery alerts without recursion (${mode})`, () => {
+    const { sha, root, run } = fixture();
+    const r = run(mode);
+    expect(r.code).toBe(1);
+    expect(r.log).toContain("recovery unverified");
+    expect(r.calls.match(/git reset/g)).toHaveLength(1);
+    const second = ["twice", "recovery-write"].includes(mode);
+    expect(r.calls.match(/--test-journey/g)).toHaveLength(second ? 2 : 1);
+    if (!second && mode !== "second-record") {
+      expect(readFileSync(join(root, "deploy-served-sha"), "utf8").trim()).toBe(sha);
+      expect(r.calls).not.toContain("--result rolled-back");
+    }
+  });
+}
+
+test("same revision cannot recover to itself", () => {
+  const { run } = fixture();
+  expect(run().code).toBe(0);
+  const r = run("fail");
+  expect(r.code).toBe(1);
+  expect(r.calls).not.toContain("git reset");
+});
+
+test("a late start preserves the recovery window", () => {
+  const { run, root } = fixture();
+  const clock = join(root, "clock");
+  writeFileSync(clock, "SECONDS=560\n");
+  const r = run("fail", { BASH_ENV: clock });
+  expect(r.code).toBe(1);
+  expect(r.log).toContain("insufficient budget");
+  expect(r.calls).not.toMatch(/--test-journey|git reset/);
+});
+
+test("missing served marker cannot authorize restoration", () => {
+  const { run, root } = fixture();
+  rmSync(join(root, "deploy-served-sha"));
+  const r = run("fail");
+  expect(r.code).toBe(1);
+  expect(r.log).toContain("manual recovery required");
+  expect(r.calls).not.toContain("git reset");
 });
