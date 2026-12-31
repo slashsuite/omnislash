@@ -15,32 +15,38 @@ function fixture() {
   return root;
 }
 
+function checkDirectives(unit: string, lines: string[]) {
+  for (const line of lines) {
+    const key = line.split("=")[0];
+    const settings = unit.split("\n").filter(value => value.split("=")[0]?.trim() === key);
+    expect(settings).toEqual([line]);
+  }
+}
+
 test("offline units preserve deployment handlers and isolate the inactive collector", () => {
   const root = fixture();
   const read = (path: string) => readFileSync(join(root, path), "utf8");
   const unit = "omnislash-deploy.service";
   const template = "omnislash-deploy-evidence@.service";
   const deploy = read(unit);
-  expect(deploy).toContain("OnSuccess=omnislash-job-recovered@%n.service");
-  expect(deploy).toContain("OnFailure=omnislash-job-failed@%n.service");
-  expect(deploy).toContain("SuccessExitStatus=3");
+  checkDirectives(deploy, [
+    "OnSuccess=omnislash-job-recovered@%n.service",
+    "OnFailure=omnislash-job-failed@%n.service",
+    "SuccessExitStatus=3",
+  ]);
   expect(read("install.sh")).not.toContain("evidence");
   expect(read("evidence/manager.conf").trim().split("\n")).toEqual([
     "[Unit]", "OnSuccess=omnislash-deploy-evidence@%n.service",
     "OnFailure=omnislash-deploy-evidence@%n.service",
   ]);
   const service = read("evidence/" + template);
-  for (const line of [
+  checkDirectives(service, [
     "Type=oneshot", "DynamicUser=yes", "StateDirectory=omnislash-deploy-evidence",
     "StateDirectoryMode=0700", "UMask=0077", "PrivateNetwork=yes", "ProtectSystem=strict",
     "ProtectHome=yes", "SystemCallFilter=~@network-io", "NoNewPrivileges=yes",
     "InaccessiblePaths=-/opt/omnislash -/etc/omnislash -/run/credentials",
     "ExecStart=/usr/bin/python3 -I /usr/local/lib/omnislash-deploy/manager-exit.py",
-  ]) {
-    const key = line.split("=")[0];
-    const settings = service.split("\n").filter(value => value.split("=")[0]?.trim() === key);
-    expect(settings).toEqual([line]);
-  }
+  ]);
   expect(service).not.toMatch(/Environment|Credential|\[Install\]/);
   mkdirSync(join(root, unit + ".d"));
   cpSync(join(root, "evidence/manager.conf"), join(root, unit + ".d/manager.conf"));
