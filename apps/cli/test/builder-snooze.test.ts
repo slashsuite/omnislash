@@ -185,6 +185,7 @@ test("each unsafe header keeps the thread", async () => {
     { pendingRequestCount: undefined }, { pendingRequestCount: 1 }, { pendingQuestionRequestIds: ["id"] }, { pendingQuestionRequestIds: {} },
     { activeRunId: undefined }, { activeRunId: "active" }, { pinned: true }, { lastErrorClass: "usage_limit" }, { usageLimitResetAt: iso(2000) },
     { blockedOnThreadWait: true }, { blockedOnThreadWait: 0 }, { pendingBackgroundTasks: [{}] }, { pendingBackgroundTasks: "" },
+    { archivedAt: iso(-60) }, { settledAt: iso(-60) }, { readOnly: true }, { movedTo: {} },
     { status: "idle" }, { status: "running" }, { latestRunId: "" }, { parentThreadId: "thread" }, { parentThreadId: "unknown" },
     { worktreePath: home }, { branch: "other" }, { title: "team · muse" },
   ]) {

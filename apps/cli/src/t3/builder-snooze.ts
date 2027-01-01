@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { acquireFileLock } from "../file-lock.ts";
 import type { T3Seam } from "./dispatch.ts";
-import type { T3Thread, T3ThreadRead } from "./client.ts";
+import { openSummary, writableThread, type T3Thread, type T3ThreadRead } from "./client.ts";
 
 type External = NonNullable<T3Seam["external"]>;
 type Header = T3Thread & {
@@ -130,8 +130,9 @@ async function observe(client: External, id: string, clock: () => number, inspec
       if (current === id) sawHeader?.(h);
       const identity = inspect(h, current !== id);
       requireSafe(identity, "protected thread, ancestor or conflicting ownership");
-      requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false && (h.settled === false || (current !== id && h.settled === true))
-        && (h.pinned == null || h.pinned === false) && h.movedTo == null && (h.readOnly == null || h.readOnly === false)
+      requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false
+        && ((h.settled === false && openSummary(h)) || (current !== id && h.settled === true && (!("archivedAt" in h) || h.archivedAt === null)))
+        && (h.pinned == null || h.pinned === false) && writableThread(h)
         && h.lastErrorClass == null && h.lastErrorCode == null && h.usageLimitResetAt == null
         && validId(h.latestRunId) && Array.isArray(recentRuns) && recentRuns.length === 1
         && recentRuns[0]?.runId === h.latestRunId && recentRuns[0].status === "completed", "not a verified completed run");
