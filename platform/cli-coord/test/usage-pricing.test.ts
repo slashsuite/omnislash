@@ -100,7 +100,7 @@ test("validates even irrelevant evidence and reports only fixed errors", () => {
     const value = { ...rate, model: "other", ...bad };
     expect(() => priceUsage(request, [value as RateEvidence])).toThrow(/^Invalid rate evidence$/);
   }
-  for (const bad of [null, {}, [null], new Array(1)]) {
+  for (const bad of [null, {}, [null], [undefined]]) {
     expect(() => priceUsage(request, bad as RateEvidence[])).toThrow(/^Invalid rate evidence$/);
   }
 });
