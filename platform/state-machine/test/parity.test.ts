@@ -5,10 +5,10 @@ import { decide } from "../src/decide.ts";
 import { itemMachineFor, moveEvent } from "../src/item.ts";
 import { SPINOFF_EDGES, SPINOFF_TRANSITIONS, spinoffMachine } from "../src/spinoff.ts";
 
-// OS-172: the item machines are the one definition of the item lifecycle, so this pins each one's from-to
-// pairs, written out once here (the tables apps/cli/src/status.ts held before OS-172). Adding or removing an edge or a
-// state in item.ts fails here, so an edge change is a reviewed diff. Each machine's states must also be its
-// type's vocabulary in status.ts.
+
+
+
+
 
 const TASK = {
   open: ["in_progress", "ready", "blocked", "done"],
@@ -58,7 +58,7 @@ describe("item machines have exactly the pinned edges", () => {
         for (const from of vocab) {
           for (const to of ALL_STATUSES) {
             const d = decide(machine, from, moveEvent(to));
-            // A self-move is an allowed no-op on every state.
+
             const allowed = from === to || edges[from]!.includes(to);
             expect(d.ok, `${type}/${kind}: ${from} -> ${to}`).toBe(allowed);
             if (d.ok) expect(d.to).toBe(to);
@@ -75,9 +75,9 @@ describe("item machines have exactly the pinned edges", () => {
   });
 });
 
-// OS-173: the machine is the spinoff lifecycle's one definition, and SPINOFF_TRANSITIONS is generated from it.
-// So the edges are pinned here, written out, as the ticket and the spike name them: adding, removing or
-// renaming an edge fails here, and the generated table must say the same thing.
+
+
+
 const PINNED_SPINOFF_EDGES: Record<string, Record<string, string>> = {
   pending: { claim: "launching", fail: "failed" },
   launching: { stamp: "launched", retry: "pending", fail: "failed" },
@@ -111,7 +111,7 @@ describe("spinoff machine is the one definition (OS-173)", () => {
     for (const from of SPINOFF_STATUSES) {
       expect([...SPINOFF_TRANSITIONS[from]].toSorted(), from).toEqual([...new Set(Object.values(PINNED_SPINOFF_EDGES[from]!))].toSorted());
     }
-    // cli-coord re-exports the same view, not a table of its own.
+
     expect(CLI_COORD_TRANSITIONS).toBe(SPINOFF_TRANSITIONS);
   });
 });

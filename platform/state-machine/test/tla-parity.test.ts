@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { SPINOFF_EDGES } from "../src/spinoff.ts";
 
-// OS-211 (OS-112): model/Spinoff.tla is the spinoff row lifecycle TLC checks, and its `Edges` set must be
-// SPINOFF_EDGES exactly. An edge added to or dropped from the machine fails here until the model says the same,
-// and CI's `tla` job re-runs TLC on the model (model/tlc.sh), so the lifecycle and its checked rules move together.
+
+
+
 
 const MODEL = readFileSync(join(import.meta.dirname, "..", "model", "Spinoff.tla"), "utf8");
 

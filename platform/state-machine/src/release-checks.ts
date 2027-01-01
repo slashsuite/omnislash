@@ -17,7 +17,7 @@ type PackItem = {
   key: string;
   ioChecked: boolean;
   reviewer?: string;
-  // The pack adapter resolves lawful ground, fields, recipients and any staff rule.
+  /** True when the adapter validates the text, reviewer, lawful ground, fields, recipients and staff rule, resolves the evidence links and confirms any document step binding. */
   linksComplete: boolean;
   evidence?: { requirement: string; test: string } | { document: string; condition?: string };
 };
@@ -274,11 +274,11 @@ function exact(v: unknown, keys: string[]): Record<string, unknown> | undefined 
   const own = Reflect.ownKeys(v);
   if (own.length !== keys.length || !keys.every((k) => own.includes(k))) return;
   const out: Record<string, unknown> = {};
-  // A getter is read as undefined, so it never runs and the field checks refuse it.
+
   for (const k of keys) out[k] = Object.getOwnPropertyDescriptor(v, k)?.value;
   return out;
 }
-// Store and key stay separate map levels, so no delimiter can make two pairs collide.
+
 function inputMap(v: unknown): Map<string, Map<string, number>> | undefined {
   if (!Array.isArray(v) || v.length === 0) return;
   const stores = new Map<string, Map<string, number>>();

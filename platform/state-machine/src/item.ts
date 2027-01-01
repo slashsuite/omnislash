@@ -65,7 +65,7 @@ const LEARNING = {
   done: ["todo", "in_progress"],
 } as const satisfies Table<string>;
 
-// OB-2004: a reference document is not work, so it has one state and no moves out of it.
+
 const REFERENCE = { active: [] } as const satisfies Table<string>;
 
 /** A task of any kind (the kind does not change the lifecycle). */

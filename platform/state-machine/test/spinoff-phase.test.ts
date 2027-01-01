@@ -11,7 +11,7 @@ import {
   spinoffPhaseMachine,
 } from "../src/spinoff-phase.ts";
 
-// OS-183: the phase sub-machine. Pinned written out, as parity.test.ts pins the status edges.
+
 const PINNED: Record<string, string[]> = {
   launched: ["reviewing", "pr_ci", "updating_pr"],
   "ready-for-gate": ["gating", "owner_merge_call"],

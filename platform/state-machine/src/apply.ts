@@ -36,7 +36,7 @@ export async function applyMove<R>(machine: AnyStateMachine, spec: MoveSpec<R>):
   const d = decide(machine, from, event);
   if (!d.ok) return { ok: false, why: "machine", from, event };
   if (spec.from && !spec.from.includes(from)) return { ok: false, why: "guard", from, event };
-  // Bounded: each retry needs another writer to have moved the row, and the machine has six states.
+
   for (let attempt = 0; attempt < 4; attempt++) {
     const row = await spec.write(from, d.to);
     if (row !== null) return { ok: true, row, from, to: d.to };

@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
-// Usage: bun src/export.ts [--check]   (bunx moon run state-machine:export [-- --check])
-//
-// Writes docs/role-state-machine.json and docs/role-state-machine.mmd from `roleMachine` (src/role.ts). With
-// --check it writes nothing and exits 1, naming each file, when a committed copy differs from what the machine
-// gives (OS-174). The JSON keeps the v1 schema slashslash's hand-kept file had (SS-130): version, roles, states,
-// transitions with from, to, label, event, actor and source. OS-261 adds each state's `stage` (idea, plan, build, ship, done).
+
+
+
+
+
+
 import { join } from "node:path";
 import { ROLE_TRANSITIONS, ROLES, type RoleStateMeta, type RoleTransitionMeta, roleMachine, SKILLS_READ_AT } from "./role.ts";
 
