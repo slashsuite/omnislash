@@ -45,6 +45,13 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 - **Your own recurring checks are `ob schedule` jobs, not T3 `schedule_task`.** `ob schedule add <name> --every 1h --team <team> --role sentinel --prompt '<what to check>'` queues the prompt into your inbox when it falls due, and the next `ob role tick` (every 15 minutes) delivers it to the sentinel's open run, or starts one, so it outlives the run that made it. `ob schedule list` and `show <name>` show what runs and its history; `pause`, `resume` and `delete` change it. Under the good-night lock it is skipped to its next time.
 - **The architect is told** of each land, each sendback and each thing you refused, in one line by `ob send <team> architect --body-file <file> --from sentinel-<team>`. For builds include the ticket, reviewed SHA, result and evidence location. For ticketless work use the PR and verified head. Name missing evidence on refusal. After applicable rollout send the deployed revision and smoke result or concrete blocker, separately if still pending at merge. For ticketed work record this in the private close note or Decisions, including waivers and any follow-up. Distinguish a missed requirement, implementation defect, unrelated failure and rollout fault using observed evidence. Say when the cause is unknown.
 
+## Check for new instructions before acting
+
+Immediately before each merge or builder settlement, including a close that can settle builders, the executor must check for instructions that arrived during the work. Include this check in delegated briefs.
+
+- Read `ob inbox <team> sentinel --all`, including messages already marked read. Delivery can mark a hold read before the Sentinel sees it. Check the current Sentinel thread's `t3_queue` (list all pages and read relevant messages) and the executor's queue if different. For each affected ticket read `ob show <ref>` through the latest Decisions.
+- Reconcile applicable instructions with the exact action, PR head and builder assignment. A merge hold alone still permits an eligible builder settlement. If evidence is incomplete, instructions conflict or the action is on hold, defer that action and record the blocker and recheck with `ob role next <team> sentinel`. Repeat the check after any wait or change.
+
 ## Finish each builder handoff
 
 Settle the finished builder's T3 thread as part of handling each ordinary handoff, even when a hold keeps the PR or ticket open. The periodic sweep catches misses. A handoff alone does not prove the builder has finished.
