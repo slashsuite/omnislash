@@ -37,7 +37,7 @@ test("SAST selects accepted keys once and conserves counts and exact prices acro
     sample, { ...sample, responseId: null },
     { ...sample, responseId: "before", timestampMs: start - 1 },
     { ...sample, provider: "claude", timestampMs: start + 1, cachedInputTokens: null, reasoningTokens: null },
-    { ...sample, provider: "antigravity", timestampMs: end - 1 },
+    { ...sample, provider: "antigravity", timestampMs: end - 1, uncachedInputTokens: 5 },
     { ...sample, responseId: "after", timestampMs: end },
     { ...sample, responseId: "later", timestampMs: end + 1 },
   ], [
@@ -73,9 +73,9 @@ test("SAST selects accepted keys once and conserves counts and exact prices acro
       });
     }
   }
-  expect(parts.map(p => p.knownSubtotalUsd)).toEqual(Array(3).fill("0.000000000007"));
-  expect(parts.map(p => p.totalUsd)).toEqual(["0.000000000007", "0.000000000007", null]);
-  expect(all.knownSubtotalUsd).toBe("0.000000000021");
+  expect(parts.map(p => p.knownSubtotalUsd)).toEqual(["0.000000000011", "0.000000000007", "0.000000000007"]);
+  expect(parts.map(p => p.totalUsd)).toEqual(["0.000000000011", "0.000000000007", null]);
+  expect(all.knownSubtotalUsd).toBe("0.000000000025");
   expect(all.totalUsd).toBeNull();
 });
 
