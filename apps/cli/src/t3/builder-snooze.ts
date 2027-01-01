@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { acquireFileLock } from "../file-lock.ts";
 import type { T3Seam } from "./dispatch.ts";
-import { openSummary, writableThread, type T3Thread, type T3ThreadRead } from "./client.ts";
+import { openSummary, t3BaseUrl, writableThread, type T3Thread, type T3ThreadRead } from "./client.ts";
 
 type External = NonNullable<T3Seam["external"]>;
 type Header = T3Thread & {
@@ -214,7 +214,27 @@ function save(dir: string, path: string, history: Receipt[]) {
   sync(dir);
 }
 
+// During discovery outages, a unique prior endpoint binding can only veto
+// work. Never use it for a thread read, a write to T3 or proof of ownership.
+function priorEnvironment(root: string, binding: string): string {
+  const matches: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = join(root, entry.name);
+    const file = join(dir, binding);
+    if (!existsSync(file)) continue;
+    const st = lstatSync(file);
+    requireSafe(!(lstatSync(dir).mode & 0o077) && st.isFile() && !(st.mode & 0o077), "unsafe binding");
+    const id = readFileSync(file, "utf8");
+    requireSafe(hash(id) === entry.name, "damaged binding");
+    matches.push(id);
+  }
+  requireSafe(matches.length === 1, "unknown environment");
+  return matches[0]!;
+}
+
 export async function receiptStore(client: External, root = join(process.env.HOME || homedir(), ".local", "state", "omnislash", "builder-snooze")) {
+  const binding = "endpoint-" + hash(t3BaseUrl());
   const { environment, supported } = await bounded(async signal => {
     try {
       return { environment: await client.sweepEnvironment(signal), supported: true };
@@ -225,7 +245,7 @@ export async function receiptStore(client: External, root = join(process.env.HOM
       const { environmentId } = await client.callTool<{ environmentId: string }>("t3_environment_read", {}, signal);
       return { environment: environmentId, supported: false };
     }
-  });
+  }).catch(() => ({ environment: priorEnvironment(root, binding), supported: false }));
   requireSafe(validId(environment), "unknown environment");
   const dir = join(root, hash(environment));
   const tracked = new Map<string, Receipt>();
@@ -244,7 +264,7 @@ export async function receiptStore(client: External, root = join(process.env.HOM
       }
     }
   }
-  return { client, environment, supported, dir, tracked, damaged: (id: string) => damaged.has(hash(id)) };
+  return { client, environment, supported, binding, dir, tracked, damaged: (id: string) => damaged.has(hash(id)) };
 }
 
 export async function snoozeBuilder(opts: {
@@ -271,6 +291,14 @@ export async function snoozeBuilder(opts: {
       hold = acquireFileLock(lock, "exclusive", { strict: true, waitMs: 0 });
       requireSafe(hold, "receipt busy");
       chmodSync(lock, 0o600);
+      const marker = join(dir, opts.store.binding);
+      if (opts.store.supported && !existsSync(marker)) {
+        const temp = marker + "." + randomUUID();
+        writeFileSync(temp, environment, { mode: 0o600, flag: "wx" });
+        sync(temp);
+        renameSync(temp, marker);
+        sync(dir);
+      }
     }
     requireSafe(!opts.store.damaged(id), "damaged receipt");
     const history = existsSync(path) ? load(path, environment, id) : [];

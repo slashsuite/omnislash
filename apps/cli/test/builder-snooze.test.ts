@@ -616,13 +616,16 @@ test("manual snooze without deadline survives wake", async () => {
   expect(writes).toHaveLength(0);
 });
 
-test("listed wake survives capability outage", async () => {
+test.each([true, false])("listed wake survives capability outage, environment available %s", async available => {
   await sweep();
   wake();
   const client = fake.seam.external!;
   const supported = client.sweepEnvironment;
+  const call = client.callTool;
+  if (!available) client.callTool = async () => { throw Error("environment unavailable"); };
   client.sweepEnvironment = async () => { throw Error("unsupported"); };
   expect((await sweep(1800)).kept).toBe(1);
+  client.callTool = call;
   client.sweepEnvironment = supported;
   await sweep(3600);
   await sweep(5400);
