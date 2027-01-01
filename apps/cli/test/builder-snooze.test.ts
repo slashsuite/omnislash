@@ -754,3 +754,21 @@ test("synchronous refresh exhausting the pass budget prevents writes", async () 
   expect(result.kept).toBe(1);
   expect(result.failed).toBe(0);
 });
+
+test("activity page budget includes ancestors", async () => {
+  fake.threads.push({
+    ...head, threadId: "parent", worktreePath: null,
+    latestRunId: "parent-run", itemCount: 1
+  });
+  head.parentThreadId = "parent";
+  const item = fake.messages.get("thread")![0]!;
+  fake.messages.set("parent", [{ ...item, itemId: "parent-item" }]);
+  head.itemCount = 2000;
+  fake.messages.set("thread", Array.from({ length: 2000 }, (_, position) => ({
+    ...item, position, itemId: String(position)
+  })));
+  const result = await sweep();
+  expect(writes).toHaveLength(0);
+  expect(result.kept).toBe(1);
+  expect(result.failed).toBe(0);
+});

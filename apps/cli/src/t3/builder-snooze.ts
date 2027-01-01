@@ -87,11 +87,12 @@ async function checkInbox(client: External, threadId: string, signal: AbortSigna
   throw new Blocked("pull request page limit");
 }
 
-async function activity(client: External, head: Header, now: number, signal: AbortSignal, validate: (page: T3ThreadRead) => void) {
+async function activity(client: External, head: Header, now: number, signal: AbortSignal, budget: { pages: number }, validate: (page: T3ThreadRead) => void) {
   let after = -1;
   let count = 0;
   const digest = createHash("sha256");
-  for (let page = 0; page < 20; page++) {
+  while (budget.pages > 0) {
+    budget.pages--;
     const r = await client.callTool<T3ThreadRead>("t3_thread_read", {
       threadId: head.threadId, view: "activity", afterPosition: after, limit: 100, maxCharsPerItem: 1, runLimit: 1,
     }, signal);
@@ -123,11 +124,12 @@ async function observe(client: External, id: string, clock: () => number, inspec
   const now = clock();
   const seen = new Set<string>();
   const digest = createHash("sha256");
+  const budget = { pages: 20 };
   let current: string | null = id;
   let run = "";
   let until: number | null = null;
   while (current !== null) {
-    requireSafe(!seen.has(current) && seen.size < 20, "uncertain ancestry");
+    requireSafe(!seen.has(current) && budget.pages > 0, "uncertain ancestry");
     seen.add(current);
     const read: T3ThreadRead = await client.callTool("t3_thread_read", {
       threadId: current, view: "activity", limit: 1, maxCharsPerItem: 1, runLimit: 1,
@@ -157,7 +159,8 @@ async function observe(client: External, id: string, clock: () => number, inspec
       run = h.latestRunId!;
       until = h.snoozedUntil ? Date.parse(h.snoozedUntil) : null;
     }
-    const items = await activity(client, h, now, signal, page => {
+    requireSafe(h.itemCount! <= budget.pages * 100, "activity page limit");
+    const items = await activity(client, h, now, signal, budget, page => {
       const other = page.thread;
       requireSafe(validate(other, page.recentRuns) === identity && other.parentThreadId === h.parentThreadId, "changed activity header");
       if (current === id) {
