@@ -669,3 +669,26 @@ test("listed early wake survives pagination crossing expiry", async () => {
   await sweep(3800);
   expect(writes).toHaveLength(1);
 });
+
+test("natural expiry before second listing page", async () => {
+  await sweep();
+  const list = fake.seam.list;
+  const o: Parameters<typeof settleSweep>[0] = {
+    rows, seam: fake.seam, refresh,
+    nowMs: start + 2_095_000, receiptRoot: root
+  };
+  fake.seam.list = async args => {
+    if (args.cursor === undefined) {
+      o.nowMs = start + 2_101_000;
+      wake();
+      return {
+        projectId: "proj-0", total: 2, nextCursor: 1,
+        threads: [{ ...head, threadId: "other", title: "team · muse", parentThreadId: null }]
+      };
+    }
+    fake.seam.list = list;
+    return list(args);
+  };
+  await settleSweep(o);
+  expect((await sweep(3800)).snoozed).toBe(1);
+});
