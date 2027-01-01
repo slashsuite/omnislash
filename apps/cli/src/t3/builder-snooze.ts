@@ -138,7 +138,7 @@ async function observe(client: External, id: string, clock: () => number, inspec
     const validate = (h: Header, recentRuns: T3ThreadRead["recentRuns"]) => {
       requireSafe(h.threadId === current && validId(h.title) && (h.parentThreadId === null || validId(h.parentThreadId)), "unknown thread or parent");
       const matchesRun = validId(h.latestRunId) && Array.isArray(recentRuns) && recentRuns.length === 1
-        && recentRuns[0]?.runId === h.latestRunId && recentRuns[0].status === "completed";
+        && recentRuns[0]?.runId === h.latestRunId;
       if (current === id) sawHeader?.(h, matchesRun ? h.latestRunId : null);
       const identity = inspect(h, current !== id);
       requireSafe(identity, "protected thread, ancestor or conflicting ownership");
@@ -146,7 +146,7 @@ async function observe(client: External, id: string, clock: () => number, inspec
         && ((h.settled === false && openSummary(h)) || (current !== id && h.settled === true && (!("archivedAt" in h) || h.archivedAt === null)))
         && (h.pinned == null || h.pinned === false) && writableThread(h)
         && h.lastErrorClass == null && h.lastErrorCode == null && h.usageLimitResetAt == null
-        && matchesRun, "not a verified completed run");
+        && matchesRun && recentRuns[0]?.status === "completed", "not a verified completed run");
       requireSafe(h.pendingRequestCount === 0 && (h.pendingBackgroundTasks == null || empty(h.pendingBackgroundTasks))
         && (h.pendingQuestionRequestIds == null || empty(h.pendingQuestionRequestIds))
         && (h.blockedOnThreadWait == null || h.blockedOnThreadWait === false), "pending work or wait");
@@ -307,9 +307,11 @@ export async function snoozeBuilder(opts: {
     const manual: Receipt[] = [];
     if (manualUntil !== null) manual.push(suppressed(validId(listedRun) ? listedRun : null, manualUntil));
     const unresolved = history.find(r => r.run === null);
+    let identifiedRun: string | undefined;
     let override = false;
     let gone = false;
     const sawHeader = (h: Header, run: string | null) => {
+      if (run) identifiedRun ??= run;
       gone = h.settled === true || h.archived === true;
       const until = typeof h.snoozedUntil === "string" ? Date.parse(h.snoozedUntil) : NaN;
       // A listed deadline can be stale by the time we acquire the lock. An
@@ -327,7 +329,7 @@ export async function snoozeBuilder(opts: {
         existing.deadline = Math.max(existing.deadline, entry.deadline);
       } else history.push(entry);
     };
-    const suppressManual = (observedRun?: string) => {
+    const suppressManual = (observedRun = identifiedRun) => {
       if (unresolved && observedRun) {
         history.splice(history.indexOf(unresolved), 1);
         manual.push(unresolved);

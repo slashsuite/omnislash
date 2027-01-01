@@ -793,3 +793,20 @@ test.each([false, true])("listed manual snooze without run survives wake, header
   expect((await sweep(8000)).kept).toBe(1);
   expect(writes).toHaveLength(0);
 });
+
+test("manual running snooze does not suppress a later run", async () => {
+  await sweep();
+  fake.seam.list = async () => ({
+    threads: [], projectId: "proj-0", total: 0, nextCursor: null
+  });
+  Object.assign(head, {
+    status: "running", activeRunId: "run",
+    snoozed: true, snoozedUntil: iso(5000)
+  });
+  expect((await sweep(600)).kept).toBe(1);
+  wake();
+  Object.assign(head, {
+    status: "completed", activeRunId: null, latestRunId: "next"
+  });
+  expect((await sweep(8000)).snoozed).toBe(1);
+});
