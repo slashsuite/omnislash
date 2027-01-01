@@ -95,7 +95,8 @@ async function activity(client: External, head: Header, now: number, signal: Abo
         && (item.status === "completed" || item.status === "cancelled" || item.status === "failed" || item.status === "interrupted"), "unresolved activity");
       requireSafe(item.createdBy == null || ["user", "system", "agent"].includes(item.createdBy), "unknown author");
       if (item.type === "user_message") requireSafe(validId(item.createdBy) && item.status === "completed", "unresolved input");
-      if (item.createdBy === "user") requireSafe(Date.parse(item.updatedAt ?? "") < now - 30 * minute, "recent or undated human input");
+      if (item.createdBy === "user") requireSafe(typeof item.updatedAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(item.updatedAt)
+        && Date.parse(item.updatedAt) < now - 30 * minute, "recent or undated human input");
       after = item.position;
       count++;
       digest.update(JSON.stringify([after, item.itemId, item.runId, item.type, item.status, item.updatedAt]));
@@ -218,6 +219,7 @@ export async function receiptStore(client: External, root = join(process.env.HOM
 export async function snoozeBuilder(opts: {
   store: Awaited<ReturnType<typeof receiptStore>>;
   id: string;
+  listedAwakeAt: number | null;
   listedRun: string | null;
   listedUntil: number | null;
   dryRun: boolean;
@@ -258,7 +260,12 @@ export async function snoozeBuilder(opts: {
     };
     const suppressed = (run: string, deadline: number): Receipt =>
       ({ threadId: id, environment, run, state: "suppressed", deadline, fingerprint: hash(run) });
-    const { listedRun, listedUntil } = opts;
+    const { listedRun, listedUntil, listedAwakeAt } = opts;
+    // A list taken before another client wrote or renewed cannot prove a wake.
+    const beforeList = opts.store.tracked.get(id);
+    if (listedAwakeAt !== null && previous?.state === "confirmed" && beforeList?.state === "confirmed"
+      && listedRun === previous.run && beforeList.run === previous.run && beforeList.deadline === previous.deadline
+      && listedAwakeAt < previous.deadline) return stop("early wake");
     let listed = validId(listedRun) && listedUntil !== null && Number.isFinite(listedUntil) && listedUntil !== previous?.deadline
       ? suppressed(listedRun, listedUntil) : undefined;
     const manual: Receipt[] = [];

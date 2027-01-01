@@ -402,8 +402,9 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   const nowMs = opts.nowMs ?? Date.now();
   const cutoff = nowMs - SETTLE_SWEEP_QUIET_MS;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
-  const threads: (Judged & { project: string })[] = await listThreads(seam, projects, { settled: false });
   const store = seam.external ? await receiptStore(seam.external, opts.receiptRoot).catch(() => null) : null;
+  const threads: (Judged & { project: string })[] = await listThreads(seam, projects, { settled: false });
+  const listedAt = opts.nowMs ?? Date.now();
   const protectedIds = new Set<string>();
   const listedIds = new Set(threads.map(t => t.threadId));
   if (seam.external) {
@@ -472,6 +473,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds, verdicts);
     const result = await snoozeBuilder({
       store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
+      listedAwakeAt: t.snoozed === false && t.snoozedUntil === null ? listedAt : null,
       listedRun: t.latestRunId ?? null,
       listedUntil: t.snoozed ? Date.parse(t.snoozedUntil ?? "") : null,
       inspect: inspect(rows),

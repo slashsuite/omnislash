@@ -584,3 +584,24 @@ test("listed manual snooze survives a failed header read and wake", async () => 
   expect((await sweep(1800)).kept).toBe(1);
   expect(writes).toHaveLength(0);
 });
+
+test("listed early wake survives failed header", async () => {
+  await sweep();
+  wake();
+  override = name => {
+    if (name === "t3_thread_read") throw Error("unavailable");
+  };
+  expect((await sweep(1800)).kept).toBe(1);
+  override = () => undefined;
+  await sweep(3600);
+  await sweep(5400);
+  expect(writes).toHaveLength(1);
+});
+
+test("malformed human timestamp keeps builder", async () => {
+  Object.assign(fake.messages.get("thread")![0]!, {
+    updatedAt: [iso(-1801)]
+  });
+  expect((await sweep()).kept).toBe(1);
+  expect(writes).toHaveLength(0);
+});
