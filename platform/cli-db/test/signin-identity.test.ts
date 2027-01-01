@@ -100,7 +100,8 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
             ('${row.issuer}', 'Ab', ${other}, '${person.email}', '${now}', NULL)`)).toThrow(/locked|busy/i);
           return { loser: null };
         }
-        const loser = claim();
+        // PostgreSQL can reject the waiter before the winning transaction's caller resumes.
+        const loser = claim().then(() => null, (error: unknown) => error);
         const deadline = performance.now() + 3000;
         while (performance.now() < deadline) {
           const [lock] = await tx.q.select({
@@ -111,7 +112,13 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
         }
         throw new Error("Second claim did not wait for the first");
       });
-      await expect(loser ?? claim()).rejects.toThrow();
+      if (loser) {
+        expect(await loser).toMatchObject({
+          cause: { errno: "23505", constraint: "signin_identity_issuer_subject_pk" },
+        });
+      } else {
+        await expect(claim()).rejects.toThrow();
+      }
       expect(await a.q.select().from(t)).toEqual([{ ...row, revoked_at: null }]);
       await a.q.insert(t).values([{ ...row, subject: "ab" }, { ...row, issuer: "https://other.test", person_id: other }]);
       await expect(a.q.delete(a.t.signinPerson).where(eq(a.t.signinPerson.id, id)).execute()).rejects.toThrow();

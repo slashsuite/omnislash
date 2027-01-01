@@ -4,7 +4,9 @@ Description=Record the manager-reported exit of %i
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /usr/local/lib/omnislash-deploy/manager-exit.py
-DynamicUser=yes
+User=omnislash-recorder
+Group=omnislash-recorder
+RemoveIPC=yes
 StateDirectory=omnislash-deploy-evidence
 StateDirectoryMode=0700
 UMask=0077

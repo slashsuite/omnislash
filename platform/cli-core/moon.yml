@@ -24,7 +24,7 @@ tasks:
     inputs: []
     deps: [test-main, test-skills, test-tools]
   test-main:
-    inputs: ['@group(checks)']
+    inputs: ['@group(checks)', '/.github/workflows/ci.yml']
   test-skills:
     inputs:
       - '/skills/*/SKILL.md'
