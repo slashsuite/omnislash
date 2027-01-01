@@ -104,7 +104,7 @@ test("strict contract, calendar and UTC timestamps with fixed errors", () => {
 test("each count is required, safe and reconciled, with reasoning inside output", () => {
   for (const key of Object.keys(row.totals)) {
     for (const bad of [undefined, -1, 0.5, "1", Number.MAX_SAFE_INTEGER + 1]) {
-      invalid(snapshot({ ...row, totals: { ...row.totals, [key]: bad } }));
+      invalid({ ...snapshot(), buckets: [{ ...row, totals: { ...counts(0), [key]: bad } }] });
     }
     invalid({ ...snapshot(row), totals: { ...counts(1), [key]: 0 } });
   }
