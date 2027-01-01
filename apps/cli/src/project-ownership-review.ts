@@ -30,7 +30,6 @@ function validIdentity(owner: Identity): boolean {
 }
 
 function indexOwners(catalog: readonly Owner[]) {
-  // Numeric person IDs and text organization keys occupy separate Map entries.
   const owners = new Map<number | string, Owner>();
   const handles = { personal: new Set<string>(), organization: new Set<string>() };
   for (const entry of catalog) {
@@ -39,7 +38,7 @@ function indexOwners(catalog: readonly Owner[]) {
       || typeof handle !== "string" || !/^@[^@\s]+$/u.test(handle)) {
       throw new Error("Invalid owner catalog entry");
     }
-    const folded = handle.toUpperCase().toLowerCase();
+    const folded = handle.toLowerCase().toUpperCase();
     if (handles[kind].has(folded)) throw new Error("Ambiguous owner handle");
     handles[kind].add(folded);
     owners.set(id, entry);

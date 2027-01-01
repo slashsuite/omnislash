@@ -78,6 +78,7 @@ test("validates every catalog entry and requires one exact, typed choice per pro
     missingPrefix: s => { s.catalog[1]!.handle = "east"; },
     emptyHandle: s => { s.catalog[1]!.handle = "@"; },
     collision: s => { s.catalog[3]!.handle = "@NORTH"; },
+    sharpS: s => { s.catalog[0]!.handle = "@ß"; s.catalog[1]!.handle = "@ẞ"; },
     duplicate: s => { s.catalog[1]!.handle = "@west"; },
   };
   for (const [label, mutate] of Object.entries(invalid)) {
