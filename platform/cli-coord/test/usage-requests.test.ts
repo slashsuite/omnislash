@@ -115,3 +115,16 @@ test("inherited optional IDs do not collapse or reorder distinct origins", () =>
     else Reflect.deleteProperty(Object.prototype, "sessionId");
   }
 });
+
+test("inherited read-only counters cannot block request or group construction", () => {
+  const previous = Object.getOwnPropertyDescriptor(Object.prototype, "outputTokens");
+  try {
+    Object.defineProperty(Object.prototype, "outputTokens", { value: 9, configurable: true, writable: false });
+    const result = reduce([sample]);
+    expect(result.requests[0]!.outputTokens).toBe(5);
+    expect(result.groups[0]!.outputTokens).toEqual({ known: 5, unknownRequests: 0 });
+  } finally {
+    if (previous) Object.defineProperty(Object.prototype, "outputTokens", previous);
+    else Reflect.deleteProperty(Object.prototype, "outputTokens");
+  }
+});

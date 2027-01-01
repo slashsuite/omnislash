@@ -55,7 +55,7 @@ function parse(row: object): { facts: Facts; origin: Origin } | null {
     if (!identifier(turnId)) return null;
     origin.turnId = turnId;
   }
-  const facts = { model, timestampMs: timestampMs || 0 } as Facts;
+  const facts: Facts = Object.assign(Object.create(null), { model, timestampMs: timestampMs || 0 });
   for (const category of categories) {
     const value = data[category];
     if (value !== null && !count(value)) return null;
@@ -90,7 +90,7 @@ function summarize(requests: Request[]): Group[] {
     const id = JSON.stringify([provider, model]);
     let group = groups.get(id);
     if (!group) {
-      group = { provider, model } as Group;
+      group = Object.assign(Object.create(null), { provider, model }) as Group;
       for (const category of categories) group[category] = { known: 0, unknownRequests: 0 };
       groups.set(id, group);
     }
