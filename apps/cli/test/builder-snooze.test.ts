@@ -516,3 +516,28 @@ test("stale listing keeps a concurrent renewal", async () => {
   await sweep(1800);
   expect((await sweep(3600)).renewed).toBe(1);
 });
+
+test("new run observed during automatic snooze eventually qualifies", async () => {
+  await sweep();
+  head.latestRunId = "next";
+  expect((await sweep(1800)).kept).toBe(1);
+  expect((await sweep(1950)).kept).toBe(1);
+  expect((await sweep(2100)).kept).toBe(1);
+  expect((await sweep(4199)).kept).toBe(1);
+  expect((await sweep(4200)).snoozed).toBe(1);
+});
+
+test("overlapping expiry keeps the visible interval", async () => {
+  await sweep();
+  const list = fake.seam.list;
+  const o: Parameters<typeof settleSweep>[0] = { rows, seam: fake.seam, refresh, nowMs: start + 2_095_000, receiptRoot: root };
+  fake.seam.list = async q => {
+    const stale = structuredClone(await list(q));
+    fake.seam.list = list;
+    o.nowMs = start + 2_101_000;
+    expect((await sweep(2101)).kept).toBe(1);
+    return stale;
+  };
+  await settleSweep(o);
+  expect((await sweep(3800)).snoozed).toBe(1);
+});

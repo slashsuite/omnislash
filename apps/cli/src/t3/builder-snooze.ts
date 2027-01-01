@@ -263,18 +263,17 @@ export async function snoozeBuilder(opts: {
       const run = h.latestRunId;
       if (!validId(run)) return;
       const until = Date.parse(h.snoozedUntil ?? "");
-      // A concurrent client may have renewed after the list but before this lock.
-      // Only the matching confirmation on disk can supersede the listing.
-      const owned = previous?.run === run && previous.state === "confirmed";
-      const matching = owned && previous.deadline === until && h.snoozed === true;
-      const expired = owned && previous.deadline === opts.listedUntil && now() >= previous.deadline;
-      if (!matching) {
-        const listed = !expired && opts.listedUntil !== null && Number.isFinite(opts.listedUntil) ? opts.listedUntil : 0;
-        const observed = h.snoozed === true && Number.isFinite(until) ? until : 0;
-        const deadline = Math.max(listed, observed);
-        if (deadline && !(owned && deadline === previous.deadline)) {
-          manual = { threadId: id, environment, run, state: "suppressed", deadline, fingerprint: hash(run) };
-        }
+      // A listed deadline can be stale by the time we acquire the lock. An
+      // unchanged interval can also outlive its run. Neither is evidence of a
+      // manual snooze on the next run. Only a confirmed same-run receipt can renew.
+      const observed = h.snoozed === true && Number.isFinite(until) ? until : null;
+      const listed = opts.listedUntil;
+      const known = previous?.deadline;
+      const changed = observed !== null && observed !== known;
+      const listedOnly = observed === null && listed !== null && Number.isFinite(listed) && listed !== known;
+      if (changed || listedOnly) {
+        const deadline = changed ? observed : listed!;
+        manual = { threadId: id, environment, run, state: "suppressed", deadline, fingerprint: hash(run) };
       }
       if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
         || (h.snoozed === false && now() < previous.deadline))) override = true;
