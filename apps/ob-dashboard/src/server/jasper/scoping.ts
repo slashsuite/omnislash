@@ -17,6 +17,7 @@ import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { providedStore } from "../../../provided-store.ts";
 import { editableRecords, scopingFor } from "./scoping-facts.ts";
 import { writeOverlap, type OverlapInput } from "../../../../cli/src/scoping-save-overlap.ts";
+import { writePrivacy, type PrivacyInput } from "../../../../cli/src/scoping-save-privacy.ts";
 import { writeCost, type CostInput } from "../../../../cli/src/scoping-save-cost.ts";
 import { writeConditions, type ConditionsInput } from "../../../../cli/src/scoping-save-conditions.ts";
 import { writePlan, type PlanInput } from "../../../../cli/src/scoping-save-plans.ts";
@@ -101,6 +102,12 @@ export const saveJasperOverlap = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await requestSession();
     return writeOverlap(await providedStore(), session, data);
+  });
+export const saveJasperPrivacy = createServerFn({ method: "POST" })
+  .validator((data: PrivacyInput) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    return writePrivacy(await providedStore(), session, data);
   });
 export const saveJasperCost = createServerFn({ method: "POST" })
   .validator((data: CostInput) => data)

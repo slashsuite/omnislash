@@ -30,6 +30,24 @@ const view = (over: Partial<ScopingView> = {}): ScopingView => ({
 });
 
 describe("ScopingPage", () => {
+  it("keeps the product privacy version from the first selection across a refresh", async () => {
+    const privacy = { revision: 0, version: "first", canEdit: true, reminder: "Product question", answer: null };
+    const changes: unknown[] = [];
+    const page = (version: string) => <ScopingPage register="requirements"
+      view={view({ productPrivacy: { ...privacy, version } })} savePrivacy={async change => {
+        changes.push(change);
+        return { error: "Reload Scoping" };
+      }} />;
+    const { rerender } = render(page("first"));
+    fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    expect(screen.getByText("Unsaved answer: Yes")).toBeTruthy();
+    rerender(page("second"));
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save answer" }));
+    await screen.findByText("Reload Scoping");
+    expect(changes).toEqual([{ version: "first", answer: "no" }]);
+  });
+
   it.each([3, 4])("shows the action and owner alongside %i recorded gaps", count => {
     const gaps = [...Array.from({ length: count }, (_, i) => "Missing " + i), NOT_RECORDED];
     render(<ScopingPage view={view({ checks: [{ id: "check-1", label: "Questions", pass: false, gaps }] })} />);
@@ -100,12 +118,16 @@ describe("ScopingPage", () => {
     expect(screen.getByText("Waiting on: PM")).toBeTruthy();
   });
 
-  it("shows the Draft label only while coverage is a draft", () => {
+  it("shows requirement coverage only when there are requirements to assess", () => {
+    render(<ScopingPage register="requirements" view={view({ coverage: "complete", requirements: [] })} />);
+    expect(screen.getByText("No entries yet")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Requirements" })).queryByText(/complete/i)).toBeNull();
+    cleanup();
     render(<ScopingPage register="requirements" view={view()} />);
-    expect(screen.getByText("Draft").dataset.status).toBe("wait");
+    expect(screen.getByText("Draft coverage").dataset.status).toBe("wait");
     cleanup();
     render(<ScopingPage register="requirements" view={view({ coverage: "complete" })} />);
-    expect(screen.getByText("Complete").dataset.status).toBe("ok");
+    expect(screen.getByText("Coverage complete").dataset.status).toBe("ok");
   });
 
   it("shows the scope counts and the showing line", () => {

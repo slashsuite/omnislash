@@ -14,6 +14,7 @@ import { jasperFacts } from "../src/release-facts.ts";
 import { setReleaseState } from "../src/releases.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { readScopingPlans, saveScopingPlan } from "../src/scoping-plans.ts";
+import { readProductPrivacy, saveProductPrivacy } from "../src/scoping-privacy.ts";
 import { readScopingCost, saveScopingCost } from "../src/scoping-cost.ts";
 import { steeringList } from "../src/steering.ts";
 import { endProjectRole, endCompanyRole, setCompanyRole, appointGrant, assignProjectRole, bootstrapCeo, revokeGrant, type StaffDirectory } from "../src/staff.ts";
@@ -54,7 +55,7 @@ export async function scopingPlansStory(s: Store) {
   await assignProjectRole(s, directory, ceo, key, "sponsor", sponsor);
   await assignProjectRole(s, directory, sponsor, key, "business_owner", business);
 
-  const insert = (kind: "fallback" | "incident" | "cost" | "condition", revision: number, value: unknown, id = releaseId, name = "plan") =>
+  const insert = (kind: "fallback" | "incident" | "cost" | "product_privacy" | "condition", revision: number, value: unknown, id = releaseId, name = "plan") =>
     s.q.insert(s.t.scopingRecord).values({
       release_id: id, kind, key: name, revision, record: typeof value === "string" ? value : JSON.stringify(value),
       recorded_at: at, recorded_by: sponsor,
@@ -101,6 +102,40 @@ export async function scopingPlansStory(s: Store) {
   await s.q.update(r).set({ stage: 3 }).where(eq(r.id, releaseId));
   await reject(draft, "owner");
   await s.q.update(r).set({ stage: 3 }).where(eq(r.id, other));
+  const privacy = () => readProductPrivacy(s, releaseId);
+  const initialPrivacy = await privacy();
+  expect(initialPrivacy).toMatchObject({ revision: 0, answer: null });
+  const privacyInput = { initiative: key, release: "R1", workspace: "live", version: initialPrivacy.version, answer: "yes" };
+  const record = (patch = {}, who = personId) => saveProductPrivacy(s, directory, who, { ...privacyInput, ...patch });
+  await expect(record({}, businessId)).rejects.toThrow("Assigned PM");
+  await s.q.insert(s.t.heldInput).values({ id: "privacy", target: releaseId + "/product:other", kind: "text",
+    state: "held", held_by: pm, held_at: at, expires_at: "2099-01-01T00:00:00.000Z" });
+  await expect(record()).rejects.toThrow("held");
+  await s.q.delete(s.t.heldInput).where(eq(s.t.heldInput.id, "privacy"));
+  await expect(record({ workspace: "test" })).rejects.toThrow("Scoping");
+  for (const patch of [{ answer: true }, { answer: "Yes" }, { answer: null }, { extra: true }, { version: "" }])
+    await expect(record(patch)).rejects.toThrow("Invalid");
+  await expect(record({ version: (await readProductPrivacy(s, other)).version })).rejects.toThrow("Stale");
+  const wrong = Buffer.from(JSON.stringify({ action: "cost", releaseId, revision: 0 })).toString("base64url");
+  await expect(record({ version: wrong })).rejects.toThrow("Stale");
+  await s.q.update(r).set({ state: "paused" }).where(eq(r.id, releaseId));
+  await expect(record()).rejects.toThrow("Scoping");
+  await s.q.update(r).set({ state: "active" }).where(eq(r.id, releaseId));
+  const privacyRace = await Promise.allSettled([record(), record({ answer: "no" })]);
+  expect(privacyRace.filter(x => x.status === "fulfilled")).toHaveLength(1);
+  expect(String(privacyRace.find(x => x.status === "rejected")?.reason)).toContain("Stale");
+  const history = async () => (await rows()).filter(x => x.kind === "product_privacy");
+  const original = await history();
+  expect(original).toMatchObject([{ key: "product", revision: 1, recorded_by: "person:" + personId }]);
+  expect(Date.parse(original[0]!.recorded_at)).toBeFinite();
+  expect((await readProductPrivacy(s, other)).revision).toBe(0);
+  await record({ version: (await privacy()).version, answer: "unsure" });
+  expect(await history()).toContainEqual(original[0]!);
+  await insert("product_privacy", 3, { answer: "yes", extra: true }, releaseId, "product");
+  expect(await privacy()).toMatchObject({ revision: 3, answer: null });
+  await insert("product_privacy", 4, "{", releaseId, "product");
+  expect(await privacy()).toMatchObject({ revision: 4, answer: null });
+  const privacyRepair = { version: (await privacy()).version };
   const grant = { kind: "fallback_owner", releaseId, grantee: owner } as const;
   await expect(appointGrant(s, directory, sponsor, grant)).rejects.toThrow("Only the business owner");
   const appointment = await appointGrant(s, directory, business, grant);
@@ -115,9 +150,11 @@ export async function scopingPlansStory(s: Store) {
   await reject({ ...draft, plan: { ...fallback, owner: owner.toUpperCase() } });
   const p = s.t.signinPerson;
   await s.q.update(p).set({ google_sub: "jasper-smoke" }).where(eq(p.id, personId));
+  await expect(record(privacyRepair)).rejects.toThrow("Scoping");
   await reject(response, "Scoping");
   await s.q.update(p).set({ google_sub: pm }).where(eq(p.id, personId));
   await s.q.update(t).set({ smoke_run_id: "isolated" }).where(eq(t.key, key));
+  await expect(record(privacyRepair)).rejects.toThrow("Scoping");
   await reject(response, "Scoping");
   await s.q.update(t).set({ smoke_run_id: null }).where(eq(t.key, key));
   const sensitive = { ...response, plan: { ...incident, noticeDecision: "1234567890" } };
@@ -375,6 +412,7 @@ export async function scopingPlansStory(s: Store) {
   const later = { ...fixed, expected: 5, rows: changed.rows };
   const nextCost = { ...revise, expected: revision };
   await s.q.insert(s.t.packageSnapshot).values(snapshot);
+  await expect(record(privacyRepair)).rejects.toThrow("Scoping");
   await expect(review(await reviewInput())).rejects.toThrow("Scoping");
   await refuse(later, "Scoping");
   await rejectCost(nextCost, "Scoping");
@@ -384,6 +422,7 @@ export async function scopingPlansStory(s: Store) {
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(3);
   await s.q.insert(s.t.event).values({ ts: at, source: "jasper", type: "release.refused", actor: "person:" + businessId,
     payload: JSON.stringify({ release: releaseId, snapshot: snapshot.id, reason: "Revise" }) });
+  expect(await record(privacyRepair)).toEqual({ revision: 5 });
   const checked = await review(await reviewInput());
   await s.q.insert(s.t.overlapMatch).values({ check_id: checked.id, kind: "project", target: "Example",
     note: "Compare", recorded_on: today, recorded_by: checked.recorded_by });
@@ -405,6 +444,7 @@ export async function scopingPlansStory(s: Store) {
   await reject({ ...update, expected: 2147483647 }, "Invalid");
   i = 2147483647;
   await endProjectRole(s, directory, sponsor, key, "pm");
+  await expect(record({ version: (await privacy()).version, answer: "no" })).rejects.toThrow("Assigned PM");
   await refuse({ ...fixed, expected: 6 }, "owner");
   await setReleaseState(s, releaseId, { from: "active", to: "closed", reason: "Complete" });
   await check(f, i, false, true);

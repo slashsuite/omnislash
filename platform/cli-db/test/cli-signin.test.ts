@@ -1,3 +1,5 @@
+import { createInitiative, openRelease } from "../../../apps/cli/src/releases.ts";
+import { writePrivacy } from "../../../apps/cli/src/scoping-save-privacy.ts";
 import { planAdd } from "../../../apps/cli/src/commands/plan.ts";
 import { appointGrant } from "../../../apps/cli/src/staff.ts";
 import { scopingFor } from "../../../apps/ob-dashboard/src/server/jasper/scoping-facts.ts";
@@ -410,6 +412,70 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     const scope = await planAdd(s, { ...plan, kind: "scope", title: "Notifications" });
     const checks = ["check-5", "check-9", "check-10", "overlap", "cost"];
     let current = await scoping();
+    const reminder = "Will the finished product collect, use, store or share personal information? If yes, add a POPIA requirement before real data is used.";
+    expect(current.productPrivacy).toMatchObject({ reminder, answer: null, canEdit: true });
+    const empty = await createInitiative(s, { workspace: "test", title: "No Intake", business: "Shipping" });
+    const blank = await openRelease(s, empty.key, { stage: 3 });
+    const blankRead = await run("project", "scoping", blank.id, "--json");
+    expect(blankRead.err).toBe("");
+    expect(JSON.parse(blankRead.out)).toMatchObject({
+      productPrivacy: { reminder, answer: null, canEdit: false }, requirements: [],
+    });
+    const fromDashboard = async () => {
+      const result = await scopingFor(s, pm, key, "R1", pm.personId);
+      if (!result.signedIn || !result.view?.productPrivacy) throw new Error("Missing privacy review");
+      return result.view.productPrivacy;
+    };
+    const firstPrivacy = await fromDashboard();
+    expect(firstPrivacy).toEqual(current.productPrivacy);
+    const cliPrivacy = async (data: object, version = current.versions["product-privacy"]) => {
+      await Bun.write(file, JSON.stringify(data));
+      return call(pm, "product-privacy", file, "--version", version);
+    };
+    for (const data of [{ answer: "maybe" }, { answer: "no", why: "fiction" }, {}])
+      expect((await cliPrivacy(data)).code).not.toBe(0);
+    expect((await cliPrivacy({ answer: "yes" }, current.versions.cost)).code).not.toBe(0);
+    const webPrivacy = (version: string) => writePrivacy(s, { person: { ...pm, staff: true }, smoke: false },
+      { initiative: key, release: "R1", workspace: "test", version, answer: "unsure" });
+    let discoveryVersion = 0;
+    for (const answer of ["no", "yes", "unsure", "withdrawn"] as const) {
+      await q.insert(t.discoveryDecision).values({
+        release_id: releaseId, version: ++discoveryVersion, request_revision: 1, person_id: pm.personId,
+        recorded_at: at, scope: "Discovery examples", answer,
+        ...(answer === "yes" ? { information: "Names", purpose: "Labels", selected_ids: '["POP-1"]' }
+          : { reason: answer === "no" ? "Fictional examples" : "Review sample" }),
+      });
+      expect(await fromDashboard()).toEqual((await scoping()).productPrivacy);
+      if (answer === "no") {
+        expect((await cliPrivacy({ answer: "yes" })).err).toBe("");
+        expect((await webPrivacy(firstPrivacy.version)).error).toContain("changed");
+      }
+      expect(await fromDashboard()).toMatchObject({ reminder, answer: "yes", revision: 1 });
+    }
+    const positive = await scoping();
+    expect(positive.productPrivacy.answer).toBe("yes");
+    expect((await scoping(io)).productPrivacy).toMatchObject({ answer: "yes", canEdit: false });
+    expect(positive.versions["product-privacy"]).toBe(positive.productPrivacy.version);
+    expect(positive.requirements).toEqual([]);
+    expect(positive.checks).toEqual(current.checks);
+    const overview = await run("project", "show", releaseId, "--json");
+    expect(overview.err).toBe("");
+    expect(JSON.parse(overview.out).id).toBe(releaseId);
+    const leaks = (output: string) => ["productPrivacy", "product-privacy", '"yes"', positive.productPrivacy.version, reminder]
+      .filter(text => output.includes(text));
+    const exposed = JSON.stringify({ ...JSON.parse(overview.out), answer: positive.productPrivacy.answer,
+      version: positive.productPrivacy.version });
+    expect(leaks(exposed)).toEqual(['"yes"', positive.productPrivacy.version]);
+    expect(leaks(overview.out)).toEqual([]);
+    expect(await webPrivacy((await fromDashboard()).version)).toEqual({ error: null });
+    expect((await scoping()).productPrivacy.answer).toBe("unsure");
+    expect((await cliPrivacy({ answer: "no" }, positive.productPrivacy.version)).err).toContain("changed");
+    current = await scoping();
+    expect((await cliPrivacy({ answer: "no" })).err).toBe("");
+    expect((await fromDashboard()).answer).toBe("no");
+    current = await scoping();
+    expect((await cliPrivacy({ answer: "yes" })).err).toBe("");
+    current = await scoping();
     for (const id of checks) expect(current.checks.find((c: { id: string }) => c.id === id).gaps.length).toBeGreaterThan(0);
     for (const edit of edits) {
       const { versions } = edit[0] === owner ? await scoping(owner) : current;
@@ -423,7 +489,7 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
       current = await scoping();
     }
     const freshItem = (await scoping()).versions.item.new;
-    const requirement = { kind: "requirement", fields: { title: "Send notice", priority: "must" } };
+    const requirement = { kind: "requirement", fields: { title: "Send a POPIA notice before collecting customer names", priority: "must" } };
     const add = async (data: object) => {
       await Bun.write(file, JSON.stringify(data));
       const result = await call(pm, "item", "add", file, "--version", freshItem);

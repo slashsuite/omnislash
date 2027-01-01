@@ -21,6 +21,7 @@ export const scopingCommands = {
   pack: ["record|check <file.json> --version T", "Record or check a Scoping claim or purpose"],
   "staff-rule": ["record|date|approve|unused|delete <file.json> --version T", "Manage SR-4 or confirm SR-1 copy deletion"],
   "pm-overlap": ["<file.json> --version T", "Confirm Scoping overlap with confirmed and dueOn (YYYY-MM-DD)"],
+  "product-privacy": ["<file.json> --version T", "Record whether the finished product uses personal information"],
   cost: ["<file.json> --version T", "Save the cost estimate in the estimate field"],
 } as const;
 

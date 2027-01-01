@@ -50,6 +50,7 @@ export const IO_DECISIONS = [
 ] as const;
 export const WRITE_OWNERS = {
   record_pack_v2: ["pm"],
+  record_product_privacy: ["pm"],
   record_scoping_cost: ["architect"],
   record_scoping_conditions: ["pm"],
   record_evidence_owner: ["pm"],

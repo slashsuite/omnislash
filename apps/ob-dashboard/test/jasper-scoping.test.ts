@@ -1,4 +1,7 @@
 /// <reference lib="dom.asynciterable" />
+import { scopingResponse } from "../src/server/jasper/scoping.ts";
+import { setConfig } from "../../cli/src/config.ts";
+import { saveProductPrivacy } from "../../cli/src/scoping-privacy.ts";
 import { POPIA } from "../../cli/src/popia.ts";
 import { jasperChecks, jasperFacts } from "../../cli/src/release-facts.ts";
 import { emptyScoping } from "../../cli/test/scoping-plan-story.ts";
@@ -314,10 +317,23 @@ test("reading a new release creates nothing and reopened blocking records restor
   const s = sqliteStoreFor(freshDb());
   const { directory, personId } = await preparePackage(s);
   const target = await emptyScoping(s, directory, "test");
-  const read = async () => (await loadScoping(s, target.initiative, target.release, personId))!;
+  const read = async () => (await loadScoping(s, target.initiative, target.release, personId, () => directory, directory))!;
   const save = (kind: string, fields: Record<string, string | boolean>, change = {}) =>
     saveScoping(s, directory, personId, { ...target, kind, fields, ...change });
-  const { checks, coverage, scopeCounts } = await read();
+  const { checks, coverage, scopeCounts, productPrivacy } = await read();
+  const id = target.initiative + "/" + target.release;
+  expect(await s.q.select().from(s.t.releaseIntake).where(eq(s.t.releaseIntake.release_id, id))).toEqual([]);
+  expect(productPrivacy).toMatchObject({ answer: null, revision: 0, canEdit: true });
+  await saveProductPrivacy(s, directory, personId, { ...target, version: productPrivacy!.version, answer: "yes" });
+  const answered = await read();
+  expect(answered).toMatchObject({ checks, coverage, scopeCounts, requirements: [], productPrivacy: { answer: "yes" } });
+  await setConfig(s, "jasper_signin_domain", "example.test");
+  const response = (smoke: boolean) => scopingResponse(s, { person: { personId, staff: true }, smoke }, target);
+  expect(await response(false)).toMatchObject({ signedIn: true, view: { productPrivacy: answered.productPrivacy } });
+  const summary = await response(true);
+  expect(summary).toMatchObject({ signedIn: true, view: { requirements: [] } });
+  expect(JSON.stringify(summary)).not.toContain("productPrivacy");
+  expect(JSON.stringify(summary)).not.toContain(answered.productPrivacy!.version);
   expect(await s.q.select().from(s.t.project).where(eq(s.t.project.id, "jasper-test"))).toHaveLength(0);
   for (const kind of ["decision", "signoff"]) await save(kind, { title: kind });
   expect(await read()).toMatchObject({ checks, coverage, scopeCounts });

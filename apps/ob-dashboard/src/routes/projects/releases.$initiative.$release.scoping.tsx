@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { registers, type Register } from "../../components/jasper/ScopingRegisters.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage, sections, type ReadinessSection } from "../../components/jasper/ScopingPage.tsx";
-import { freezeJasperPackage, assignJasperEvidence, confirmJasperEvidence, getScoping, saveJasperStaffRule, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
+import { freezeJasperPackage, assignJasperEvidence, confirmJasperEvidence, getScoping, saveJasperStaffRule, saveJasperPack, saveJasperConditions, saveJasperPrivacy, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   validateSearch: (search): { owner?: string | undefined; register?: Register | undefined; section?: ReadinessSection | undefined } => {
@@ -53,6 +53,11 @@ function Scoping() {
       } : undefined}
       saveOverlap={"workspace" in result && result.view?.overlap?.canEdit ? async change => {
         const response = await saveJasperOverlap({ data: { ...change, ...params, workspace: result.workspace } });
+        if (!response.error) await router.invalidate();
+        return response;
+      } : undefined}
+      savePrivacy={"workspace" in result && result.view?.productPrivacy?.canEdit ? async change => {
+        const response = await saveJasperPrivacy({ data: { ...change, ...params, workspace: result.workspace } });
         if (!response.error) await router.invalidate();
         return response;
       } : undefined}
