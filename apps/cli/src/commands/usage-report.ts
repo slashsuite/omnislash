@@ -80,7 +80,6 @@ function preview(input: Uint8Array, json: boolean) {
     for (const key of ["sessionId", "turnId"]) check(!(key in row) || typeof row[key] === "string");
     check(counts.every(key => row[key] === null || typeof row[key] === "number"));
   }
-  // The report validates the cutoff and every fact, and reconciles even invalid mirrors.
   const report = buildUsageReport(observedAtMs, sightings, rows(attributionFacts), rows(rates).map(rate));
   return json ? JSON.stringify({ synthetic: true, ...report }) : "Synthetic usage preview only\n" + formatUsageReport(report);
 }

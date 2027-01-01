@@ -149,6 +149,9 @@ test("other built-ins reject the flag while plugins retain their own type, value
     expect(result.code).toBe(2);
     expect(result.err).toContain("Unknown option '--synthetic'");
   }
+  const help = invoke(["help", "list", "--synthetic", "PRIVATE"], "", "", false, true);
+  expect(help.code).toBe(2);
+  expect(help.err).toContain("Unknown option '--synthetic'");
   const result = invoke(["demo", "--synthetic", "usage", "report", "--", "--synthetic"], "", "", true, true);
   expect(result.out).toBe("usage report --synthetic\n");
 });
@@ -162,8 +165,24 @@ test("strict bytes, single object, unique decoded keys and bounded containers", 
   for (const value of ["", "PRIVATE", "[]", "{}", raw + raw, raw.padEnd(262145), Buffer.from([0xff]),
     '{"rates":[],' + raw.slice(1), raw.replace('"rates"', '"ra\\u0074es":[],"rates"'),
     JSON.stringify({ ...empty, observations: [row] }).replace('"model"', '"model":"PRIVATE","model"'),
-    "[".repeat(17) + "]".repeat(17), '{"__proto__":{},' + raw.slice(1)]) reject(value);
+    '{"__proto__":{},' + raw.slice(1)]) reject(value);
   expect(invoke(json, raw.padEnd(262144)).code).toBe(0);
+});
+
+test("depth 16 reaches JSON.parse, depth 17 stops before schema validation", () => {
+  const probe = `
+    const parse = JSON.parse;
+    JSON.parse = (text, ...args) => {
+      if (text.startsWith("[".repeat(16))) process.stderr.write("parsed\\n");
+      return parse(text, ...args);
+    };
+  `;
+  for (const depth of [16, 17]) {
+    const result = invoke(json, "[".repeat(depth) + "]".repeat(depth), probe);
+    expect(result).toEqual({
+      code: 2, out: "", err: (depth === 16 ? "parsed\n" : "") + "error: Invalid synthetic snapshot.\n",
+    });
+  }
 });
 
 test("all three arrays are required and bounded", () => {

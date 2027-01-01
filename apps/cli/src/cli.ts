@@ -133,8 +133,6 @@ export {
 } from "./help.ts";
 import { emptyCommandPlugins, loadCommandPlugins, movedCommandHint, type CommandPluginRegistry } from "./command-plugins.ts";
 
-// General parsing and plugin registration share these flags. The exported help
-// registry below also includes the option owned only by the offline report.
 const coreFlags = {
   json: { type: "boolean" },
   quiet: { type: "boolean", short: "q" },
@@ -514,6 +512,7 @@ const coreFlags = {
   runs: { type: "string" },
 } as const;
 
+// Flag-drift checks all documented options, including those parsed before plugin loading.
 export const FLAGS = { ...coreFlags, synthetic: { type: "boolean" } } as const;
 
 function requireApi(): never {
@@ -656,11 +655,7 @@ function openForPathResolution(dbPath: string): Database {
   }
 }
 
-/**
- * OS-290: the command word, found before the strict parse so a core command never imports a plugin. Read
- * against the core FLAGS, so a core value flag before the word (`--db <path>`) is skipped. Plugin flags
- * come after the word. Undefined for a bare `ob` or `ob --help`.
- */
+// Resolve positionals before plugin discovery, skipping core option values such as --db <path>.
 function commandWords(argv: string[]): string[] {
   try {
     return parseArgs({ args: argv, options: coreFlags, allowPositionals: true, strict: false }).positionals;
@@ -724,6 +719,10 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   if (flags.help || command === "help") {
     const helpArgs = command === "help" ? positionals.slice(1) : positionals;
     const pluginHelp = helpArgs[0] === undefined ? undefined : plugins.commands.get(helpArgs[0]);
+    if (!pluginHelp && Object.hasOwn(parsed.values, "synthetic")) {
+      process.stderr.write("error: Unknown option '--synthetic'\n");
+      return 2;
+    }
     const moved = pluginHelp || helpArgs[0] === undefined ? null : movedCommandHint(helpArgs[0]);
     if (moved) {
       process.stderr.write(`${moved}\n`);
