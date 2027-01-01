@@ -58,6 +58,14 @@ afterEach(() => {
   output.stderr.mockRestore();
 });
 
+function aggregate() {
+  expect(output.stdout).toHaveBeenCalledTimes(1);
+  const args = output.stdout.mock.calls[0]!;
+  expect(args).toHaveLength(1);
+  expect(args[0]).not.toMatch(/fixture|synthetic|Pick one|received|expected|constructor|private failure/);
+  return JSON.parse(args[0]);
+}
+
 test("only sanitized misses reach stderr and stdout holds one aggregate", async () => {
   const answers = [" C ", " B ", "synthetic raw response", "E", "constructor", "B"];
   const code = await run({ ...config, repetitions: 6 }, questions(1), async () =>
@@ -74,12 +82,9 @@ test("only sanitized misses reach stderr and stdout holds one aggregate", async 
   const wrong = ["fixture critical expected=A,C received=B"];
   const malformed = ["fixture critical expected=A,C received=wrong-format"];
   expect(output.stderr.mock.calls).toEqual([wrong, malformed, malformed, malformed, wrong]);
-  expect(output.stdout).toHaveBeenCalledTimes(1);
-  const [line] = output.stdout.mock.calls[0]!;
-  const summary = JSON.parse(line);
+  const summary = aggregate();
   expect(summary.all).toMatchObject({ correct: 1, wrong_choice: 2, wrong_format: 3 });
   expect(summary.cost.usd).toBe("unknown");
-  expect(line).not.toMatch(/fixture|synthetic|Pick one|received|expected|constructor/);
 });
 
 test("explicit options and HTTPS only", () => {
@@ -185,8 +190,7 @@ test("rate limit stops scheduling immediately and drains active work including f
   slow.resolve(reply("B"));
   expect(await pending).toBe(1);
   expect(output.stderr.mock.calls).toEqual([["fixture critical expected=A,C received=B"]]);
-  expect(output.stdout).toHaveBeenCalledTimes(1);
-  const r = JSON.parse(output.stdout.mock.calls[0]![0]);
+  const r = aggregate();
   expect(r.workers).toBe(2);
   expect(r.halt).toBe("rate limit");
   expect(r.status).toBe("incomplete");
@@ -198,7 +202,6 @@ test("rate limit stops scheduling immediately and drains active work including f
     critical_case_errors: 6,
   });
   expect(r.cost.usable).toBe(2);
-  expect(JSON.stringify(r)).not.toContain("private failure");
 });
 
 test("bad envelopes, truncation and transport fail closed without retries or leaks", async () => {
