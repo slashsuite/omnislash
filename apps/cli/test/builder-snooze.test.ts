@@ -773,7 +773,7 @@ test("activity page budget includes ancestors", async () => {
   expect(result.failed).toBe(0);
 });
 
-test("listed manual snooze without run survives wake", async () => {
+test.each([false, true])("listed manual snooze without run survives wake, header unavailable %s", async unavailable => {
   Object.assign(head, { snoozed: true, snoozedUntil: iso(5000) });
   const list = fake.seam.list;
   fake.seam.list = async args => {
@@ -783,7 +783,9 @@ test("listed manual snooze without run survives wake", async () => {
     wake();
     return page;
   };
+  if (unavailable) override = name => { if (name === "t3_thread_read") throw Error("unavailable"); };
   expect((await sweep()).kept).toBe(1);
+  override = () => undefined;
   expect((await sweep(8000)).kept).toBe(1);
   expect(writes).toHaveLength(0);
 });
