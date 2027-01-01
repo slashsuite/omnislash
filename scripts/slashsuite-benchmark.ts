@@ -116,10 +116,16 @@ function usage(value: unknown) {
     }
     if (u.completion_tokens_details != null) {
       const d = record(u.completion_tokens_details);
+      let subtotal = 0;
       for (const [name, n] of Object.entries(d)) {
         if (n === 0) continue;
-        if (!["reasoning_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens"].includes(name) ||
-            !count(n) || n > output) return;
+        if (
+          !["reasoning_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens"].includes(name) ||
+          !count(n)
+        )
+          return;
+        subtotal += n;
+        if (subtotal > output) return;
       }
     }
     return { input: prompt - read - write, read, write, output };
@@ -198,7 +204,9 @@ export async function batch(
       lane.attempted++;
       const begin = now();
       const signal = deadline();
-      const timeout = () => { halt ??= "timeout"; };
+      const timeout = () => {
+        halt ??= "timeout";
+      };
       signal.addEventListener("abort", timeout, { once: true });
       try {
         signal.throwIfAborted();
@@ -250,7 +258,8 @@ export async function batch(
           typeof message.content !== "string" ||
           message.error != null ||
           message.refusal != null ||
-          message.tool_calls != null ||
+          (message.tool_calls != null &&
+            (!Array.isArray(message.tool_calls) || message.tool_calls.length !== 0)) ||
           message.function_call != null
         ) {
           halt ??= "invalid or unfinished completion";

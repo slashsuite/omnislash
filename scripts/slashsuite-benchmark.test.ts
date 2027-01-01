@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { batch, inputs, options } from "./slashsuite-benchmark.ts";
-import type { Case } from "./slashsuite.ts";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { hashes, type Case } from "./slashsuite.ts";
+import { sha } from "./slashsuite-json.ts";
 
 const args = [
   "--online",
@@ -183,14 +187,19 @@ test("deadline remains in force through response read", async () => {
     config,
     questions(2),
     async () => {
-      controller.abort();
-      return reply();
+      const response = reply();
+      const read = response.arrayBuffer.bind(response);
+      response.arrayBuffer = async () => {
+        controller.abort();
+        return read();
+      };
+      return response;
     },
     () => 0,
     () => controller.signal,
   );
   expect(r.halt).toBe("timeout");
-  expect(r.all.complete).toBe(0);
+  expect(r.all).toMatchObject({ complete: 0, outstanding: 2, attempted: 1 });
 });
 
 test("four reference rows, disjoint input and cache aliases", async () => {
@@ -217,6 +226,7 @@ test("incomplete, overlapping or unsupported usage makes batch total unknown", a
     {},
     { ...usage, prompt_tokens: 100001 },
     { ...usage, total_tokens: 1 },
+    { ...usage, completion_tokens_details: { accepted_prediction_tokens: 5, rejected_prediction_tokens: 5 } },
     { ...usage, completion_tokens: -1 },
     { ...usage, completion_tokens: 1.5 },
     ...[
@@ -238,15 +248,26 @@ test("incomplete, overlapping or unsupported usage makes batch total unknown", a
 });
 
 test("snapshot refusal precedes transport", async () => {
+  const inventory = readFileSync(join(import.meta.dir, "slashsuite/inventory.jsonl"));
+  expect(sha(inventory)).toBe(hashes["inventory.jsonl"]);
+  const ref = JSON.parse(inventory.toString().split("\n")[0]!).policy_source[0].path;
+  const root = mkdtempSync(join(tmpdir(), "suite-"));
   let calls = 0;
   async function attempt() {
-    return batch(config, inputs(import.meta.dir), async () => {
+    return batch(config, inputs(root), async () => {
       calls++;
       return reply();
     });
   }
-  await expect(attempt()).rejects.toThrow();
-  expect(calls).toBe(0);
+  try {
+    const file = join(root, ref);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "drift");
+    await expect(attempt()).rejects.toThrow("policy drift");
+    expect(calls).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const root = process.env.SLASHSUITE_POLICY_ROOT;
