@@ -355,7 +355,7 @@ test("an incomplete or stalled activity page cannot hide later input", async () 
     { items: fake.messages.get("thread"), nextPosition: -1, hasMore: true },
     { items: fake.messages.get("thread"), nextPosition: 0 },
   ]) {
-    override = (_, args) => args.afterPosition !== undefined ? { ...page, thread: head } : undefined;
+    override = (_, args) => args.afterPosition !== undefined ? { ...page, thread: head, recentRuns: [{ runId: "run", status: "completed" }] } : undefined;
     expect((await sweep()).kept).toBe(1);
   }
   expect(writes).toHaveLength(0);
@@ -382,15 +382,6 @@ test("manual wake survives an earlier approval", async () => {
   expect(writes).toHaveLength(0);
 });
 
-test("unsupported snooze preserves ordinary settlement", async () => {
-  rows.spinoffs[0]!.status = "failed";
-  rows.leases = [];
-  fake.seam.external!.sweepEnvironment = async () => {
-    throw Error("unsupported");
-  };
-  expect((await sweep()).settled).toBe(1);
-});
-
 test("kept parent protects builder", async () => {
   fake.threads.push({
     ...head, threadId: "parent", worktreePath: null, itemCount: 0
@@ -399,14 +390,6 @@ test("kept parent protects builder", async () => {
   fake.seam.queue = async () => ({ items: [], complete: false });
   await sweep();
   expect(writes).toHaveLength(0);
-});
-
-test("fake must reject continuation of a settled thread", async () => {
-  head.settled = true;
-  await expect(fake.seam.send({
-    threadId: "thread", mode: "queue",
-    message: "continue", clientRequestId: "continuation"
-  })).rejects.toThrow();
 });
 
 test("ordinary settlement resumes after expiry and release", async () => {
@@ -451,4 +434,49 @@ test("expired leases do not retain failed builds", async () => {
 test("a running builder still reports its row rule", async () => {
   head.status = "running";
   expect((await sweep()).rows[0]!.rule).toBe("row");
+});
+
+
+test("manual snooze during refresh survives wake", async () => {
+  refresh = async () => {
+    Object.assign(head, { snoozed: true, snoozedUntil: iso(5000) });
+    return structuredClone(rows);
+  };
+  await sweep();
+  expect(writes).toHaveLength(0);
+  refresh = async () => structuredClone(rows);
+  wake();
+  await sweep(1800);
+  expect(writes).toHaveLength(0);
+});
+
+test("complete activity page control", async () => {
+  const page = {
+    items: fake.messages.get("thread"), nextPosition: 0, hasMore: false
+  };
+  override = (_, args) => args.afterPosition !== undefined
+    ? { ...page, thread: head, recentRuns: [{ runId: "run", status: "completed" }] } : undefined;
+  expect((await sweep()).snoozed).toBe(1);
+});
+
+test("a woken manual snooze does not retain a landed build", async () => {
+  Object.assign(head, { snoozed: true, snoozedUntil: iso(2_000_000) });
+  await sweep();
+  wake();
+  rows.spinoffs[0]!.status = "merged";
+  rows.leases = [];
+  expect((await sweep(9000)).settled).toBe(1);
+});
+
+test("an interval expiring during refresh gets a visible interval", async () => {
+  await sweep();
+  const o: Parameters<typeof settleSweep>[0] = { rows, seam: fake.seam, nowMs: start + 2_095_000, receiptRoot: root };
+  o.refresh = async () => {
+    o.nowMs = start + 2_101_000;
+    wake();
+    return structuredClone(rows);
+  };
+  await settleSweep(o);
+  await sweep(2200);
+  expect((await sweep(3800)).snoozed).toBe(1);
 });

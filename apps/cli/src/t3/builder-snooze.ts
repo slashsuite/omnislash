@@ -110,7 +110,8 @@ async function activity(client: External, head: Header, now: number, signal: Abo
 }
 
 type Inspect = (head: Header, ancestor: boolean) => string | null;
-async function observe(client: External, id: string, now: number, inspect: Inspect, signal: AbortSignal, sawHeader?: (h: Header) => void): Promise<Observation> {
+async function observe(client: External, id: string, clock: () => number, inspect: Inspect, signal: AbortSignal, sawHeader?: (h: Header) => void): Promise<Observation> {
+  const now = clock();
   const seen = new Set<string>();
   const digest = createHash("sha256");
   let current: string | null = id;
@@ -148,8 +149,12 @@ async function observe(client: External, id: string, now: number, inspect: Inspe
     }
     const items = await activity(client, h, now, signal, page => {
       const other = page.thread;
-      requireSafe(validate(other, page.recentRuns) === identity && other.parentThreadId === h.parentThreadId
-        && other.snoozed === h.snoozed && other.snoozedUntil === h.snoozedUntil, "changed activity header");
+      requireSafe(validate(other, page.recentRuns) === identity && other.parentThreadId === h.parentThreadId, "changed activity header");
+      if (current === id) {
+        const observed = other.snoozedUntil ? Date.parse(other.snoozedUntil) : null;
+        if (until !== null && observed === null && clock() >= until) until = null;
+        else requireSafe(observed === until, "changed snooze");
+      }
     });
     await checkInbox(client, current, signal);
     digest.update(JSON.stringify([current, identity, h.latestRunId, h.itemCount, items]));
@@ -191,7 +196,7 @@ function save(dir: string, path: string, history: Receipt[]) {
 export async function receiptStore(client: External, root = join(process.env.HOME || homedir(), ".local", "state", "omnislash", "builder-snooze")) {
   const environment = await bounded(signal => client.sweepEnvironment(signal));
   const dir = join(root, hash(environment));
-  const tracked = new Map<string, number>();
+  const tracked = new Map<string, Receipt>();
   const damaged = new Set<string>();
   if (existsSync(dir)) {
     const st = lstatSync(dir);
@@ -201,7 +206,7 @@ export async function receiptStore(client: External, root = join(process.env.HOM
       try {
         const receipt = load(join(dir, name), environment).at(-1)!;
         if (name !== hash(receipt.threadId) + ".json") damaged.add(hash(receipt.threadId));
-        else tracked.set(receipt.threadId, receipt.deadline);
+        else tracked.set(receipt.threadId, receipt);
       } catch {
         damaged.add(name.slice(0, -5));
       }
@@ -263,13 +268,20 @@ export async function snoozeBuilder(opts: {
       if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
         || (h.snoozed === false && now() < previous.deadline))) override = true;
     };
+    const suppressManual = (entry: Receipt) => {
+      history.push(entry);
+      persist();
+      return kept("manual snooze");
+    };
+    const expired = (entry: Receipt) => {
+      entry.state = "expired-visible";
+      entry.visibleSince = now();
+      persist();
+      return kept("expired, first visible observation");
+    };
     const unavailable = (err: unknown) => {
       if (gone) return "gone" as const;
-      if (manual) {
-        history.push(manual);
-        persist();
-        return kept("manual snooze");
-      }
+      if (manual) return suppressManual(manual);
       if (err instanceof Blocked || override) return stop(err instanceof Blocked ? err.message : "snooze changed");
       return kept(err instanceof Timeout ? err.message : "snooze checks unavailable");
     };
@@ -278,7 +290,7 @@ export async function snoozeBuilder(opts: {
       const inspect = fresh ? await opts.refresh() : opts.inspect;
       signal.throwIfAborted();
       verify = inspect;
-      return observe(client, id, now(), inspect, signal, sawHeader);
+      return observe(client, id, now, inspect, signal, sawHeader);
     }, opts.timeoutMs);
     let first: Observation;
     try { first = await pass(false); } catch (err) {
@@ -288,20 +300,15 @@ export async function snoozeBuilder(opts: {
     if (!same && history.some(r => r.run === first.run)) return kept("previously attempted run");
     if (same && (previous.state === "reserved" || previous.state === "suppressed")) return kept("unconfirmed or suppressed run");
     if (same && previous.fingerprint !== first.fingerprint) return stop("activity or ownership changed");
-    if (manual) return unavailable(new Blocked("manual snooze"));
+    if (manual) return suppressManual(manual);
     const renewal = same && first.until !== null;
     if (first.until !== null && (!renewal || previous?.deadline !== first.until || previous.state !== "confirmed")) {
       return stop("manual or unverified snooze");
     }
     if (previous && !same && now() < previous.deadline + interval) return stop("new run visibility interval");
     if (same && !renewal) {
-      if (now() < previous.deadline) return stop("early wake");
-      if (previous.state === "confirmed") {
-        previous.state = "expired-visible";
-        previous.visibleSince = now();
-        persist();
-        return kept("expired, first visible observation");
-      }
+      if (override || now() < previous.deadline) return stop("early wake");
+      if (previous.state === "confirmed") return expired(previous);
       if (now() < previous.visibleSince! + 25 * minute) return kept("expired, visible interval");
     }
     if (renewal && first.until! - now() > 10 * minute) {
@@ -312,8 +319,12 @@ export async function snoozeBuilder(opts: {
       return unavailable(err);
     }
     const at = now();
-    if (fresh.run !== first.run || fresh.fingerprint !== first.fingerprint || fresh.until !== first.until
-      || (renewal && (at >= first.until! || first.until! - at > 10 * minute))) return stop("changed during checks");
+    if (manual) return suppressManual(manual);
+    if (fresh.run !== first.run || fresh.fingerprint !== first.fingerprint) return stop("changed during checks");
+    if (renewal && previous && !override && at >= previous.deadline) {
+      return fresh.until === null ? expired(previous) : kept("expired during checks");
+    }
+    if (fresh.until !== first.until || (renewal && first.until! - at > 10 * minute)) return stop("changed snooze");
     const deadline = at + interval;
     const snoozedUntil = new Date(deadline).toISOString();
     const reason = renewal ? "verified renewal" : "verified completed builder";
@@ -330,7 +341,7 @@ export async function snoozeBuilder(opts: {
     await bounded(async signal => {
       const response = await client.callTool<{ sequence: number }>("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil }, signal);
       requireSafe(Number.isSafeInteger(response.sequence), "missing confirmation");
-      const check = await observe(client, id, now(), verify, signal);
+      const check = await observe(client, id, now, verify, signal);
       requireSafe(check.until === deadline && check.run === first.run && check.fingerprint === first.fingerprint, "conflicting readback");
     }, opts.timeoutMs);
     receipt.state = "confirmed";

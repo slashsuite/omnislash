@@ -403,16 +403,14 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   const threads: (Judged & { project: string })[] = await listThreads(seam, projects, { settled: false });
   const store = seam.external ? await receiptStore(seam.external, opts.receiptRoot).catch(() => null) : null;
   const protectedIds = new Set<string>();
-
   const listedIds = new Set(threads.map(t => t.threadId));
-
   if (seam.external) {
     for (const s of rows.spinoffs) {
       if (s.t3_thread_id && (retained(s, rows) || store?.damaged(s.t3_thread_id))) protectedIds.add(s.t3_thread_id);
     }
   }
-  for (const [id, deadline] of store?.tracked ?? []) {
-    if (deadline > nowMs) protectedIds.add(id);
+  for (const [id, receipt] of store?.tracked ?? []) {
+    if ((receipt.state === "reserved" || receipt.state === "confirmed") && receipt.deadline > nowMs) protectedIds.add(id);
     if (protectedIds.has(id) && !listedIds.has(id)) threads.push({ threadId: id, project: "T3", title: "tracked builder" });
   }
   const verdicts = new Map<string, Verdict>();
@@ -473,7 +471,11 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     const result = await snoozeBuilder({
       store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
       inspect: (head, ancestor) => {
-        if (!ancestor && t.snoozed && (!head.snoozed || Date.parse(t.snoozedUntil ?? "") !== Date.parse(head.snoozedUntil ?? ""))) return null;
+        if (!ancestor && t.snoozed) {
+          const listed = Date.parse(t.snoozedUntil ?? "");
+          const expired = listed === store.tracked.get(t.threadId)?.deadline && listed <= (opts.nowMs ?? Date.now());
+          if (!expired && (!head.snoozed || listed !== Date.parse(head.snoozedUntil ?? ""))) return null;
+        }
         return inspect(rows)(head, ancestor);
       },
       refresh: async () => inspect(await refresh()),
