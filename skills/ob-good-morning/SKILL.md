@@ -1,6 +1,6 @@
 ---
 name: ob-good-morning
-description: "Morning catch-up across every architect. Gathers what each architect shipped and everything it left for the lead overnight (or while they were away), shows a digest, then walks every open item one question at a time and sends each answer back to the architect that asked, so the lead never has to visit architect threads one by one. It is step 3 of ob-morning-planning, which the lead runs on good morning. Use it alone when they say I'm back, morning review, catch me up, what needs me, or run /ob-good-morning. Runs in any thread; it routes answers and never does the architects' work itself."
+description: "Catch up across teams in the daily planner. Gather overnight outcomes and unresolved decisions. Group scope in morning planning and route separate approvals individually. Use for catch me up, morning review, what needs me or /ob-good-morning."
 ---
 
 Follow [team and communication rules](../ob-cli/team.md).
@@ -13,37 +13,31 @@ Good morning is step 3 of `ob-morning-planning`, the lead's one planning thread 
 
 Before step 0 and at every lookup, filter out tickets tagged `inbox` using list metadata. Skip uncertain entries. Never open, summarize, tag, file or relay private inbox content here. Only morning planning step 3b handles it.
 
-This thread is a switchboard. It reads, asks and routes. It does not land, dispatch, deploy, send anything external or change code: each answer goes back to the architect that owns the item, and that architect acts on it. Run it in a fresh thread from anywhere (in an architect thread only when today's focus is already set, so step 0 is skipped); it needs only `ob` and the T3 tools.
+This thread reads, asks and routes. It never lands, dispatches, deploys, sends externally or changes code.
 
-## 0. Set today's focus
+## 0. Use the daily planner
 
-**Run alone, when today's focus is already set** (an open `day-focus:<user>` item titled `Focus for <today's YYYY-MM-DD>: ...`), skip step 0 and start at step 1: the focus belongs to today's planning thread (`skills/ob-morning-planning`).
+On standalone entry or resume first follow [morning planning step 0](../ob-morning-planning/SKILL.md) in catch-up mode, even with existing focus or from a role. Only the owner continues after daily report delivery. Inside planning use the following lookup rules directly without restarting it.
 
-"Today's focus" is the work of the day. Across every team only the focus is done, unless a critical, an urgent or a flake comes in. It is not planned out long before: good morning names it and tags the obvious tickets, and more are added during the day as they are needed (`skills/ob-architect`, Picking the next ticket, item 6). It replaces the older `day-theme`, which only broke ties.
+- Identify the lead's lowercase handle from `ob tags` and existing `day-focus:<user>` records. Never guess between users. Read today's item, previous open and closed focus items, dated decisions predating today's item and verified earlier decisions in this planner. Reconcile offers and answers by user, day and ticket on today's item before any proposal. Preserve the planning line. Latest explicit decision wins, including prior Keeps, Drops, refusals and deferrals. Outstanding offers remain pending. Only explicit reversal changes a settled decision.
+- For planning inventory read `ob list --open --tag next-focus:<user>` for the date, prior focus, every `focus:<user>` carryover, named work, matches across projects via `ob search <words>`, `ob list --open --by priority` and all `morning:<date>` tags for today and the preceding seven days. Prefer the lead's advance direction. Treat matches as candidates only. A focus theme alone never authorizes tagging.
+- Apply [focus eligibility](../ob-cli/team.md#focus-eligibility) and step 1b. Show already focused work as context, never as new additions. Undecided carryover can be kept or moved out in the draft. Show exclusions, held work and shipped close lines separately. Preserve prior decisions and outstanding offers even on a clear match. Handle shipped tag cleanup only as an explicitly confirmed change after rechecking status and holds.
+- Route all scope decisions, including requests found during catch-up, to morning planning step 4 before asking. In standalone mode gather first, then run that path only for requested changes, returning here after step 5 there. Never file or ask a second focus question in steps 2–5 below.
+- After verified confirmation only, update the same item with `ob edit <ref> --title "Focus for <YYYY-MM-DD>: <confirmed focus>"` and note the decision and verified ticket results. Close superseded older focus and legacy day-theme items and the consumed next-focus item once, preserving history. Morning planning step 5 alone sends the plan.
 
-**Each user has their own focus.** Every focus tag carries the user it belongs to: `focus:<user>` on a ticket, `day-focus:<user>` on the day's focus item, `next-focus:<user>` on tomorrow's. `<user>` is the user's ob handle, lowercase; `ob` has no command that prints it yet, so read it from the tags already in use (`ob tags`, the `day-focus:` ones). Good morning sets the focus of the user who runs it and touches no other user's tags. The user lives in the tag until OmniSlash gives focus a responsible person.
-
-1. **Ask before anything else**, through the question tool: "What is today's focus?" Offer yesterday's focus (`ob list --open --tag day-focus:<user>`) as "Keep yesterday's: <focus>", fill up to at least two options from the top of `ob list --open --by priority`, and let the lead type their own through Other. If they named tomorrow's focus the evening before (on a ticket, a handoff line or in a thread, recorded as below), offer that one first, marked (Recommended).
-2. **Yesterday's unfinished focus tickets.** First run step 1b on each open ticket that carries the `focus:<user>` tag. A shipped one is not offered: untag it and list it for its architect to close (inside morning planning, keep the list for its step 4; alone, with `ob send`). For each remaining ticket in `ob list --open --tag focus:<user>`, ask Keep, Drop or Later in a separate question tool call, even if yesterday's focus continues. Later leaves it unchanged. Immediately record each Drop on today's focus item before removing the tag. Until step 4 creates it, use a dated note on the previous focus item or, if none exists, the decision in this planning thread. Transfer those decisions in step 4. On resume reconcile the dated decisions before offering or tagging any candidate. Never edit a drilled ticket to store a focus decision. The latest explicit decision for this user and day wins. Each dropped ticket loses the tag (`ob untag <ref> focus:<user>`).
-3. **Tag the obvious.** Apply [focus eligibility](../ob-cli/team.md#focus-eligibility) and step 1b to each candidate first. Never tag a shipped ticket. Exclude every explicit Drop from automatic tagging and further focus offers for the rest of this planning pass, even on resume or a clear match. Only a new explicit instruction from the lead reverses a Drop. `ob tag <ref> focus:<user>` on every ticket the lead named and every open ticket across `ob project list` that clearly fits the focus (`ob search <words>`, `ob list --open --by priority`). Keep it light: no per-team walk, no ticket that only might fit. The rest is added during the day.
-4. **Record it where every machine reads it.** Close yesterday's focus item (`ob close <ref> --note "superseded by <date>'s focus"`; also close any open `day-theme` item), then `ob add "Focus for <YYYY-MM-DD>: <focus>" --project <your main project> --tag day-focus:<user> --body "Lead, <YYYY-MM-DD>: <their words>. Tickets tagged this morning: <refs>. Dropped this pass: <refs or none>."`.
-5. **Tell every architect at once.** For each team in `ob t3 team list`, `ob send <team> architect --body-file <file>`, which stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it: `Today's focus (<date>, <ref>): <focus>. Your tickets in it: <refs, or none>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. To add one, ask the lead with the question tool and tag it focus:<user> on their yes.` A send that exits 1 (T3 unreachable, or the run is open on another machine) leaves the message stored and unread; name that team in the closing report. Inside morning planning, skip this send: morning planning sends the focus with the day plan in its step 5.
-
-**Tomorrow's focus, given the evening before.** When the lead names tomorrow's focus in any thread, that thread records it: `ob add "Focus for <tomorrow>: <focus>" --project <your main project> --tag next-focus:<user> --body "Lead, <date>: <their words>."`. Good morning reads `ob list --open --tag next-focus:<user>`, offers it in step 1, and closes it once the day's focus is recorded.
-
-Then gather.
+When the lead explicitly names tomorrow's focus, record or update one dated `next-focus:<user>` item in the main project with their direction. Leave today's scope unchanged.
 
 ## 1. Gather
 
-Collect every item that waits on the lead, from all five sources. Read only. Load the T3 tools with ToolSearch first (`t3_thread_list`, `t3_thread_read`, `t3_thread_send`).
+Collect every item that waits on the lead, from all five sources. Read only. Use structured decision records and sanitized summaries only.
 
 1. **Tickets tagged `needs-owner`, every project.** Run `ob list --open --tag needs-owner --by priority` from any directory (no `--project` reads them all), then `ob show <ref>` for each. This is the main source: `ob-going-to-bed` files every "needs you" item this way, with the question, the options, the architect's recommendation and the architect's thread id in the body.
-2. **Every live architect thread.** `t3_thread_list` with `allProjects: true` and `titleContains: "· architect"`; skip cancelled or settled ones. `t3_thread_read` each with `limit: 60` and `maxCharsPerItem: 8000` (the default cuts every message at 500 characters, mid-question), and read its messages since yesterday evening: the morning summary (`ob-going-to-bed` ends with one) and any question or "needs you" line that has no `needs-owner` ticket yet. An architect that wrote its question only in its thread still counts; you file the ticket for it in step 2.
+2. **Every live architect thread.** Use `t3_thread_list` across projects and `ob role status <team>` for each team. Check structured pending requests, recorded relays and outstanding decision items. Include unfiled requests with their origin. Mark unavailable coverage, never search message history.
 3. **Overnight runs.** `ob overnight list --since <yesterday>` lists every architect's runs (a run that started before midnight carries yesterday's date); `ob overnight show --project <p> --date <d>` prints each one's morning summary and its decisions. Read "Review these" and "Skipped / needs you", and every decision's `doubt:` line: a doubt that names the lead ("the lead may want...") is an item, its question the doubt and its options the decision as made and its `undo:`.
 4. **Builds waiting on the lead's yes.** `ob agents` rows reading `needs-human`, and `ob spinoff gateable` entries whose state is `needs-human` (those wait for the lead's `/ob-spinoff-handoff`).
 5. **The latest day reports.** `ob-good-night` saves each night's report (what shipped, the day's token usage, a retro of the day) as an ob item tagged `day-report`: `ob list --tag day-report --by created --limit 5` (a higher limit after more than 5 nights away), then `ob show <ref>` for each. Each retro finding in them with no answer noted on its report is an item: the question is "adopt this change?", with the finding's evidence and proposed change. On a yes, the change goes to the architect that owns the rules (a rule or skill change it makes itself, or a ticket). Note the answer on the day report (`ob note <ref> "<finding>: adopted as <ref> | skipped: <why>"`).
 
-Then de-duplicate: the same question can show up in a ticket, a thread and a log. One item per decision, with every source noted.
+Then separate scope from approvals and de-duplicate: the same question can show up in a ticket, a thread and a log. One item per decision, with every source noted.
 
 ## 1b. Read each ticket's children and states
 
@@ -54,11 +48,11 @@ A ticket is **shipped** when it is `done`, when its build is `landed` in `ob spi
 
 Match each option's proposed work against the ticket, every child found and every ticket that supersedes one of them, not only the refs the option names. An option is shipped when the ticket that holds its work is shipped. A parent is not shipped because one of its children is.
 
-Exclude spike reviews from this shipped-work check. In good morning, drop every shipped option from its item and name it as shipped in the digest. A yes or no question whose yes asks for shipped work is not asked. An either or question with a shipped option is asked on the rest only when the rest still makes sense, and the question says what shipped. An item with nothing left to ask is not asked and not filed in step 2. If it already has a `needs-owner` ticket and no other question remains: `ob note <ref> "Already shipped as <refs>; not asked, <YYYY-MM-DD>"`, `ob untag <ref> needs-owner`, and tell its team's architect with `ob send` to close it or re-scope it. (A retro of 2026-12-10 found good morning asked the lead to build proposals that had already shipped as child tickets of the ticket it asked about.)
+Exclude spike reviews from this shipped-work check. During read-only gather collect cleanup actions for step 2. In good morning, drop every shipped option from its item and name it as shipped in the digest. A yes or no question whose yes asks for shipped work is not asked. An either or question with a shipped option is asked on the rest only when the rest still makes sense, and the question says what shipped. An item with nothing left to ask is not asked and not filed in step 2. If it already has a `needs-owner` ticket and no other question remains: `ob note <ref> "Already shipped as <refs>; not asked, <YYYY-MM-DD>"`, `ob untag <ref> needs-owner`, and tell its team's architect with `ob send` to close it or re-scope it. (A retro of 2026-12-10 found good morning asked the lead to build proposals that had already shipped as child tickets of the ticket it asked about.)
 
 ## 2. File what has no ticket
 
-For each item found only in a thread, a log or a row, give the answer a home. When the item is about a ticket that already exists (a builder's PR question, a ticket an architect asks to add to the focus), tag that ticket `needs-owner` and `ob note` the item block on it. Otherwise file it:
+First apply [question routing](../ob-ask-one-by-one/SKILL.md) to all question writes, including shipped cleanup. Use linked ordinary items for drilled tickets and unrelated spike questions. Keep scope in the planner. For each remaining decision reuse an existing question or record the item block on its ordinary ticket with `needs-owner`. Otherwise file it:
 
 ```
 ob add "<the question, as a decision>" --project <the architect's project> --priority <as urgent as it is> \
@@ -77,20 +71,13 @@ Source: <log path and entry, or thread, or row>
 
 An item that needs no decision (pure information: "this ticket stays open until the next failure prints") is not an item. It goes in the digest only.
 
-## 3. Show the digest
+## 3. Show the catch-up summary
 
-One message before the first question of step 4:
-
-- When the lead was away more than one night (a weekend), include each day report from the last good morning on, that day included (the date of the `day-focus` item closed in step 0): its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
-- For each architect include the refs shipped overnight and how many items wait on the lead.
-- Anything already pushed to the lead's phone overnight, so they know it is covered here.
-- The order you will ask in: anything urgent or blocking a builder first, then decisions that unblock queued work, then reviews and taste calls (a spike acceptance counts as a review), then housekeeping. Within a level, the oldest first.
-
-No question goes in this message.
+Before separate questions show only new catch-up information. Link missed day reports since the previous focus, summarize overnight deliveries and waiting counts per team, flag already notified items and name gaps. Do not repeat the usage report or scope question. Order remaining decisions by urgent blockers, queued work, reviews and housekeeping, oldest first within each level.
 
 ## 4. Ask, one at a time
 
-Follow `ob-ask-one-by-one`: every item through the supported question channel, one per call, each answer recorded before the next question. Each question stands on its own: name the project, the ticket by name and ref, what the architect found, and the options with the architect's recommendation first and marked (Recommended). Add an option "Later" (leave it open) to every question.
+Check recorded answers, deferrals and pending requests first. Follow `ob-ask-one-by-one`: each remaining non-scope item through the supported question channel, one per call, each answer recorded before the next question. Each question stands on its own: name the project, the ticket by name and ref, what the architect found, and the options with the architect's recommendation first and marked (Recommended). Add an option "Later" (leave it open) to every question.
 
 A question the lead cannot answer from the dialog alone (a page to look at, a diff, a theme check) says where to look, with the LAN URL or the file path, and offers "I looked: yes", "I looked: no, because…" and "Later".
 
@@ -113,8 +100,7 @@ For each verified answer, before the next question:
 1. Record the exact question, verbatim answer, date, source thread and any required build or spike evidence together with `ob note`. Use the same decision identity and evidence in the relay.
 2. Only after the last open question is resolved, run `ob untag <ref> needs-owner`. For a spike, see the spike answers below.
 3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The lead answered <ref> (<title>). Question: <exact question>. Answer: <answer>. Source: <thread, date and applicable evidence>. Act only on this decision.` For a spike, `<answer>` starts with `accepted:`, `dropped:` or `feedback:` (`Answer: feedback: <their words>.`). ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing report.
-4. If the answer is yes to adding a ticket to today's focus, tag it here (`ob tag <ref> focus:<user>`) before you send the answer, so the day plan holds it.
-5. If the answer is "yes, land it" for a `needs-human` build, the Architect routes the verified decision for [handoff](../ob-spinoff-handoff/SKILL.md) with `--owner-yes`. The Sentinel gates and merges ordinary builds. Do not run it here.
+4. If the answer is "yes, land it" for a `needs-human` build, the Architect routes the verified decision for [handoff](../ob-spinoff-handoff/SKILL.md) with `--owner-yes`. The Sentinel gates and merges ordinary builds. Do not run it here.
 
 **Spike answers** (a spike item, as step 4 defines it). If it has no `Architect:` item block, the team is the one in `ob t3 team list` whose members include the spike's project. Apply step 2 as follows only for explicit decisions on the current answer. Later changes nothing. Step 3 sends the decision once.
 - Accept or drop: `ob untag <ref> needs-owner for-owner`. The architect gates and merges any accepted report or closes a dropped PR unmerged. The spike stays open until the lead says to close it by name.
@@ -131,12 +117,12 @@ Report the project, ticket, question, answer or "Later", and recipient for each 
 
 ## Done when
 
-- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept, untagged or deferred with tags intact, the eligible obvious tickets excluding Drops carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing report says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
-- Every open `needs-owner` ticket and every architect question found in step 1 has the lead's answer or a "Later", or was closed out in step 1b as already shipped.
+- The daily planner owns report delivery. Scope requests are accounted for there, including pending offers and exceptions. Standalone catch-up sets no focus on its own.
+- Every non-scope, non-private open `needs-owner` ticket and every separate architect question found in step 1 has the lead's answer or a "Later", or was closed out in step 1b as already shipped.
 - No question offered an option that had already shipped.
 - Every answered item has its note, has its `needs-owner` tag cleared only after the last open question or the applicable spike transition, and its team's architect has the answer in its inbox (or the closing report says why not). A spike with feedback keeps `for-owner` until the lead accepts or drops it.
 - The closing report is the last message (inside morning planning, the last message of good morning).
 
 ## A refresher on an earlier day
 
-When the lead asks what happened on a day, or about something specific from one, find that day's report (`ob list --tag day-report --by created`, titled `Day report <YYYY-MM-DD>`) and answer from it with `ob show <ref>`, then from the refs it names. Read threads only when the report does not hold the answer.
+When the lead asks what happened on a day, or about something specific from one, find that day's report (`ob list --tag day-report --by created`, titled `Day report <YYYY-MM-DD>`) and answer from it with `ob show <ref>`, then from the refs it names. Use only safe structured evidence to fill gaps. State what remains unknown.

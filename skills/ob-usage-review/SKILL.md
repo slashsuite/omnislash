@@ -1,68 +1,35 @@
 ---
 name: ob-usage-review
-description: The daily Claude token review. Reads `ob usage day --compare`, names at most three levers that would cut the most dollars, asks the lead about each, and turns each adopted lever into a verified Models profile change, a rule or a ticket the same day. Use when the lead asks what they can do better with their tokens, why usage is high, for the token or usage review, or when a scheduled daily review fires.
+description: "Prepare the daily token and issues report for morning planning. Reuse it to explain usage, review previous changes and propose up to three measured improvements. Use for scheduled or requested usage reviews and breakdowns."
 ---
 
 Follow [team and communication rules](../ob-cli/team.md).
 
-# ob-usage-review
+# Daily usage and issues
 
-The point: find out every day what could be done better with the tokens, so the lead can refine how they work and get more done with the same tokens.
+For every direct or scheduled review, first run [morning planning step 0](../ob-morning-planning/SKILL.md) in review mode. Follow its routing even from another role. Only the owning thread proceeds, without subagents. When called by the planner for the report, start at Evidence here and return after Daily report without asking anything. When called for analysis, start at Later review.
 
-The review itself must be cheap. Run it in the current morning planning thread when called there, otherwise in a fresh thread, start no subagents, and never read a whole transcript: the report is the evidence.
+## Evidence
 
-**Projects are the ones in `ob project list`, nothing else** (`skills/ob-architect`). The report's project lines are already only those; everything outside their checkouts is the one `not an ob project` line. Never name a lever after a directory, a scratch thread or a repo that is not an `ob` project: a lever on that line is about the line as a whole.
+Use Jasper's verified ledger where available. Otherwise use available T3 structured usage metadata and existing sanitized reports. Use only supported interfaces. Missing sources never delay delivery. Never run transcript-backed usage commands, CodeBurn or session scans. Never mine messages, prompts, bodies or filenames for attribution. Exclude secrets, private inbox data and uncertain privacy before aggregation, including related rows and closed work. Use only safe structured fields and established ticket and PR links. Keep raw material out of reports, HTML, notes and relays.
 
-## Steps
+- Use Africa/Johannesburg (SAST). Compare yesterday from midnight inclusive to next midnight exclusive with the preceding local day. Show seven complete local days ending yesterday and today separately from midnight to a timestamped cutoff. Convert event timestamps before bucketing. A UTC daily control can be incomplete and even a complete one straddles local dates. Show its actual boundaries, completeness and reconciliation separately. Without finer evidence mark the local split unknown. Never prorate or substitute rolling totals.
+- List coverage and last reliable update for Omarchy and MacBook Air across Codex, Claude and Antigravity, including absent combinations. Match stable event identities across mirrors, retries of ingestion and sources. Count real billed retries separately. Prefer verified coverage per slice. Never add overlapping host, provider, report, control or lifetime totals. Where duplicates cannot be ruled out, keep alternatives separate, flag duplicate risk and exclude disputed sums.
+- Distinguish partial windows, stale or missing data, uncertain attribution, unavailable rates and verified zeros throughout. Show supported subtotals with coverage. Compare only matching windows, populations, definitions and pricing, naming exclusions. Suppress unsupported deltas, shares, efficiencies and savings. Use registered projects from `ob project list`, keep shared, unknown and outside-project work separate. Never allocate by guesswork.
 
-1. **Read the numbers.** `ob usage day --compare` (last 24 hours against the 24 before). Note the total, the weekly window line (points ahead or behind pace), and the biggest rows in each section.
-1b. **Read CodeBurn as a second source.** From `$TMPDIR`, run `npx -y codeburn optimize --period week`. It reads the session files on disk and only reads them: never `optimize --apply`, and no CodeBurn plugin, hooks, MCP server, menubar or desktop app. Take from it what `ob usage day` does not show: the optimize findings with a measured dollar figure (one-hour cache writes never read, context-heavy sessions, high-cost outliers, the long-context price line). An `estimated` finding is a lead, not a lever. Its `.cache` read ban does not apply when `$TMPDIR` is under `~/.cache`: the scratch is there on purpose. Its prices differ from `ob usage day`'s (another window, other rates), so compare like with like and name the source of every figure: a CodeBurn figure's share is of the week's total in `optimize`'s header, never of the day's.
-2. **Read the last levers.** Read previous focus items for decisions and outstanding proposals too. Separate pending changes from applied changes with measured results. Do not re-propose pending work. The levers log in your main repo (for example `docs/usage-levers.md`): what was adopted on which day, and the numbers it was meant to move. If a lever's figure did not move in the `--compare` deltas, say so; it is a candidate to drop or redo.
-3. **Name at most three levers**, largest dollar size first. Each one is:
-   - the figure it moves, with its dollars and its share of the day from today's report (`cache read $516, 65%`); state the saving as a share of the day's usage too, not only dollars, and say it is the total across threads, not per ticket,
-   - the cause read off the report (a session whose peak context sits at 360k, one thread doing most of the cost, subagents above 15%, a costly route with measured evidence for a cheaper alternative),
-   - one concrete change: a rule (an auto compaction size, a proposed Models profile adjustment), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
-   A lever with no dollar figure behind it is not a lever. Skip anything under 5% of the day.
-4. **Ask the lead about each lever** through [the question procedure](../ob-ask-one-by-one/SKILL.md), one question per lever: adopt, change, or skip. Put your recommendation first.
-5. **Make each adopted lever real the same day.** During morning planning, record a ticket for each adopted change, including rules and Models edits. Include the exact proposed settings, any approval and the verification required below. Only the assigned implementer applies and verifies a change later. Mark it proposed until verified. Log decisions on the focus item instead of writing a PR or a separate log from planning. In a standalone review follow these rules:
-   - For an approved Models configuration change, confirm the exact profile and intended edit. Save the prior effective settings, use the Models page or the matching `ob models` command and verify the resulting ranges, models and effort with `ob models show --json` on the launch machine. Also check `ob review readers --json` for reader edits. Report local overrides or mismatches. Log the before and after settings and verification in step 6. Leave scores and unrelated routes unchanged.
-   - A rule for agents goes into the skill or `CLAUDE.md` that the affected thread reads, on a branch and its PR (`docs(skill): …`).
-   - Code (a loop in `ob`, a change to how the CLI resolves routes) becomes a ticket: `ob add "<title>" --project <project> --body "<lever, figure, dollars>"`, on the project whose code it changes (OmniSlash's own for a change to `ob`).
-6. **Log it.** For a standalone review append one entry per lever (adopted or skipped) to the levers log, in the same PR when there is one:
+## Daily report
 
-   ```
-   ## 2026-11-18: <lever in a few words>
-   - Figure: cache read $516 (65%) of $797; weekly 24% used at 10% of the week
-   - Change: <rule, verified profile change or ticket ref>, or skipped: <why>
-   - Check: <which line of `ob usage day` should move, and which way>
-   ```
+In the live planner use T3 `html_preview` then `html_render`. Make a compact mobile view with headings, labeled values, accessible charts with text equivalents, keyboard-operable expandable ticket and PR detail and a short plain-language takeaway. Link ticket keys per team rules. If unavailable or failed before delivery, give the same information in readable text or tables. Follow step 0 for uncertain delivery. No questions here.
 
-7. **Close short.** One line per lever (adopted, ticket or PR, or skipped) and the total. No tables of every figure: the report has them.
+1. Lead with coverage, freshness and gaps. Show total tokens and disjoint fresh input, cached reads, cache writes and output. Identify included reasoning and cache components so nothing counts twice. Separate API-equivalent USD with rate source from actual subscription limits, weekly pace and reset where known.
+2. Break down by machine, provider, model, project, role or stage, ticket and PR. Label daily versus lifetime costs. Show delivery progress, distinct completions and comparable cost per completed item with denominator and basis. Count linked deliveries once. Leave the ratio unavailable for zero completions or incompatible coverage.
+3. Highlight new, recurring and resolved issues, retries, regressions, blockers, unusual spend, data gaps and needed decisions. Give evidence, owner and next step or name the gap. Missing observations cannot prove resolution. Show progress on previous changes and up to three supported improvements using the criteria below.
 
-## The breakdown (when the lead asks for one)
+## Later review
 
-When the lead asks where the tokens went, or for a breakdown, answer with these tables, each a markdown table, then three or four lines of what stands out:
+Reuse today's delivered report and its dated evidence reference, even on partial coverage. Never replay it or silently replace its numbers. If inaccessible, use matching safe aggregates for the same cutoff with discrepancies explicit, otherwise state the gap. For requested breakdowns expand only supported dimensions, including team, context bands or starts where measured. Aggregate personal work anonymously.
 
-1. **By role:** builders, architects, personal one-off threads, other (cost, share, sessions).
-2. **Architects by team** (`ob t3 team list`): cost, sessions, peak context range.
-3. **Builders by project key:** cost, sessions, the biggest tickets with cost and peak context.
-4. **Personal one-off threads:** each by what it was (its opening prompt), cost, peak context.
-5. **Context bands:** under 100k, 100k to 200k, 200k to 300k, 300k and over: share of calls, of cache reads, of cache writes; then the dollars past 200k.
-6. **Thread starts:** cache writes under 100k in dollars, and the cost per start.
-7. The weekly line on weekdays only.
-
-Until `ob usage day` prints these itself, build them from `ob usage day --since <s> --until <u> --json` (`.sessions[]`: session, name, cost, calls, peakContext) with jq and awk in `$TMPDIR`, never reading a transcript into context. A session is an architect only when its file names its team (`architect of team`, `ob t3 architect <team>`, a start brief opening `Brief for <team> architect`, or the retired team-restart seed in transcripts from before role runs). A name or opening prompt starting `<KEY>-<n> ·` is a builder of that project. Sentinel, muse and scheduled runs are other. The rest are one-off threads, named by `rg` of the first user message cut to 150 characters. Do not trust an `architect-<project>` label in the report: it can hold builders and one-off threads. The bands come from the `.message.usage` lines of the window's transcripts, summed by `jq` and `awk` with duplicates removed by message id.
-
-## Reading the report
-
-| Line | Usually means | Typical lever |
-|---|---|---|
-| cache read is most of the cost | long contexts re-read on every call | a lower auto compaction size; shorter skill loads |
-| cache write is high | contexts rebuilt often (new threads, cache expiry) | fewer short-lived threads; avoid idle gaps longer than the cache life |
-| one architect session leads | the planning thread rides a big context all day | check auto compaction is on at 200k (`autoCompactWindow`), and move side work out of the planning thread |
-| subagents above 15% | review legs or explorers fanned out | fewer legs, or a cheaper model for them |
-| a costly model on most calls | compare actual launches with the active builder and review ranges in `ob models show --json` | propose a profile change to the lead without changing difficulty scores |
-| a session named by its slug | a thread `ob` cannot map (scratch, another tool) | find out what it was before calling it waste |
-| `not an ob project` is large | scratch threads and repos outside `ob project list` | ask the lead whether the repo should become an `ob` project (only the lead adds one), or move that work into a project |
-
-Prices are estimates fitted to recorded costs (within about 20%); compare days with each other, not with a bill.
+1. Check earlier focus decisions, existing improvement tickets and any existing levers log. Separate pending proposals from verified changes. Compare intended metrics before and after on like evidence. Report unchanged or unknown effects. Skip pending, declined, deferred or already answered proposals on resume.
+2. Rank at most three concrete changes by measured API-equivalent cost affected. Require at least five percent of a comparable day's cost, cite dollars, share, evidence for the cause and a verification metric. Spend affected is no promise of savings. With insufficient evidence report gaps and propose none.
+3. Check `ob list --tag morning:<today>` and existing project work before each [question](../ob-ask-one-by-one/SKILL.md). Link existing tickets instead of asking again. Ask separately to adopt, change, skip or defer each remaining improvement with a recommendation. Record decisions on today's focus item. For explicit adoption create or reuse a same-day project ticket tagged `morning:<YYYY-MM-DD>` with evidence, exact proposal and verification needed. Leave implementation, approvals and verification to the assigned owner. Never change live settings, routes, rules or focus here.
+4. Close with one line per decision, ticket or gap. Record `Token review done <YYYY-MM-DD HH:MM>` with outcomes on the focus item once resolved or explicitly deferred, including a no-evidence result. Silence leaves a pending question. On reentry reuse completed work and return to the caller.
