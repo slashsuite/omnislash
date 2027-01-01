@@ -56,18 +56,34 @@ function compare(a: string, b: string) {
 /** Partial API-equivalent costs for supplied accepted allocations and verified rates only. */
 export function projectUsageDay(day: string, allocations: readonly Allocation[], rates: readonly RateEvidence[]) {
   const { startMs, endMs } = bounds(day);
+  return { day, startMs, endMs, ...projectUsage(allocations, rates, timestampMs => timestampMs >= startMs && timestampMs < endMs) };
+}
+
+/** Partial usage before the cutoff, using the caller's supplied allocations and rates. */
+export function projectUsageLifetime(observedAtMs: number, allocations: readonly Allocation[], rates: readonly RateEvidence[]) {
+  if (!Number.isSafeInteger(observedAtMs) || observedAtMs < 0) {
+    throw new RangeError("Invalid usage lifetime observation");
+  }
+  return { observedAtMs, ...projectUsage(allocations, rates, timestampMs => timestampMs < observedAtMs) };
+}
+
+function projectUsage(
+  allocations: readonly Allocation[],
+  rates: readonly RateEvidence[],
+  includesTimestamp: (timestampMs: number) => boolean,
+) {
   const seen = new Set<string>();
   const selected = allocations.filter(({ request }) => {
     const { provider, responseId, timestampMs } = request;
     const key = JSON.stringify([provider, responseId]);
     if (seen.has(key)) throw new Error("Duplicate usage request");
     seen.add(key);
-    return timestampMs >= startMs && timestampMs < endMs;
+    return includesTimestamp(timestampMs);
   });
   selected.sort(({ request: a }, { request: b }) => compare(a.provider, b.provider) || compare(a.responseId, b.responseId));
   const rows = selected.map(allocation => ({ allocation, price: priceUsage(allocation.request, rates) }));
   return {
-    day, startMs, endMs, coverage: "partial" as const, rows,
+    coverage: "partial" as const, rows,
     all: summarize(rows),
     exclusive: summarize(rows.filter(row => row.allocation.kind === "exclusive")),
     shared: summarize(rows.filter(row => row.allocation.kind === "shared")),
