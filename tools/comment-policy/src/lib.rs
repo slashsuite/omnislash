@@ -201,7 +201,17 @@ impl<'a> Visit<'a> for Owners {
                         params
                             .items
                             .iter()
-                            .map(|p| p.span.start)
+                            .map(|p| {
+                                if p.accessibility.is_some()
+                                    || p.readonly
+                                    || p.r#override
+                                    || p.initializer.is_some()
+                                {
+                                    p.span.start
+                                } else {
+                                    p.pattern.span().start
+                                }
+                            })
                             .filter(|&start| start != params.span.start),
                     );
                     if let Some(rest) = &params.rest {

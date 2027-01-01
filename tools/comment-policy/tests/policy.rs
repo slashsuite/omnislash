@@ -372,3 +372,42 @@ fn documentation_chains_and_elisions() {
         assert_eq!(found[0].reason, "invalid test environment directive");
     }
 }
+
+#[test]
+fn decorated_parameters_and_adjacent_comments() {
+    for (param, before) in [
+        ("x: Foo", 1),
+        ("{x}: Foo", 1),
+        ("private x: Foo", 0),
+        ("readonly x: Foo", 0),
+        ("x: Foo = f()", 0),
+    ] {
+        cases(
+            "x.ts",
+            &[&format!(
+                "class A {{ constructor(\n/** Service */\n@Inject() {param}) {{}} }}"
+            )],
+            before,
+        );
+        cases(
+            "x.ts",
+            &[&format!(
+                "class A {{ constructor(\n@Inject()\n/** Service */\n{param}) {{}} }}"
+            )],
+            1 - before,
+        );
+    }
+    for (first, second) in [("/* a */", (1, 9)), ("/* a\n */", (2, 5))] {
+        let findings = check(
+            Path::new("x.ts"),
+            &format!("{first} /** Docs */\nconst x = 1"),
+        );
+        assert_eq!(
+            findings
+                .iter()
+                .map(|f| (f.line, f.column))
+                .collect::<Vec<_>>(),
+            [(1, 1), second]
+        );
+    }
+}
