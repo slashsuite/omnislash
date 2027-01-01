@@ -93,7 +93,7 @@ def serve(role, fault, conn):
 class StartupFailed(Exception):
     pass
 
-def reap(pid, abort):
+def reap(pid, abort, expected=0):
     with os.fdopen(os.pidfd_open(pid), "rb", buffering=0) as handle:
         if abort:
             os.kill(pid, signal.SIGKILL)
@@ -103,7 +103,7 @@ def reap(pid, abort):
         child, status = os.waitpid(pid, os.WNOHANG)
         assert child == pid
         if not abort:
-            assert status == 0, status
+            assert os.waitstatus_to_exitcode(status) == expected, (pid, status, expected)
     roles.pop(pid, None)
 
 def endpoint(stack, role, fault, private, inherited=()):
@@ -304,6 +304,163 @@ assert os.path.samestat(original, result.stat()) and result.read_bytes() == firs
     }
   });
 }
+
+const guarded = String.raw`
+private = True
+for name in ("source_endpoint.py", "source_services.py"):
+    shutil.copyfile(source/name, package/name)
+from evidence import source_endpoint, source_services
+
+paths = {}
+for role in (202, 303):
+    parent = Path(str(role)).absolute()
+    parent.mkdir()
+    parent.chmod(0o710)
+    paths[role] = str(parent/"s")
+
+class ReaderRefused(ValueError):
+    pass
+
+class DroppedAck(OSError):
+    pass
+
+def child(role, fault, deadline, write):
+    roles[os.getpid()] = role
+    refused = fault in ("reader", "startup")
+    if refused:
+        roles[os.getppid()] = 404
+    module, service, pin = (
+        (l, source_services.serve_listener, "owner") if role == 202 else
+        (r, source_services.serve_manager, "recorder"))
+    pins = {pin: os.getuid()}
+    checks = []
+    serve, send = module.serve, module.send
+
+    def ready():
+        os.write(write, b"1")
+        os.close(write)
+
+    def check(conn, local, peer, bound, entered):
+        assert (local, peer, bound) == (os.getuid(), 101, deadline)
+        try:
+            auth(conn, local, peer, bound, entered)
+        except ValueError as error:
+            assert refused and not checks
+            raise ReaderRefused from error
+        checks.append(conn)
+
+    def handle(conn, **kwargs):
+        assert checks == [conn] and kwargs == dict(**pins, reader=101, deadline=deadline)
+        serve(conn, **kwargs)
+
+    def reply(conn, bound, packet):
+        if packet == b"OK" and role == 202 and fault == "listener":
+            locked()
+            raise DroppedAck
+        send(conn, bound, packet)
+
+    source_endpoint.authenticate = module.authenticate = check
+    module.serve, module.send = handle, reply
+    before = set(os.listdir("/proc/self/fd"))
+    try:
+        assert service(paths[role], **pins, reader=101, group=os.getegid(),
+                       deadline=deadline, ready=ready) is None
+    except FileExistsError as error:
+        assert fault == "startup" and role == 303 and error.args == (paths[role],)
+        return 10
+    except ReaderRefused:
+        status = 11
+    except DroppedAck:
+        status = 12
+    else:
+        status = 0
+    assert len(checks) == (0 if refused else 2)
+    assert all(conn.fileno() == -1 for conn in checks)
+    assert set(os.listdir("/proc/self/fd")) == before - {str(write)}
+    return status
+
+def start(stack, role, fault, deadline, expected):
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as ready:
+        try:
+            pid = os.fork()
+        except OSError:
+            os.close(write)
+            raise
+        if not pid:
+            try:
+                ready.close()
+                os._exit(child(role, fault, deadline, write))
+            except BaseException:
+                traceback.print_exc()
+                os._exit(1)
+        os.close(write)
+        roles[pid] = role
+        stack.callback(reap, pid, False, expected)
+        assert select.select([ready], [], [], r.remaining(deadline))[0]
+        return ready.read(1)
+
+def pair(fault=""):
+    before = set(os.listdir("/proc/self/fd"))
+    deadline = time.monotonic() + 4
+    with ExitStack() as servers:
+        expected = {"reader": 11, "startup": 11, "listener": 12}
+        assert start(servers, 202, fault, deadline, expected.get(fault, 0)) == b"1"
+        if fault == "startup":
+            assert start(servers, 303, fault, deadline, 10) == b""
+            # Wake the waiting listener with an unauthorized peer so it unlinks itself.
+            with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as conn:
+                conn.settimeout(r.remaining(deadline))
+                conn.connect(paths[202])
+        else:
+            assert start(servers, 303, fault, deadline, 11 if fault == "reader" else 0) == b"1"
+            events = transact(paths[202], paths[303], fault, None if fault else "verified",
+                              dict(deadline=deadline))
+            if fault:
+                assert events == (complete[:-1] if fault == "listener" else [])
+    assert not os.path.lexists(paths[202])
+    if fault != "startup":
+        assert not os.path.lexists(paths[303])
+    assert set(os.listdir("/proc/self/fd")) == before and list(roles) == [os.getpid()]
+    with lock.open() as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        pass
+    else:
+        raise AssertionError("unreaped child")
+`;
+
+test("guarded sources share the pipe deadline and replay the direct verified bytes", () => {
+  const f = fixture();
+  f.run("verified");
+  const expected = readFileSync(f.path(f.result));
+  unlinkSync(f.path(f.result));
+  exercise(guarded + `
+pair()
+original, first = result.stat(), result.read_bytes()
+pair()
+assert os.path.samestat(original, result.stat()) and result.read_bytes() == first
+`, f);
+  assert.deepEqual(readFileSync(f.path(f.result)), expected);
+});
+
+test("guarded sources refuse a wrong reader, occupied manager path and lost final acknowledgement", () => {
+  exercise(guarded + `
+pair("reader")
+assert not result.exists()
+occupied = Path(paths[303])
+occupied.write_bytes(b"keep")
+original = occupied.stat()
+pair("startup")
+assert os.path.samestat(original, occupied.stat()) and occupied.read_bytes() == b"keep"
+assert not result.exists()
+occupied.unlink()
+pair("listener")
+assert result.exists()
+`);
+});
 
 test("both channels close on invalid pins, entry budgets and early listener refusal", () => {
   exercise(`
