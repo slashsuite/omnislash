@@ -6,7 +6,8 @@ fn cases(path: &str, sources: &[&str], expected: usize) {
         let findings = check(Path::new(path), source);
         assert_eq!(findings.len(), expected, "{source:?}: {findings:?}");
         assert!(
-            findings.iter().all(|f| f.reason != "syntax error"),
+            findings.iter().all(|f| f.reason
+                == "comment is not documentation, an issue URL or an allowed directive"),
             "{source:?}"
         );
     }
@@ -37,6 +38,7 @@ fn documentation_targets() {
         0,
     );
     for raw in [
+        "/**\n * Todo\n *\n */",
         "/**/",
         "/**   */",
         "/************/",
@@ -157,6 +159,9 @@ fn suppressions_are_not_a_bypass() {
     cases(
         "x.ts",
         &[
+            "f(); // @ts-expect-error explanation",
+            "f();\n/// <reference lib=\"dom.asynciterable\" />",
+            "/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */",
             "// @ts-expect-error",
             "// @ts-expect-error ---",
             "// @ts-ignore why",
@@ -184,16 +189,16 @@ fn environment_and_tracker_markers() {
         0,
     );
     cases("x.ts", &[header, "f() // refs-allowed"], 1);
-    cases(
-        "x.vitest.ts",
-        &[
-            "/** @vitest-environment node */\nf()",
-            &format!("f()\n{header}"),
-            &format!("{header} extra"),
-            "// @vitest-environment node",
-        ],
-        1,
-    );
+    cases("x.vitest.ts", &[&format!("f()\n{header}")], 1);
+    for source in [
+        "/** @vitest-environment node */\nf()",
+        &format!("{header} extra"),
+        "// @vitest-environment node",
+    ] {
+        let findings = check(Path::new("x.vitest.ts"), source);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].reason, "invalid test environment directive");
+    }
     let code = concat!("const id = 'O", "B-1'; ");
     cases("x.ts", &[&format!("{code}// refs-allowed")], 0);
     for marker in [
@@ -300,5 +305,45 @@ fn diagnostics_follow_native_label_order() {
             .map(|f| (f.line, f.column, f.reason))
             .collect::<Vec<_>>(),
         [(1, 7, "syntax error"), (1, 16, "syntax error")]
+    );
+}
+
+#[test]
+fn filename_and_module_syntax() {
+    cases("x.d.TS", &["const x;"], 0);
+    for (file, source, column) in [
+        ("x.D.ts", "const x;", 7),
+        ("x.mjs", "<!-- prose", 1),
+        ("x.mjs", "--> prose", 3),
+    ] {
+        let found = check(Path::new(file), source);
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].line, found[0].column, found[0].reason),
+            (1, column, "syntax error")
+        );
+    }
+}
+
+#[test]
+fn list_items() {
+    cases(
+        "x.ts",
+        &["const a = [\n/** First query */\n`select 1`,\n]"],
+        0,
+    );
+    cases("x.tsx", &["const a = [\n/** First icon */\n<div />,\n]"], 0);
+    cases(
+        "x.ts",
+        &["function f(\n/** Receiver */\nthis: Foo, a: string) {}"],
+        0,
+    );
+    cases("x.js", &["({\n/** Display name */\na: b } = c)"], 0);
+    cases("x.js", &["[\n/** First */\na] = c"], 0);
+    cases("x.ts", &["type A =\n/** First */\n'a' | 'b'"], 0);
+    cases(
+        "x.ts",
+        &["switch (x) { case 1:\n/** Helper */\nfunction y() {} }"],
+        0,
     );
 }

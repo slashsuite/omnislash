@@ -117,3 +117,29 @@ fn errors_are_sanitized_and_do_not_stop_the_scan() {
     git(dir, &["add", "-A"]);
     assert!(failed(run(dir, &[])).contains(&format!("bad\\xff.ts:1:1: {REASON}\n")));
 }
+
+#[test]
+fn nonregular_inputs_do_not_block() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assert!(
+        Command::new("mkfifo")
+            .current_dir(dir)
+            .arg("pipe.ts")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let output = Command::new("timeout")
+        .current_dir(dir)
+        .arg("5")
+        .arg(env!("CARGO_BIN_EXE_comment-policy"))
+        .args(["pipe.ts", "missing.ts"])
+        .output()
+        .unwrap();
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        failed(output),
+        "pipe.ts:1:1: cannot read file\nmissing.ts:1:1: cannot read file\n"
+    );
+}

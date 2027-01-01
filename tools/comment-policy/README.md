@@ -4,7 +4,7 @@ This standalone Rust command checks JavaScript and TypeScript source without edi
 
 ## Build and run
 
-On Linux, install Git, a C linker and the Rust 1.99.1 toolchain with Cargo via rustup. The first build can download crates. Run these commands from the repository root.
+On Linux, install Git, GNU coreutils, a C linker and the Rust 1.99.1 toolchain with Cargo via rustup. The first build can download crates. Run these commands from the repository root.
 
 ```sh
 cargo +1.99.1 build --release --locked --manifest-path tools/comment-policy/Cargo.toml --target-dir out/comment-policy

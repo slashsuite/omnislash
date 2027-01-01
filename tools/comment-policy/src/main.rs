@@ -41,6 +41,13 @@ fn display(path: &Path) -> String {
     name
 }
 
+fn read_source(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
 fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {}));
     let mut paths: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
@@ -59,7 +66,7 @@ fn main() -> ExitCode {
             result = ExitCode::FAILURE;
             continue;
         }
-        let Ok(source) = fs::read_to_string(&path) else {
+        let Some(source) = read_source(&path) else {
             eprintln!("{name}:1:1: cannot read file");
             result = ExitCode::FAILURE;
             continue;

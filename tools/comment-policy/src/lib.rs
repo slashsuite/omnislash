@@ -1,8 +1,8 @@
 use oxc_allocator::Allocator;
-use oxc_ast::{AstKind, AstType, Comment, CommentKind, CommentPlacement, ast::TSType};
+use oxc_ast::{AstKind, AstType, Comment, CommentKind, ast::TSType};
 use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16};
 use oxc_parser::Parser;
-use oxc_span::{SourceType, Span};
+use oxc_span::{GetSpan, SourceType, Span};
 use regex::Regex;
 use std::{collections::HashSet, path::Path, sync::LazyLock};
 
@@ -86,7 +86,16 @@ fn documented(text: &str) -> bool {
     if text.starts_with("**") || SUPPRESSION.is_match(text) {
         return false;
     }
-    let words = DOC_REF.replace_all(text, "");
+    let lines = NEWLINE
+        .split(text.strip_prefix('*').unwrap_or(text))
+        .map(|line| {
+            let line = line.trim_matches(whitespace);
+            line.strip_prefix('*')
+                .map_or(line, |rest| rest.strip_prefix(whitespace).unwrap_or(rest))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let words = DOC_REF.replace_all(lines.trim_matches(whitespace), "");
     static DECORATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^\p{L}@]+").unwrap());
     let start = DECORATION.replace(&words, "");
     LETTER.is_match(&start) && !TODO.is_match(&start)
@@ -130,8 +139,7 @@ fn directive(raw: &str, prefix: &str, header: bool, path: &Path) -> bool {
 struct Owners {
     ancestors: Vec<AstType>,
     inline_depth: usize,
-    docs: HashSet<usize>,
-    unions: HashSet<usize>,
+    docs: HashSet<u32>,
     jsx: HashSet<usize>,
 }
 
@@ -154,18 +162,7 @@ impl<'a> Visit<'a> for Owners {
             self.jsx.insert(id);
         }
         let parent = self.ancestors.last();
-        if self.inline_depth > 0
-            || matches!(
-                kind,
-                JSXElement
-                    | JSXFragment
-                    | TemplateLiteral
-                    | TSTemplateLiteralType
-                    | TSTypeParameterInstantiation
-            )
-        {
-            self.inline_depth += 1;
-        } else {
+        if self.inline_depth == 0 {
             if matches!(
                 parent,
                 Some(
@@ -178,25 +175,51 @@ impl<'a> Visit<'a> for Owners {
                         | TSTypeLiteral
                         | TSModuleBlock
                         | TSEnumBody
-                        | FormalParameters
                         | ObjectExpression
                         | ObjectPattern
                         | ArrayExpression
                         | ArrayPattern
+                        | ArrayAssignmentTarget
+                        | ObjectAssignmentTarget
                         | TSTupleType
                         | TSUnionType
                         | TSIntersectionType
                         | TSTypeParameterDeclaration
                 )
-            ) || (parent == Some(&SwitchCase) && node.is_statement())
+            ) || kind == TSThisParameter
             {
-                self.docs.insert(id);
+                self.docs.insert(node.span().start);
             }
-            if matches!(kind, TSUnionType | TSIntersectionType)
-                || matches!(parent, Some(TSUnionType | TSIntersectionType))
-            {
-                self.unions.insert(id);
+            match node {
+                AstKind::SwitchCase(case) => self
+                    .docs
+                    .extend(case.consequent.iter().map(|s| s.span().start)),
+                AstKind::FormalParameters(params) => {
+                    self.docs.extend(
+                        params
+                            .items
+                            .iter()
+                            .map(|p| p.span.start)
+                            .filter(|&start| start != params.span.start),
+                    );
+                    if let Some(rest) = &params.rest {
+                        self.docs.insert(rest.span.start);
+                    }
+                }
+                _ => {}
             }
+        }
+        if self.inline_depth > 0
+            || matches!(
+                kind,
+                JSXElement
+                    | JSXFragment
+                    | TemplateLiteral
+                    | TSTemplateLiteralType
+                    | TSTypeParameterInstantiation
+            )
+        {
+            self.inline_depth += 1;
         }
         self.ancestors.push(kind);
     }
@@ -219,17 +242,23 @@ impl Owners {
         if !c.is_jsdoc() || !c.preceded_by_newline() || !c.followed_by_newline() {
             return false;
         }
-        let leading = c.placement == CommentPlacement::Leading && self.docs.contains(&owner);
-        // A separator can attach a leading token comment to the previous union member.
-        let separator = self.unions.contains(&owner)
-            && source[c.attached_to as usize..].starts_with(['|', '&']);
-        (leading || separator) && documented(c.content_span().source_text(source))
+        let next = c.attached_to as usize;
+        let tail = &source[next..];
+        let member = tail.strip_prefix(['|', '&']).map_or(next, |s| {
+            source.len() - s.trim_start_matches(whitespace).len()
+        });
+        (self.docs.contains(&c.attached_to) || self.docs.contains(&(member as u32)))
+            && documented(c.content_span().source_text(source))
     }
 }
 
 /// Check a source buffer without reading files or applying fixes.
 pub fn check(path: &Path, source: &str) -> Vec<Finding> {
-    std::panic::catch_unwind(|| parse(path, source)).unwrap_or_else(|_| {
+    guard_parser(|| parse(path, source))
+}
+
+fn guard_parser(parse: impl FnOnce() -> Vec<Finding> + std::panic::UnwindSafe) -> Vec<Finding> {
+    std::panic::catch_unwind(parse).unwrap_or_else(|_| {
         vec![Finding {
             start: 0,
             end: 0,
@@ -242,12 +271,10 @@ pub fn check(path: &Path, source: &str) -> Vec<Finding> {
 
 fn parse(path: &Path, source: &str) -> Vec<Finding> {
     let allocator = Allocator::default();
-    let filename = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    let Ok(language) = SourceType::from_path(filename) else {
+    let ext = path.extension().unwrap_or_default().to_ascii_lowercase();
+    let normalized = path.with_extension(ext);
+    let filename = normalized.file_name().unwrap_or_default().to_string_lossy();
+    let Ok(language) = SourceType::from_path(filename.as_ref()) else {
         return vec![Finding {
             start: 0,
             end: 0,
@@ -326,4 +353,18 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
         }
     }
     findings
+}
+
+#[test]
+fn panic_becomes_a_fixed_diagnostic() {
+    assert_eq!(
+        guard_parser(|| panic!("private")),
+        [Finding {
+            start: 0,
+            end: 0,
+            line: 1,
+            column: 1,
+            reason: "parser failed"
+        }]
+    );
 }
