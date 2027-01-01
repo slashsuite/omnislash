@@ -39,6 +39,7 @@ const validId = (s: unknown): s is string => typeof s === "string" && !!s.trim()
 const empty = (v: unknown) => Array.isArray(v) && v.length === 0;
 const kept = (reason: string): Result => ({ action: "kept", reason, rule: null });
 class Blocked extends Error {}
+class Timeout extends Error {}
 function requireSafe(ok: unknown, reason: string): asserts ok {
   if (!ok) throw new Blocked(reason);
 }
@@ -51,7 +52,7 @@ async function bounded<T>(read: (signal: AbortSignal) => Promise<T>, ms = 10_000
   try {
     return await Promise.race([read(controller.signal), new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new Blocked("snooze check timed out"));
+        reject(new Timeout("snooze check timed out"));
         controller.abort();
       }, ms);
     })]);
@@ -78,7 +79,7 @@ async function checkInbox(client: External, threadId: string, signal: AbortSigna
   throw new Blocked("pull request page limit");
 }
 
-async function activity(client: External, head: Header, now: number, signal: AbortSignal) {
+async function activity(client: External, head: Header, now: number, signal: AbortSignal, validate: (page: T3ThreadRead) => void) {
   let after = -1;
   let count = 0;
   const digest = createHash("sha256");
@@ -86,6 +87,7 @@ async function activity(client: External, head: Header, now: number, signal: Abo
     const r = await client.callTool<T3ThreadRead>("t3_thread_read", {
       threadId: head.threadId, view: "activity", afterPosition: after, limit: 100, maxCharsPerItem: 1, runLimit: 1,
     }, signal);
+    validate(r);
     requireSafe(r.thread.threadId === head.threadId && r.thread.itemCount === head.itemCount && r.thread.latestRunId === head.latestRunId
       && Array.isArray(r.items) && r.items.length <= 100 && typeof r.hasMore === "boolean", "incomplete activity");
     for (const item of r.items) {
@@ -108,7 +110,7 @@ async function activity(client: External, head: Header, now: number, signal: Abo
 }
 
 type Inspect = (head: Header, ancestor: boolean) => string | null;
-async function observe(client: External, id: string, now: number, inspect: Inspect, signal: AbortSignal): Promise<Observation> {
+async function observe(client: External, id: string, now: number, inspect: Inspect, signal: AbortSignal, sawHeader?: (h: Header) => void): Promise<Observation> {
   const seen = new Set<string>();
   const digest = createHash("sha256");
   let current: string | null = id;
@@ -121,28 +123,37 @@ async function observe(client: External, id: string, now: number, inspect: Inspe
       threadId: current, view: "activity", limit: 1, maxCharsPerItem: 1, runLimit: 1,
     }, signal);
     const h: Header = read.thread;
-    requireSafe(h.threadId === current && validId(h.title) && (h.parentThreadId === null || validId(h.parentThreadId)), "unknown thread or parent");
-    const identity = inspect(h, current !== id);
-    requireSafe(identity, "protected thread, ancestor or conflicting ownership");
-    requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false && h.settled === false
-      && (h.pinned == null || h.pinned === false) && h.movedTo == null && (h.readOnly == null || h.readOnly === false)
-      && h.lastErrorClass == null && h.lastErrorCode == null && h.usageLimitResetAt == null
-      && validId(h.latestRunId) && Array.isArray(read.recentRuns) && read.recentRuns.length === 1
-      && read.recentRuns[0]?.runId === h.latestRunId && read.recentRuns[0].status === "completed", "not a verified completed run");
-    requireSafe(h.pendingRequestCount === 0 && (h.pendingBackgroundTasks == null || empty(h.pendingBackgroundTasks))
-      && (h.pendingQuestionRequestIds == null || empty(h.pendingQuestionRequestIds))
-      && (h.blockedOnThreadWait == null || h.blockedOnThreadWait === false), "pending work or wait");
-    requireSafe(Number.isSafeInteger(h.itemCount) && h.itemCount! >= 0 && h.itemCount! <= 2000, "unknown or oversized activity");
-    requireSafe((h.snoozed === false && h.snoozedUntil === null)
-      || (current === id && h.snoozed === true && validId(h.snoozedUntil) && Date.parse(h.snoozedUntil) > now), "uncertain snooze");
+    const validate = (h: Header, recentRuns: T3ThreadRead["recentRuns"]) => {
+      requireSafe(h.threadId === current && validId(h.title) && (h.parentThreadId === null || validId(h.parentThreadId)), "unknown thread or parent");
+      if (current === id) sawHeader?.(h);
+      const identity = inspect(h, current !== id);
+      requireSafe(identity, "protected thread, ancestor or conflicting ownership");
+      requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false && h.settled === false
+        && (h.pinned == null || h.pinned === false) && h.movedTo == null && (h.readOnly == null || h.readOnly === false)
+        && h.lastErrorClass == null && h.lastErrorCode == null && h.usageLimitResetAt == null
+        && validId(h.latestRunId) && Array.isArray(recentRuns) && recentRuns.length === 1
+        && recentRuns[0]?.runId === h.latestRunId && recentRuns[0].status === "completed", "not a verified completed run");
+      requireSafe(h.pendingRequestCount === 0 && (h.pendingBackgroundTasks == null || empty(h.pendingBackgroundTasks))
+        && (h.pendingQuestionRequestIds == null || empty(h.pendingQuestionRequestIds))
+        && (h.blockedOnThreadWait == null || h.blockedOnThreadWait === false), "pending work or wait");
+      requireSafe(Number.isSafeInteger(h.itemCount) && h.itemCount! >= 0 && h.itemCount! <= 2000, "unknown or oversized activity");
+      requireSafe((h.snoozed === false && h.snoozedUntil === null)
+        || (current === id && h.snoozed === true && validId(h.snoozedUntil) && Date.parse(h.snoozedUntil) > now), "uncertain snooze");
+      return identity;
+    };
+    const identity = validate(h, read.recentRuns);
     if (current === id) {
-      run = h.latestRunId;
+      run = h.latestRunId!;
       until = h.snoozedUntil ? Date.parse(h.snoozedUntil) : null;
     }
-    const items = await activity(client, h, now, signal);
+    const items = await activity(client, h, now, signal, page => {
+      const other = page.thread;
+      requireSafe(validate(other, page.recentRuns) === identity && other.parentThreadId === h.parentThreadId
+        && other.snoozed === h.snoozed && other.snoozedUntil === h.snoozedUntil, "changed activity header");
+    });
     await checkInbox(client, current, signal);
     digest.update(JSON.stringify([current, identity, h.latestRunId, h.itemCount, items]));
-    current = h.parentThreadId;
+    current = h.parentThreadId ?? null;
   }
   return { run, until, fingerprint: digest.digest("hex") };
 }
@@ -180,18 +191,23 @@ function save(dir: string, path: string, history: Receipt[]) {
 export async function receiptStore(client: External, root = join(process.env.HOME || homedir(), ".local", "state", "omnislash", "builder-snooze")) {
   const environment = await bounded(signal => client.sweepEnvironment(signal));
   const dir = join(root, hash(environment));
-  const tracked = new Set<string>();
+  const tracked = new Map<string, number>();
+  const damaged = new Set<string>();
   if (existsSync(dir)) {
     const st = lstatSync(dir);
     requireSafe(st.isDirectory() && !(st.mode & 0o077), "unsafe receipt directory");
     for (const name of readdirSync(dir)) {
       if (!name.endsWith(".json")) continue;
-      const id = load(join(dir, name), environment)[0]!.threadId;
-      requireSafe(name === hash(id) + ".json", "conflicting receipt name");
-      tracked.add(id);
+      try {
+        const receipt = load(join(dir, name), environment).at(-1)!;
+        if (name !== hash(receipt.threadId) + ".json") damaged.add(hash(receipt.threadId));
+        else tracked.set(receipt.threadId, receipt.deadline);
+      } catch {
+        damaged.add(name.slice(0, -5));
+      }
     }
   }
-  return { client, environment, dir, tracked };
+  return { client, environment, dir, tracked, damaged: (id: string) => damaged.has(hash(id)) };
 }
 
 export async function snoozeBuilder(opts: {
@@ -202,7 +218,7 @@ export async function snoozeBuilder(opts: {
   inspect: Inspect;
   refresh: () => Promise<Inspect>;
   timeoutMs?: number;
-}): Promise<Result> {
+}): Promise<Result | "gone"> {
   const { id, dryRun, now, store: { client, environment, dir } } = opts;
   const path = join(dir, hash(id) + ".json");
   const lock = path + ".lock";
@@ -216,6 +232,7 @@ export async function snoozeBuilder(opts: {
       requireSafe(hold, "receipt busy");
       chmodSync(lock, 0o600);
     }
+    requireSafe(!opts.store.damaged(id), "damaged receipt");
     const history = existsSync(path) ? load(path, environment, id) : [];
     requireSafe(history.length || (!opts.store.tracked.has(id) && (!existsSync(lock) || !lstatSync(lock).size)), "lost receipt");
     const previous = history.at(-1);
@@ -232,26 +249,46 @@ export async function snoozeBuilder(opts: {
       }
       return kept(reason);
     };
+    let manual: Receipt | undefined;
+    let override = false;
+    let gone = false;
+    const sawHeader = (h: Header) => {
+      gone = h.settled === true || h.archived === true;
+      const run = h.latestRunId;
+      if (!validId(run)) return;
+      const until = Date.parse(h.snoozedUntil ?? "");
+      if (h.snoozed === true && Number.isFinite(until) && !history.some(r => r.run === run)) {
+        manual = { threadId: id, environment, run, state: "suppressed", deadline: until, fingerprint: hash(run) };
+      }
+      if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
+        || (h.snoozed === false && now() < previous.deadline))) override = true;
+    };
+    const unavailable = (err: unknown) => {
+      if (gone) return "gone" as const;
+      if (manual) {
+        history.push(manual);
+        persist();
+        return kept("manual snooze");
+      }
+      if (err instanceof Blocked || override) return stop(err instanceof Blocked ? err.message : "snooze changed");
+      return kept(err instanceof Timeout ? err.message : "snooze checks unavailable");
+    };
     let verify = opts.inspect;
     const pass = (fresh: boolean) => bounded(async signal => {
       const inspect = fresh ? await opts.refresh() : opts.inspect;
       signal.throwIfAborted();
       verify = inspect;
-      return observe(client, id, now(), inspect, signal);
+      return observe(client, id, now(), inspect, signal, sawHeader);
     }, opts.timeoutMs);
     let first: Observation;
     try { first = await pass(false); } catch (err) {
-      return stop(err instanceof Blocked ? err.message : "snooze checks unavailable");
+      return unavailable(err);
     }
     const same = previous?.run === first.run;
     if (!same && history.some(r => r.run === first.run)) return kept("previously attempted run");
     if (same && (previous.state === "reserved" || previous.state === "suppressed")) return kept("unconfirmed or suppressed run");
     if (same && previous.fingerprint !== first.fingerprint) return stop("activity or ownership changed");
-    if (!same && first.until !== null) {
-      history.push({ environment, threadId: id, run: first.run, deadline: first.until, fingerprint: first.fingerprint, state: "suppressed" });
-      persist();
-      return kept("manual snooze");
-    }
+    if (manual) return unavailable(new Blocked("manual snooze"));
     const renewal = same && first.until !== null;
     if (first.until !== null && (!renewal || previous?.deadline !== first.until || previous.state !== "confirmed")) {
       return stop("manual or unverified snooze");
@@ -272,7 +309,7 @@ export async function snoozeBuilder(opts: {
     }
     let fresh: Observation;
     try { fresh = await pass(true); } catch (err) {
-      return stop(err instanceof Blocked ? err.message : "fresh checks unavailable");
+      return unavailable(err);
     }
     const at = now();
     if (fresh.run !== first.run || fresh.fingerprint !== first.fingerprint || fresh.until !== first.until

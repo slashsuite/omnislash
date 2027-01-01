@@ -160,6 +160,12 @@ export function installFakeT3(
       if (t) t.settled = true;
     },
     send: async (input) => {
+      const thread = threads.find(t => t.threadId === input.threadId);
+      if (seam.external && thread) {
+        if (thread.settled || thread.archived) throw new Error("thread closed");
+        thread.snoozed = false;
+        thread.snoozedUntil = null;
+      }
       sends.push(input);
     },
     wait: async () => ({ runId: null, status: "idle", timedOut: false }),

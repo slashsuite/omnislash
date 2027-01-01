@@ -185,7 +185,7 @@ test("each unsafe header keeps the thread", async () => {
     { activeRunId: undefined }, { activeRunId: "active" }, { pinned: true }, { lastErrorClass: "usage_limit" }, { usageLimitResetAt: iso(2000) },
     { blockedOnThreadWait: true }, { blockedOnThreadWait: 0 }, { pendingBackgroundTasks: [{}] }, { pendingBackgroundTasks: "" },
     { status: "idle" }, { status: "running" }, { latestRunId: "" }, { parentThreadId: "thread" }, { parentThreadId: "unknown" },
-    { worktreePath: home }, { branch: "other" }, { title: "team · muse" }, { archived: true },
+    { worktreePath: home }, { branch: "other" }, { title: "team · muse" },
   ]) {
     Object.assign(head, patch);
     expect((await sweep()).kept).toBe(1);
@@ -238,7 +238,7 @@ for (const change of ["session", "holder", "other lease", "duplicate", "reuse", 
         args.cursor ? { pullRequests: [{ state: "closed", watching: true }], nextCursor: null } : { pullRequests: [{ watching: false }], nextCursor: "more" };
       return copy;
     };
-    expect((await sweep()).kept).toBe(1);
+    expect((await sweep()).kept).toBe(change === "settled" ? 0 : 1);
     expect(writes).toHaveLength(0);
   });
 }
@@ -249,7 +249,7 @@ test("size, time and page bounds leave unrelated settlement working", async () =
   override = (name, args) => {
     if (name !== "t3_thread_read" || args.afterPosition === undefined) return;
     pages++;
-    return { thread: head, items: [{ itemId: "message", type: "tool", status: "completed", position: pages }], nextPosition: pages, hasMore: true };
+    return { thread: head, recentRuns: [{ runId: "run", status: "completed" }], items: [{ itemId: "message", type: "tool", status: "completed", position: pages }], nextPosition: pages, hasMore: true };
   };
   expect((await sweep()).settled).toBe(1);
   expect(pages).toBe(0);
@@ -281,7 +281,10 @@ for (const api of [false, true]) {
           verdict: phase === "blocked" ? "blocked" : null, request_at: iso(-3000), launcher: "t3", t3_thread_id: "thread", t3_run_id: "launch" });
         await registerAgent(store, { id: "fixture", worktree: path, branch: "topic", ticket: "fixture", launcher: "t3", sessionId: "thread", ttlS: 900, note: phase });
         await acquireLease(store, "worktree:" + path, "fixture", phase === "merged" ? -1 : 900);
-        const snapshot = () => Promise.all([store.q.select().from(store.t.spinoff), store.q.select().from(store.t.agent), store.q.select().from(store.t.lease)]);
+        await store.q.insert(store.t.flakeHold).values({ machine: "other", reason: "held", set_by: "fixture", set_at: iso(-1) });
+        const watches = [{ watching: false, state: "merged" }];
+        override = name => name === "list_thread_pull_requests" ? { pullRequests: watches, nextCursor: null } : undefined;
+        const snapshot = () => Promise.all([store.q.select().from(store.t.flakeHold), store.q.select().from(store.t.spinoff), store.q.select().from(store.t.agent), store.q.select().from(store.t.lease)]);
         const before = await snapshot();
         const token = "isolated-test-token-for-sweep-only";
         const serve = createObApi({ store: async () => store, token: () => ({ token, path: "/unused", reason: null, message: null }) });
@@ -306,6 +309,8 @@ for (const api of [false, true]) {
         expect(fake.interrupts).toEqual([]);
         await fake.seam.send({ threadId: "thread", mode: "queue", message: "continue", clientRequestId: "continuation" });
         expect(fake.sends[0]?.threadId).toBe("thread");
+        expect(head.snoozed).toBeFalse();
+        expect(watches).toEqual([{ watching: false, state: "merged" }]);
         if (phase === "parked") {
           wake();
           head.latestRunId = "continuation";
@@ -354,4 +359,96 @@ test("an incomplete or stalled activity page cannot hide later input", async () 
     expect((await sweep()).kept).toBe(1);
   }
   expect(writes).toHaveLength(0);
+});
+
+test("approval appears on final activity page", async () => {
+  let pages = 0;
+  override = (name, args) => {
+    if (name === "t3_thread_read" && args.afterPosition !== undefined
+        && ++pages === 2) head.pendingRequestCount = 1;
+  };
+  await sweep();
+  expect(writes).toHaveLength(0);
+});
+
+test("manual wake survives an earlier approval", async () => {
+  Object.assign(head, {
+    snoozed: true, snoozedUntil: iso(2100), pendingRequestCount: 1
+  });
+  await sweep();
+  wake();
+  head.pendingRequestCount = 0;
+  await sweep(1800);
+  expect(writes).toHaveLength(0);
+});
+
+test("unsupported snooze preserves ordinary settlement", async () => {
+  rows.spinoffs[0]!.status = "failed";
+  rows.leases = [];
+  fake.seam.external!.sweepEnvironment = async () => {
+    throw Error("unsupported");
+  };
+  expect((await sweep()).settled).toBe(1);
+});
+
+test("kept parent protects builder", async () => {
+  fake.threads.push({
+    ...head, threadId: "parent", worktreePath: null, itemCount: 0
+  });
+  head.parentThreadId = "parent";
+  fake.seam.queue = async () => ({ items: [], complete: false });
+  await sweep();
+  expect(writes).toHaveLength(0);
+});
+
+test("fake must reject continuation of a settled thread", async () => {
+  head.settled = true;
+  await expect(fake.seam.send({
+    threadId: "thread", mode: "queue",
+    message: "continue", clientRequestId: "continuation"
+  })).rejects.toThrow();
+});
+
+test("ordinary settlement resumes after expiry and release", async () => {
+  await sweep();
+  rows.spinoffs[0]!.status = "merged";
+  rows.leases = [];
+  expect((await sweep(1800)).settled).toBe(0);
+  expect((await sweep(9000)).settled).toBe(1);
+});
+
+test("settled or archived tracked builders leave the report", async () => {
+  await sweep();
+  head.archived = true;
+  expect((await sweep(1800)).rows).toEqual([]);
+  head.archived = false;
+  head.settled = true;
+  expect((await sweep(1800)).rows).toEqual([]);
+});
+
+test("unsupported tools leave landed, released rows alone", async () => {
+  fake.seam.external!.sweepEnvironment = async () => { throw Error("unsupported"); };
+  rows.spinoffs[0]!.status = "merged";
+  rows.leases = [];
+  expect((await sweep()).settled).toBe(1);
+});
+
+test("a transient queue timeout still allows recovery after expiry", async () => {
+  await sweep();
+  override = name => name === "t3_queue" ? new Promise(() => {}) : undefined;
+  expect((await sweep(1800, false, 50)).kept).toBe(1);
+  override = () => undefined;
+  await sweep(4000);
+  expect((await sweep(5500)).snoozed).toBe(1);
+});
+
+test("expired leases do not retain failed builds", async () => {
+  rows.spinoffs[0]!.status = "failed";
+  for (const lease of rows.leases) lease.expired = true;
+  expect((await sweep()).settled).toBe(1);
+});
+
+test("a running builder still reports its row rule", async () => {
+  head.status = "running";
+  expect((await sweep()).rows[0]!.rule).toBe("row");
 });

@@ -165,16 +165,22 @@ function linkedBranch(path: string, branch: string): boolean {
 
 function retained(s: SweepRows["spinoffs"][number], rows: SweepRows) {
   if (IN_FLIGHT.has(s.status)) return true;
-  const key = ticketLeaseKey(legRef(s.ticket_ref, s.trial_leg));
-  return rows.leases.some(l => l.resource === key ||
-    (l.resource.startsWith("worktree:") && canonicalPath(l.resource.slice(9)) === canonicalPath(s.worktree)));
+  if (s.status !== "merged") return false;
+  const ref = legRef(s.ticket_ref, s.trial_leg);
+  const key = ticketLeaseKey(ref);
+  const owner = s.agent_id ?? (isObRepo(s.repo) ? s.branch : refKey(ref));
+  return rows.leases.some(l => (!l.expired || l.holder === owner) && (l.resource === key ||
+    (l.resource.startsWith("worktree:") && canonicalPath(l.resource.slice(9)) === canonicalPath(s.worktree))));
 }
 
-function inspector(rows: SweepRows, listed: Judged, protectedIds: Set<string>) {
+function inspector(rows: SweepRows, listed: Judged, protectedIds: Set<string>, verdicts: Map<string, Verdict>) {
   return (h: T3Thread, ancestor: boolean): string | null => {
     const byRow = rowRuleFor(h.threadId, h.title, rows);
     const byPath = worktreeRuleFor(h.worktreePath, rows);
-    if (ancestor) return byRow || byPath || protectedIds.has(h.threadId) ? null : h.threadId;
+    if (ancestor) {
+      const verdict = verdicts.get(h.threadId);
+      return byRow || byPath || protectedIds.has(h.threadId) || verdict?.kind === "kept" || verdict?.kind === "failed" ? null : h.threadId;
+    }
     if (listed.pinned) return null;
     if (byRow?.rule === "role" || titledRole(listed.title) || (listed.parentThreadId && listed.parentThreadId !== h.parentThreadId)) return null;
     const mine = rows.spinoffs.filter(s => s.t3_thread_id === h.threadId);
@@ -396,20 +402,24 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
   const threads: (Judged & { project: string })[] = await listThreads(seam, projects, { settled: false });
   const store = seam.external ? await receiptStore(seam.external, opts.receiptRoot).catch(() => null) : null;
-  const protectedIds = new Set(store?.tracked);
+  const protectedIds = new Set<string>();
+
   const listedIds = new Set(threads.map(t => t.threadId));
-  for (const id of protectedIds) {
-    if (!listedIds.has(id)) threads.push({ threadId: id, project: "T3", title: "tracked builder" });
-  }
+
   if (seam.external) {
     for (const s of rows.spinoffs) {
-      if (s.t3_thread_id && (retained(s, rows) || !store)) protectedIds.add(s.t3_thread_id);
+      if (s.t3_thread_id && (retained(s, rows) || store?.damaged(s.t3_thread_id))) protectedIds.add(s.t3_thread_id);
     }
+  }
+  for (const [id, deadline] of store?.tracked ?? []) {
+    if (deadline > nowMs) protectedIds.add(id);
+    if (protectedIds.has(id) && !listedIds.has(id)) threads.push({ threadId: id, project: "T3", title: "tracked builder" });
   }
   const verdicts = new Map<string, Verdict>();
   const parents = new Map<string, string | null>();
   for (const t of threads) {
     parents.set(t.threadId, t.parentThreadId ?? null);
+    if (t.snoozed && store?.tracked.has(t.threadId)) protectedIds.add(t.threadId);
     if (protectedIds.has(t.threadId)) {
       verdicts.set(t.threadId, { kind: "kept", keep: rowRuleFor(t.threadId, t.title, rows) ?? { rule: "row", reason: "protected builder" } });
     } else verdicts.set(t.threadId, await judge(seam, t, rows, nowMs, cutoff, parents));
@@ -453,9 +463,14 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   for (const t of threads) {
     if (!protectedIds.has(t.threadId)) continue;
     const refresh = opts.refresh;
-    if (!store || !refresh) continue;
-    const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds);
-    outcome.set(t.threadId, await snoozeBuilder({
+    const original = verdicts.get(t.threadId);
+    if (original?.kind !== "kept") continue;
+    if (!store || !refresh) {
+      original.keep.reason += ", snooze capability or receipts unavailable";
+      continue;
+    }
+    const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds, verdicts);
+    const result = await snoozeBuilder({
       store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
       inspect: (head, ancestor) => {
         if (!ancestor && t.snoozed && (!head.snoozed || Date.parse(t.snoozedUntil ?? "") !== Date.parse(head.snoozedUntil ?? ""))) return null;
@@ -463,7 +478,10 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
       },
       refresh: async () => inspect(await refresh()),
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
-    }));
+    });
+    outcome.set(t.threadId, result !== "gone" && result.action === "kept"
+      ? { ...result, rule: original.keep.rule, reason: original.keep.reason + ", " + result.reason }
+      : result);
   }
 
   const out: SweepRow[] = [];
