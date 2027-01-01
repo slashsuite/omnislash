@@ -1,9 +1,9 @@
 use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind, AstType, Comment,
-    ast::{Expression, Program, TSType},
+    ast::{Expression, FormalParameters, Program},
 };
-use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16};
+use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 use regex::Regex;
@@ -19,18 +19,35 @@ pub struct Finding {
     pub reason: &'static str,
 }
 
+impl Finding {
+    fn at_start(reason: &'static str) -> Self {
+        Self {
+            start: 0,
+            end: 0,
+            line: 1,
+            column: 1,
+            reason,
+        }
+    }
+}
+
 pub const UNSUPPORTED: &str = "unsupported file type";
 
+fn source_type(path: &Path) -> Option<SourceType> {
+    let filename = path.file_name()?.to_string_lossy();
+    let (stem, ext) = filename.rsplit_once('.')?;
+    let ext = ext.to_ascii_lowercase();
+    if stem.is_empty() {
+        // The reference treats extension-only dotfiles as JavaScript modules.
+        return oxc_span::VALID_EXTENSIONS
+            .contains(&ext.as_str())
+            .then(SourceType::mjs);
+    }
+    SourceType::from_path(format!("{stem}.{ext}")).ok()
+}
+
 pub fn supported(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| {
-        let name = name.to_string_lossy();
-        name.rsplit_once('.').is_some_and(|(_, ext)| {
-            matches!(
-                ext.to_ascii_lowercase().as_str(),
-                "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts"
-            )
-        })
-    })
+    source_type(path).is_some()
 }
 
 fn whitespace(c: char) -> bool {
@@ -46,18 +63,17 @@ const ENV: &str = "// @vitest-environment happy-dom";
 const A11Y: &str = "/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */";
 const PREFIXES: &str = "OS|PS|OB|FL|SS|TK|UI|ST|FS|HK|JH|AC|FC|OMS|TH|BL";
 
-static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
+fn reference_pattern(prefixes: &str) -> Regex {
     Regex::new(&format!(
-        r"(?-u:\b(?:(?:{PREFIXES})-[0-9]+|ob [0-9]{{3,}})\b)"
+        r"(?-u:\b(?:(?:{prefixes})-[0-9]+|ob [0-9]{{3,}})\b)"
     ))
     .unwrap()
-});
-static DOC_REF: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"(?-u:\b(?:(?:{PREFIXES}|APP|XX)-[0-9]+|ob [0-9]{{3,}})\b)"
-    ))
-    .unwrap()
-});
+}
+
+static REFERENCE: LazyLock<Regex> = LazyLock::new(|| reference_pattern(PREFIXES));
+static DOC_REF: LazyLock<Regex> =
+    LazyLock::new(|| reference_pattern(&format!("{PREFIXES}|APP|XX")));
+static VITEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.vitest\.[jt]sx?\z").unwrap());
 static TODO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^(?:TODO(?-u:\b)|todo(?-u:\b)|(?i:@todo(?-u:\b)|todo[\s\uFEFF&&[^\u0085]]*(?::|$)))",
@@ -113,14 +129,7 @@ fn directive(raw: &str, prefix: &str, header: bool, path: &Path) -> bool {
         return false;
     }
     if raw == ENV {
-        return header
-            && path
-                .file_stem()
-                .is_some_and(|s| s.to_string_lossy().ends_with(".vitest"))
-            && matches!(
-                path.extension().and_then(|s| s.to_str()),
-                Some("js" | "jsx" | "ts" | "tsx")
-            );
+        return header && VITEST.is_match(&path.to_string_lossy());
     }
     if raw == r#"/// <reference lib="dom.asynciterable" />"# {
         return header;
@@ -139,144 +148,53 @@ fn directive(raw: &str, prefix: &str, header: bool, path: &Path) -> bool {
     matches!(rule, "no-control-regex" | "react/purity")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Context {
+    List,
+    Inline,
+    Assertion,
+    Other,
+}
+
 #[derive(Default)]
-struct Owners<'a> {
-    pending: Vec<(&'a Expression<'a>, Option<AstType>, usize)>,
-    ancestors: Vec<AstType>,
-    inline_depth: usize,
+struct Positions<'a> {
+    pending: Vec<(&'a Expression<'a>, Context)>,
+    parents: Vec<Context>,
     docs: HashSet<u32>,
     jsx: HashSet<usize>,
 }
 
-impl<'a> Visit<'a> for Owners<'a> {
-    fn visit_program(&mut self, program: &Program<'a>) {
-        oxc_ast_visit::walk::walk_program(self, program);
-        while let Some((expr, parent, depth)) = self.pending.pop() {
-            self.ancestors.clear();
-            self.ancestors.extend(parent);
-            self.inline_depth = depth;
-            oxc_ast_visit::walk::walk_expression(self, expr);
-        }
+impl Positions<'_> {
+    fn parent(&self) -> Context {
+        self.parents.last().copied().unwrap_or(Context::Other)
     }
 
-    fn visit_expression(&mut self, expr: &Expression<'a>) {
-        // Expression chains can be much deeper than the native call stack.
-        self.pending.push((
-            self.alloc(expr),
-            self.ancestors.last().copied(),
-            self.inline_depth,
-        ));
-    }
-
-    fn visit_ts_type(&mut self, ty: &TSType<'a>) {
-        use AstType::*;
-        if !matches!(
-            self.ancestors.last(),
-            Some(TSAsExpression | TSTypeAssertion | TSSatisfiesExpression)
-        ) {
-            oxc_ast_visit::walk::walk_ts_type(self, ty);
-        }
-    }
-
-    fn enter_node(&mut self, node: AstKind<'a>) {
-        use AstType::*;
-        let id = node.node_id().index();
-        let kind = node.ty();
-        if kind == JSXEmptyExpression {
-            self.jsx.insert(id);
-        }
-        let parent = self.ancestors.last();
-        if self.inline_depth == 0 {
-            if kind != Elision
-                && matches!(
-                    parent,
-                    Some(
-                        Program
-                            | BlockStatement
-                            | FunctionBody
-                            | StaticBlock
-                            | ClassBody
-                            | TSInterfaceBody
-                            | TSTypeLiteral
-                            | TSModuleBlock
-                            | TSEnumBody
-                            | ObjectExpression
-                            | ObjectPattern
-                            | ArrayExpression
-                            | ArrayPattern
-                            | ArrayAssignmentTarget
-                            | ObjectAssignmentTarget
-                            | TSTupleType
-                            | TSUnionType
-                            | TSIntersectionType
-                            | TSTypeParameterDeclaration
-                    )
-                )
-                || kind == TSThisParameter
-            {
-                self.docs.insert(node.span().start);
-            }
-            match node {
-                AstKind::SwitchCase(case) => self
-                    .docs
-                    .extend(case.consequent.iter().map(|s| s.span().start)),
-                AstKind::FormalParameters(params) => {
-                    self.docs.extend(
-                        params
-                            .items
-                            .iter()
-                            .map(|p| {
-                                if p.accessibility.is_some()
-                                    || p.readonly
-                                    || p.r#override
-                                    || p.initializer.is_some()
-                                {
-                                    p.span.start
-                                } else {
-                                    p.pattern.span().start
-                                }
-                            })
-                            .filter(|&start| start != params.span.start),
-                    );
-                    if let Some(rest) = &params.rest {
-                        self.docs.insert(rest.span.start);
-                    }
-                }
-                _ => {}
+    fn parameters(&mut self, params: &FormalParameters<'_>) {
+        for param in &params.items {
+            let start = if param.has_modifier() || param.initializer.is_some() {
+                param.span.start
+            } else {
+                param.pattern.span().start
+            };
+            if start != params.span.start {
+                self.docs.insert(start);
             }
         }
-        if self.inline_depth > 0
-            || matches!(
-                kind,
-                JSXElement
-                    | JSXFragment
-                    | TemplateLiteral
-                    | TSTemplateLiteralType
-                    | TSTypeParameterInstantiation
-            )
-        {
-            self.inline_depth += 1;
+        if let Some(rest) = &params.rest {
+            self.docs.insert(rest.span.start);
         }
-        self.ancestors.push(kind);
     }
-    fn leave_node(&mut self, _: AstKind<'a>) {
-        self.ancestors.pop();
-        self.inline_depth = self.inline_depth.saturating_sub(1);
-    }
-}
 
-impl Owners<'_> {
     fn link_comments(&mut self, comments: &[Comment], source: &str) {
+        // A linked comment can itself be the target of an earlier comment.
         for c in comments.iter().rev() {
             let next = source[c.span.end as usize..].trim_start_matches(whitespace);
             let member = next
                 .strip_prefix(['|', '&'])
                 .unwrap_or(next)
                 .trim_start_matches(whitespace);
-            if [next, member]
-                .iter()
-                .any(|tail| self.docs.contains(&((source.len() - tail.len()) as u32)))
-            {
+            let linked = |tail: &str| self.docs.contains(&((source.len() - tail.len()) as u32));
+            if linked(next) || linked(member) {
                 self.docs.insert(c.span.start);
             }
         }
@@ -299,42 +217,95 @@ impl Owners<'_> {
     }
 }
 
+impl<'a> Visit<'a> for Positions<'a> {
+    fn visit_program(&mut self, program: &Program<'a>) {
+        walk::walk_program(self, program);
+        while let Some((expr, parent)) = self.pending.pop() {
+            self.parents.push(parent);
+            walk::walk_expression(self, expr);
+            self.parents.pop();
+        }
+    }
+
+    fn visit_expression(&mut self, expr: &Expression<'a>) {
+        // Long expression chains can exceed the native call stack.
+        // In an assertion only the type is inline. Its value keeps normal list positions.
+        let parent = match self.parent() {
+            Context::Assertion => Context::Other,
+            context => context,
+        };
+        self.pending.push((self.alloc(expr), parent));
+    }
+
+    fn enter_node(&mut self, node: AstKind<'a>) {
+        use AstType::*;
+        let kind = node.ty();
+        if kind == JSXEmptyExpression {
+            self.jsx.insert(node.node_id().index());
+        }
+        let parent = self.parent();
+        if matches!(parent, Context::Inline | Context::Assertion) {
+            self.parents.push(Context::Inline);
+            return;
+        }
+        if (parent == Context::List && kind != Elision) || kind == TSThisParameter {
+            self.docs.insert(node.span().start);
+        }
+        match node {
+            AstKind::SwitchCase(case) => self
+                .docs
+                .extend(case.consequent.iter().map(|s| s.span().start)),
+            AstKind::FormalParameters(params) => self.parameters(params),
+            _ => {}
+        }
+        self.parents.push(match kind {
+            Program
+            | BlockStatement
+            | FunctionBody
+            | StaticBlock
+            | ClassBody
+            | TSInterfaceBody
+            | TSTypeLiteral
+            | TSModuleBlock
+            | TSEnumBody
+            | ObjectExpression
+            | ObjectPattern
+            | ArrayExpression
+            | ArrayPattern
+            | ArrayAssignmentTarget
+            | ObjectAssignmentTarget
+            | TSTupleType
+            | TSUnionType
+            | TSIntersectionType
+            | TSTypeParameterDeclaration => Context::List,
+            JSXElement
+            | JSXFragment
+            | TemplateLiteral
+            | TSTemplateLiteralType
+            | TSTypeParameterInstantiation => Context::Inline,
+            TSAsExpression | TSTypeAssertion | TSSatisfiesExpression => Context::Assertion,
+            _ => Context::Other,
+        });
+    }
+
+    fn leave_node(&mut self, _: AstKind<'a>) {
+        self.parents.pop();
+    }
+}
+
 /// Check a source buffer without reading files or applying fixes.
 pub fn check(path: &Path, source: &str) -> Vec<Finding> {
     guard_parser(|| parse(path, source))
 }
 
 fn guard_parser(parse: impl FnOnce() -> Vec<Finding> + std::panic::UnwindSafe) -> Vec<Finding> {
-    std::panic::catch_unwind(parse).unwrap_or_else(|_| {
-        vec![Finding {
-            start: 0,
-            end: 0,
-            line: 1,
-            column: 1,
-            reason: "parser failed",
-        }]
-    })
+    std::panic::catch_unwind(parse).unwrap_or_else(|_| vec![Finding::at_start("parser failed")])
 }
 
 fn parse(path: &Path, source: &str) -> Vec<Finding> {
     let allocator = Allocator::default();
-    let ext = path.extension().unwrap_or_default().to_ascii_lowercase();
-    let normalized = path.with_extension(ext);
-    let filename = normalized.file_name().unwrap_or_default().to_string_lossy();
-    let language = if path.extension().is_none() && supported(path) {
-        // For a dotfile with no stem the reference parser defaults to a JavaScript module.
-        Ok(SourceType::mjs())
-    } else {
-        SourceType::from_path(filename.as_ref())
-    };
-    let Ok(language) = language else {
-        return vec![Finding {
-            start: 0,
-            end: 0,
-            line: 1,
-            column: 1,
-            reason: UNSUPPORTED,
-        }];
+    let Some(language) = source_type(path) else {
+        return vec![Finding::at_start(UNSUPPORTED)];
     };
     let parsed = Parser::new(&allocator, source, language).parse();
     let lines: Vec<_> = std::iter::once(0)
@@ -369,18 +340,23 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
         }
         return findings;
     }
+
     if parsed.fatal_error {
-        report(Span::default(), "parser failed");
-        return findings;
+        return vec![Finding::at_start("parser failed")];
     }
-    let mut owners = Owners::default();
-    if parsed.program.comments.iter().any(Comment::is_block) {
-        owners.visit_program(&parsed.program);
-        owners.link_comments(&parsed.program.comments, source);
+
+    let mut positions = Positions::default();
+    let comments = &parsed.program.comments;
+    if comments
+        .iter()
+        .any(|c| c.is_jsdoc() || c.span.source_text(source) == A11Y)
+    {
+        positions.visit_program(&parsed.program);
+        positions.link_comments(comments, source);
     }
     let mut header = true;
     let mut previous = 0;
-    for c in &parsed.program.comments {
+    for c in comments {
         let start = c.span.start as usize;
         header &= source[previous..start].trim_matches(whitespace).is_empty();
         previous = c.span.end as usize;
@@ -394,7 +370,7 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
             continue;
         }
         let allowed = if c.is_block() {
-            owners.allows(c, raw, source)
+            positions.allows(c, raw, source)
         } else {
             directive(raw, prefix, header, path)
         };

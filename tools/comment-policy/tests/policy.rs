@@ -143,13 +143,17 @@ fn issue_urls() {
 
 #[test]
 fn suppressions_are_not_a_bypass() {
-    cases(
-        "x.tsx",
-        &[
-            "const x = <div>{/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}<div /></div>",
-        ],
-        0,
-    );
+    let pair = "/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */";
+    for template in [
+        "const x = <div>{@}<div /></div>",
+        "x as {[<div>{@}</div>]: string}",
+        "x satisfies {[<div>{@}</div>]: string}",
+        "<div>{x as {[<div>{@}</div>]: string}}</div>",
+        "`${x as {[<div>{@}</div>]: string}}`",
+    ] {
+        cases("x.tsx", &[&template.replace('@', pair)], 0);
+        cases("x.tsx", &[&template.replace('@', "/* ordinary */")], 1);
+    }
     cases(
         "x.ts",
         &[
@@ -163,7 +167,7 @@ fn suppressions_are_not_a_bypass() {
         &[
             "f(); // @ts-expect-error explanation",
             "f();\n/// <reference lib=\"dom.asynciterable\" />",
-            "/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */",
+            pair,
             "// @ts-expect-error",
             "// @ts-expect-error ---",
             "// @ts-ignore why",
