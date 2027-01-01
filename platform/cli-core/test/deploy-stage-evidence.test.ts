@@ -275,6 +275,7 @@ Type=notify
 NotifyAccess=main
 User=omnislash-reader
 Group=omnislash-publisher
+SupplementaryGroups=systemd-journal
 WorkingDirectory=/
 ExecStart=/usr/bin/env -i NOTIFY_SOCKET=\${NOTIFY_SOCKET} /usr/bin/python3 -I -B /${lib}/evidence/supervisor.py
 Restart=no
@@ -294,7 +295,8 @@ RestrictAddressFamilies=AF_UNIX
 ReadWritePaths=/run/omnislash-evidence /var/lib/omnislash-deploy-decisions
 InaccessiblePaths=-/etc/omnislash-publisher -/run/omnislash-publisher -/var/lib/omnislash-publisher-intents
 InaccessiblePaths=-/opt/omnislash -/var/lib/omnislash -/var/lib/omnislash-ci-deploy -/var/lib/omnislash-deploy-evidence
-InaccessiblePaths=-/run/log/journal -/var/log/journal -/run/systemd/journal
+ReadOnlyPaths=-/run/log/journal -/var/log/journal
+InaccessiblePaths=-/run/systemd/journal
 `);
   const original = readFileSync(join(deploy, unit), "utf8");
   writeFileSync(join(system, unit), original.replace(/^ExecStart=.*$/m, "ExecStart=/usr/bin/true"));
