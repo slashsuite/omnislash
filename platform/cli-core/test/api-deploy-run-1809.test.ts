@@ -3,7 +3,7 @@
 // Hermetic: the client goes through a stub transport, the server's systemctl is a fake, and ssh is a fake. Nothing
 // reaches systemd or the network. The script's half of the pin is driven for real in ob-deploy-pin-1534.test.ts.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, statSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
@@ -173,7 +173,7 @@ describe("the server: POST /deploys/run", () => {
 	});
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	function api(opts: { state?: string; start?: DeployCommandResult; enabled?: boolean; store?: Store; target?: string } = {}) {
+	function api(opts: { state?: string; queued?: () => Promise<void>; start?: DeployCommandResult; enabled?: boolean; store?: Store; target?: string } = {}) {
 		return createObApi({
 			store: async () => opts.store ?? ({} as Store),
 			token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
@@ -186,6 +186,7 @@ describe("the server: POST /deploys/run", () => {
 				run: async (argv) => {
 					ran.push([...argv]);
 					if (argv[1] === "is-active") return { code: 3, stdout: `${opts.state ?? "inactive"}\n`, stderr: "" };
+					await opts.queued?.();
 					return opts.start ?? { code: 0, stdout: "", stderr: "" };
 				},
 			},
@@ -276,5 +277,94 @@ describe("the server: POST /deploys/run", () => {
 			await store.close();
 			await lease.release();
 		}
+	});
+	const full = "a".repeat(40);
+	const header = "X-Omnislash-Deploy-Request";
+	function correlated(id: string, body: unknown = { sha: full }, token = TOKEN) {
+		const req = post(body, token);
+		req.headers.set(header, id);
+		return req;
+	}
+
+	test("only one authorized UUID with a full unambiguous pin may dispatch", async () => {
+		const id = crypto.randomUUID();
+		for (const body of [String.fromCharCode(11) + JSON.stringify({ sha: full }), `{"sha":"${full}","sha":"${full}"}`]) {
+			const req = correlated(id);
+			expect((await api()(new Request(req.url, { method: "POST", headers: req.headers, body }))).status).toBe(400);
+		}
+		const duplicate = correlated(id);
+		duplicate.headers.append(header, id);
+		for (const req of [duplicate, correlated(""), correlated("invalid"), correlated(id.toUpperCase()),
+			correlated(id, {}), correlated(id, { sha: SHA }), correlated(id, { sha: full, requestId: id })]) {
+			expect((await api()(req)).status).toBe(400);
+		}
+		expect((await api()(correlated(id, { sha: full }, "wrong"))).status).toBe(401);
+		expect(ran).toEqual([]);
+		expect((await api({ state: "activating" })(correlated(id))).status).toBe(409);
+		expect(readdirSync(dir)).toEqual([]);
+	});
+
+	test("serialized starts protect pending requests and permanently claim the UUID", async () => {
+		const id = crypto.randomUUID();
+		const handle = api();
+		const responses = await Promise.all([handle(correlated(id)), handle(correlated(crypto.randomUUID()))]);
+		expect(responses.map(r => r.status)).toEqual([200, 409]);
+		expect((await handle(post({}))).status).toBe(409);
+		const claim = join(dir, "deploy-claims", id);
+		for (const file of [claim, requestFile]) {
+			expect(statSync(file).mode & 0o777).toBe(0o600);
+			expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1, requestId: id, sha: full });
+		}
+		expect(statSync(join(dir, "deploy-claims")).mode & 0o777).toBe(0o700);
+		rmSync(requestFile);
+		expect((await api()(correlated(id, { sha: "b".repeat(40) }))).status).toBe(409);
+		expect(existsSync(requestFile)).toBe(false);
+		writeFileSync(requestFile, "{");
+		expect((await handle(post({}))).status).toBe(409);
+		expect(readFileSync(requestFile, "utf8")).toBe("{");
+		expect(ran.filter(args => args[1] !== "is-active")).toHaveLength(1);
+	});
+
+	test("a lost start result cannot supersede a queued candidate decision", async () => {
+		const lease = await leaseRealPgDb();
+		const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+		try {
+			for (const mode of ["timeout", "error", "exception"]) {
+				const id = crypto.randomUUID();
+				const handle = api({ store, start: { code: mode === "timeout" ? 0 : 1, timedOut: mode === "timeout", stdout: "", stderr: "private" },
+					queued: async () => {
+						rmSync(requestFile);
+						await recordDeploy(store, { target: "omnislash", host: "fixture", unit: "omnislash-api.service", sha: full, result: "ok" });
+						if (mode === "exception") throw Error("private");
+					} });
+				const res = await handle(correlated(id));
+				expect(res.status).toBe(409);
+				expect(await res.text()).toContain("deployment unresolved");
+				expect((await listDeploys(store))[0]).toMatchObject({ sha: full, result: "ok" });
+				expect(existsSync(join(dir, "deploy-claims", id))).toBe(true);
+			}
+		} finally {
+			await store.close();
+			await lease.release();
+		}
+	});
+
+	test("failure between durable claim and request publication consumes the identity", async () => {
+		const id = crypto.randomUUID();
+		// Only the temporary name with the random suffix exceeds the filesystem component limit.
+		requestFile = join(dir, "x".repeat(250));
+		expect((await api()(correlated(id))).status).toBe(409);
+		expect(existsSync(requestFile)).toBe(false);
+		expect(JSON.parse(readFileSync(join(dir, "deploy-claims", id), "utf8"))).toMatchObject({ requestId: id, sha: full });
+		requestFile = join(dir, "deploy-request");
+		expect((await api()(correlated(id))).status).toBe(409);
+		expect(ran).toEqual([["systemctl", "is-active", "omnislash-deploy.service"]]);
+	});
+
+	test("interruption after publication preserves both files", async () => {
+		const id = crypto.randomUUID();
+		const res = await api({ queued: async () => { throw Error(); } })(correlated(id));
+		expect(res.status).toBe(409);
+		expect(readFileSync(requestFile, "utf8")).toBe(readFileSync(join(dir, "deploy-claims", id), "utf8"));
 	});
 });

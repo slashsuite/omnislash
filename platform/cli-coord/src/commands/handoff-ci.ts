@@ -22,6 +22,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { titleReplacement } from "./handoff-title.ts";
 
 type ShResult = { ok: boolean; err: string; out?: string };
 type ShFn = (cmd: string[], cwd?: string, timeoutMs?: number) => ShResult;
@@ -163,11 +164,12 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
         "`--ci-unchecked '<why>'` hands off and records the reason on the ticket and in the readying note.",
       ].join("\n"),
     );
-  const r = input.sh(
+  const list = () => input.sh(
     ["gh", "pr", "list", "--head", input.branch, "--state", "open", "--json", "number,url,headRefOid,baseRefName,mergeable,statusCheckRollup"],
     input.worktree,
     30_000,
   );
+  const r = list();
   if (!r.ok) {
     // Only a successful, empty list proves there is no open PR; any gh failure is a failed read.
     throw cannot(`gh pr list failed (${(r.err ?? "").trim().split("\n")[0] || "no output"})`);
@@ -183,7 +185,10 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
   }
   if (prs.length === 0) return noPr(input, fail, cannot);
   // `gh pr list --head` matches by branch name, so more than one open PR can come back: every one must pass.
-  const results = prs.map((pr) => checkPr(pr, input, fail, cannot));
+  const results = prs.map((pr) => checkPr(pr, input, fail, cannot, () => {
+    const fresh = list();
+    return fresh.ok ? JSON.parse(fresh.out ?? "") : null;
+  }));
   // One PR reports its own line; several report each, so the trail never names just the first.
   const urls = [...new Set(prs.map((pr) => pr.url).filter(isHandoffPrUrl))];
   const links = urls.length ? { pr_urls: urls } : {};
@@ -216,6 +221,7 @@ function checkPr(
   input: HandoffCiInput,
   fail: (message: string) => Error,
   cannot: (reason: string) => Error,
+  reread: () => unknown,
 ): HandoffCiResult {
   const n = pr.number ?? 0;
   const prHead = String(pr.headRefOid ?? "");
@@ -241,6 +247,11 @@ function checkPr(
   const withOwed = (r: HandoffCiResult): HandoffCiResult =>
     owed.length === 0 ? r : { ...r, line: [r.line, ...owed].filter(Boolean).join("; "), owed };
   const failing = rollup.filter((c) => c.state === "fail");
+  const only = failing.length === 1 ? failing[0] : undefined;
+  if (only?.name === "title" && only.detail === "cancelled" && !rollup.some(c => c.state === "pending")) {
+    const evidence = titleReplacement(input, pr, reread);
+    if (evidence) return withOwed({ kind: "checked", line: ciLine(rollup.map(c => c === only ? { ...c, detail: evidence } : c), prHead) });
+  }
   if (failing.length > 0) {
     throw fail(
       [

@@ -17,6 +17,15 @@
 // never starts a cluster. A single file run in those projects pays the build too, which is the price of the build being setup: at idle it is
 // about a second, and the alternative is a test's 5 s holding a number that belongs to the machine.
 import { leaseRealPgDb } from "./real-schema.ts";
+import { runnerProgress } from "./stall-observer.ts";
 
-const lease = await leaseRealPgDb();
-await lease.release();
+runnerProgress("enter");
+try {
+  const lease = await leaseRealPgDb();
+  runnerProgress("acquired");
+  await lease.release();
+  runnerProgress("ready");
+} catch (error) {
+  runnerProgress("error");
+  throw error;
+}

@@ -80,10 +80,7 @@ def main():
     try:
         if len(sys.argv) != 1:
             raise ValueError
-        # DynamicUser may expose the state directory via this systemd link.
-        private = "/var/lib/private/omnislash-deploy-evidence"
-        path = private if os.path.islink(STATE) and os.path.realpath(STATE) == private else STATE
-        capture(os.environ, path)
+        capture(os.environ, STATE)
     except Exception:
         print("Cannot record deployment manager exit", file=sys.stderr)
         return 1

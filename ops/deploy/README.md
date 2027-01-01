@@ -65,11 +65,56 @@ systemd-run --wait --pipe --collect -p User=omnislash -p Group=omnislash \
 
 Only after cutover checks pass, run `systemctl enable --now omnislash-ci-deploy.timer`. Each minute the listener checks current main. A served or reserved tip costs no REST calls. For an unserved new SHA it verifies the newest matching push twice, regardless of CI status or conclusion. Missing runs, superseded tips and transient errors defer two minutes, invalid evidence ten minutes and GitHub 403/429 one hour across tips. Quiet ticks exit zero. Configuration and state errors fail the check.
 
-Keep `/var/lib/omnislash-ci-deploy` intact across upgrades and rollback. Under the same lock both modes persist a file named by full SHA before POST. Version 1 JSON stores sha, UTC time, source (push or manual), runId and attempt (both null for manual), and state (intent or accepted). Older SHA-run-attempt files and interrupted writes also block dispatch. Only curl 6 or 7 or the API's explicit busy conflict permits a fresh check and retry. Acceptance proves dispatch only.
+Keep `/var/lib/omnislash-ci-deploy` intact across upgrades and rollback. Under the same lock both modes persist a file named by full SHA before POST. Version 1 JSON stores requestId (a fresh lowercase UUID v4), sha, UTC time, source (push or manual), runId and attempt (both null for manual), and state (intent or accepted). Older SHA-run-attempt files and interrupted writes also block dispatch. Only curl 6 or 7 or the API's explicit busy conflict permits a fresh check and retry. Acceptance proves dispatch only.
 
 Inspect `journalctl -u omnislash-ci-deploy.service -u omnislash-deploy.service`, pending requests and `ob deploy status --json`. For uncertain starts, lost responses or rollback stop automation, preserve evidence and investigate. Never clear a reservation or rerun CI to bypass it, even if main returns to that SHA. Follow the reviewed main revert procedure above for a failed revision.
 
 To stop or roll back, run `systemctl disable --now omnislash-ci-deploy.timer`, wait for both oneshots to finish and check status. Restore saved listener files and config or remove only these listener files, then reload systemd. Leave durable state in place. This does not undo a deployment or database change.
+
+### Stage evidence for offline verification
+
+From a trusted reviewed checkout, use Bash and Python 3 to stage a new directory under a private parent you own. Keep both trees and their ancestors under trusted control throughout staging and verification. Use absolute destinations without symlinks or dot components. The command never installs files or starts services.
+
+```sh
+parent=$(mktemp -d) || exit 1
+ops/deploy/stage-evidence.sh "$parent/bundle" || exit 1
+```
+
+Require a successful exit and the final `SHA256SUMS`. Leave a failed tree aside and retry with a fresh destination. Independently compare the complete inventory and file bytes against these sources in a trusted checkout of the reviewed revision, relative to `ops/deploy`.
+
+| Source | Bundle destination |
+| --- | --- |
+| `evidence/manager-exit.py` | `usr/local/lib/omnislash-deploy/manager-exit.py` |
+| `evidence/bridge.py`, `evidence/listener_source.py`, `evidence/manager_source.py`, `evidence/mediated.py`, `evidence/operator.py`, `evidence/reader_input.py`, `evidence/reconcile.py`, `evidence/supervisor.py` | Same names under `usr/local/lib/omnislash-deploy/evidence/` |
+| `publisher/bridge.ts`, `publisher/client.py`, `publisher/github.ts`, `publisher/github_http.py`, `publisher/operator.ts`, `publisher/signer.ts`,  `publisher/publisher.ts`, `publisher/runner.ts` | Same names under `usr/local/lib/omnislash-deploy/publisher/` |
+| `evidence/omnislash-deploy-evidence@.service` | `etc/systemd/system/omnislash-deploy-evidence@.service` |
+| `evidence/omnislash-deploy-reader.service` | `etc/systemd/system/omnislash-deploy-reader.service` |
+| `evidence/manager.conf` | `etc/systemd/system/omnislash-deploy.service.d/manager.conf` |
+
+Require only the twenty regular files above, their directories and the root manifest. Reject links, missing or extra entries (including hidden files and empty directories), and modes other than 0755 for directories and 0644 for files. Recompute the manifest from the reviewed bytes in C order by destination path. Require exactly twenty LF-terminated lines, each with a lowercase SHA-256 digest, two spaces and the relative destination. Then run `(cd "$parent/bundle" && sha256sum -c SHA256SUMS)`. Checksums alone cannot detect extras or establish provenance. Offline verification leaves ownership, service access, journal delivery and publication untested.
+
+Staging the [offline reconciliation library](evidence/README.md#offline-mediated-reconciliation) supplies no caller or launch authority. The supervisor still runs the direct operator with pipes and an empty environment.
+
+The [publisher command](publisher/README.md), local channel and [isolated evidence reader](evidence/README.md#inactive-isolated-reader) are staged only. Keep them inactive. The [guarded reader unit](evidence/README.md#inactive-local-channel) is for disposable bundles only. Never install it or supply `/etc/omnislash-reader/approved`. Before any future installation or start, follow the [recorder preflight](evidence/README.md#recorder-preflight). Verify the dedicated local static `omnislash-recorder` user and group and direct `/var/lib/omnislash-deploy-evidence` state. Stop on legacy links or incompatible ownership or modes before systemd can change them. Migration, reader service setup and cross-user access require separate work.
+
+### Private deployment evidence
+
+Keep automatic dispatch disabled pending coordinated cutover. Stop the listener and wait for both services to finish. Reconcile all claims and pending files before proceeding. Install the backward-compatible service reader first, then the authenticated API, then the sender last. Never downgrade a reader while correlated requests may exist. Direct SSH is operator-only with the listener stopped, both services idle and no pending request. It can replace the request file.
+
+Both listener modes send one private `X-Omnislash-Deploy-Request` header with the reservation UUID and only the full lowercase sha in the JSON body. Under `/var/lib/omnislash` the API first persists `deploy-claims/<uuid>`, then atomically publishes `deploy-request`. Both hold exactly version 1, requestId and sha. Preserve claims indefinitely, including after uncertain starts. A claim alone consumes the ID. A pending malformed or correlated request blocks replacement. Plain empty and abbreviated pin files still work. On ambiguous starts never retry or fall back to SSH.
+
+Under the deploy lock the service consumes a valid request and writes `deploy-results/<uuid>.json` once (0700 directory, 0600 files). Version 1 identifies requestId, invocationId, target omnislash, unit omnislash-deploy.service, requestedSha, resolvedSha, verified servingSha, start and finish times and intended exit. Candidate and recovery each carry sha, build, decisionAt, journey, recording and journey timestamps. Null means unknown or unattempted. A missing or invalid report counts as missing evidence even if an error was recorded. Recovery can be none, unsafe, failed, checkout only or verified. Only verified recovery proves restored service and smoke.
+
+Check the unit journal for the receipt's exact systemd invocation (`journalctl -u omnislash-deploy.service _SYSTEMD_INVOCATION_ID=<invocationId>`). Require the literal message `deploy-complete request=<uuid> exit=<exit>` emitted after file and directory sync. Independently verify normal termination and actual exit for that invocation in systemd records. Use `systemctl show omnislash-deploy.service -p InvocationID -p ExecMainCode -p ExecMainStatus` only if the invocation still matches. Keep journal and receipt evidence private.
+
+| Evidence | Decision |
+| --- | --- |
+| Missing or ambiguous reservation, old reservation without ID, intent only, mismatched UUID or pin, missing receipt, missing completion message, mismatched invocation or actual exit | Unresolved. A file can appear before acceptance or survive failed directory sync. Preserve evidence and investigate. |
+| Accepted exact reservation and all confirmations above, exit 0, outcome pass, requested, resolved, candidate and serving SHA identical, build pass and fresh recorded passing candidate journey | Verified pass |
+| Same confirmations, exit 3 and stale outcome | Refused even when the unit reports success |
+| Same confirmations, exit 1 | Failed or unverified. Inspect candidate separately from restoration. A confirmed failure stands even if recording failed or recovery passed. |
+
+Lock contention, early setup failure and interruption can leave no receipt. Publication failure exits 1 without a completion message or extra rollback. Never derive completion from the latest row, served marker or unit success alone. The CI publisher and live verification remain separate rollout steps.
 
 ### Manual fallback with the listener stopped
 

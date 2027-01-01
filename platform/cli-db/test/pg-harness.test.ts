@@ -370,7 +370,15 @@ test("activity counts isolate active database creation from unrelated and stale 
 test.skipIf(process.platform !== "linux")("observer deadlines, bounded history and disarm with a controlled boot clock", () => {
   // Advance only when the child would wait for input. Keep stderr delivery real.
   const clock = `
-import time, select
+import time, select, os
+real_write = os.write
+def write(fd, line):
+    if line.startswith(b"pg-progress "):
+        if short:
+            return real_write(fd, line[:12])
+        raise OSError()
+    return real_write(fd, line)
+os.write = write
 now = 0
 time.clock_gettime = lambda _: now
 real_select = select.select
@@ -394,7 +402,7 @@ select.select = advance
       return line.length;
     });
     const frames = [
-      [process.pid, 0, null, null, summary, phase, schedules[phase]],
+      [process.pid, 0, null, null, summary, phase, schedules[phase], true],
       ...Array.from({ length: 45 }, (_, i) => [i, "slotConnect", "begin", null, i]),
       [46, "canary", "begin", null, 46],
       [47, "connect", "canary", null, 47],
@@ -402,13 +410,13 @@ select.select = advance
       ...(complete ? [[complete, "complete", "end", null, null]] : []),
       ...(overlap ? [[complete, "document", 3000]] : []),
     ];
-    const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + (complete ? `\nnow = ${complete / 1000}\n` : "") + observer], {
+    const child = Bun.spawnSync(["/usr/bin/python3", "-I", "-S", "-c", clock + (overlap ? "\nshort = True\n" : "\nshort = False\n") + (complete ? `\nnow = ${complete / 1000}\n` : "") + observer], {
       stdin: Buffer.from(frames.map((f) => JSON.stringify(f)).join("\n") + "\n"),
     });
     jest.advanceTimersByTime(250);
     stop();
     expect(child.exitCode).toBe(0);
-    expect(readFileSync(summary, "utf8")).toBe(child.stderr.toString());
+    expect(readFileSync(summary, "utf8")).toBe((overlap ? "pg-progress \n" : "") + child.stderr.toString());
     const times = child.stderr.toString().split("\n").filter(Boolean).map((line) => {
       expect(line).not.toContain("canary");
       expect(line.length).toBeLessThanOrEqual(4095);
@@ -469,4 +477,65 @@ test.skipIf(process.platform !== "linux")("a fast migration hands observation to
   expect(child.exitCode).toBe(0);
   expect(child.stdout.toString().trim()).toBe("1\n0");
   expect(child.stderr.toString()).toBe("");
+});
+
+test.skipIf(process.platform !== "linux")("observer startup, reuse, failures and bounded runner output stay anonymous", () => {
+  const root = mkdtempSync(join(tmpdir(), "pg-progress-"));
+  const summary = join(root, "summary");
+  const module = import.meta.resolve("../../../apps/cli/test/pg/stall-observer.ts");
+  try {
+    writeFileSync(summary, "");
+    const child = Bun.spawnSync([process.execPath, "-e", `
+      import { observe, observeLease, runnerProgress } from ${JSON.stringify(module)};
+      import { readFileSync } from "node:fs";
+      const path = process.env.GITHUB_STEP_SUMMARY;
+      const now = performance.now.bind(performance);
+      let calls = 0;
+      performance.now = () => now() + 100 * calls++;
+      observe()();
+      performance.now = now;
+      const spawn = Bun.spawn;
+      Bun.spawn = () => { throw Error("canary"); };
+      observe()();
+      Bun.spawn = () => ({
+        unref() {}, exited: Promise.resolve(1),
+        stdin: { write() { throw Error("canary"); }, end() {} },
+      });
+      await observe()();
+      Bun.spawn = (args, opts) => {
+        args[4] = args[4].replace("if not -35 <= elapsed() < limit:", "if True:");
+        return spawn(args, opts);
+      };
+      await observe()();
+      let proc;
+      Bun.spawn = (...args) => proc = spawn(...args);
+      const finish = observe();
+      for (let i = 0; i < 200 && !readFileSync(path, "utf8").includes("ready"); i++) await Bun.sleep(10);
+      observe()();
+      const release = await observeLease("document");
+      await release();
+      await finish();
+      const stop = await observeLease("document");
+      proc.kill("SIGKILL");
+      await proc.exited;
+      await stop();
+      for (let i = 0; i < 8000; i++) runnerProgress("test");
+    `], { env: {
+      PATH: process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash",
+      GITHUB_STEP_SUMMARY: summary, MOON_PROJECT_ID: "cli-db", MOON_TASK_ID: "test", MOON_TARGET: "cli-db:test",
+    } });
+    expect(child.stderr.toString()).toBe("");
+    expect(child.exitCode).toBe(0);
+    const lines = readFileSync(summary, "utf8").trimEnd().split("\n");
+    const events = lines.filter(line => line.startsWith("pg-progress observer "));
+    expect(events.map(line => line.split(" ")[2]).filter(event => event !== "ready")).toEqual([
+      "attempt", "clock", "attempt", "spawn", "attempt", "pipe", "attempt", "clock", "attempt", "attempt", "busy",
+      "reuse", "disarm", "disarm", "attempt", "exit",
+    ]);
+    expect(events).toContain("pg-progress observer ready");
+    expect(lines.at(-1)).toMatch(/^pg-progress runner exhausted \d+$/);
+    expect(lines.filter(line => line.includes("runner")).join("\n").length + 1).toBeLessThanOrEqual(128 * 1024);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

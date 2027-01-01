@@ -1999,7 +1999,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
   const check = (name: string, status: string, conclusion: string) => ({ __typename: "CheckRun", name, status, conclusion, detailsUrl: `https://github.com/o/r/actions/runs/${name}` });
 
   /** A launched personal row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
-  function setup(ghOut: string | { err: string }) {
+  function setup(ghOut: string | { err: string } | ((cmd: string[]) => string)) {
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-"));
     const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal" });
     const s = stub({
@@ -2009,7 +2009,8 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       "GET /items/2044": { item: { id: "2044", tags: [] } },
     });
     const restore = __setSh((cmd) => {
-      if (cmd[0] === "gh") return typeof ghOut === "string" ? { ok: true, err: "", out: ghOut } : { ok: false, err: ghOut.err, out: "" };
+      if (cmd[0] === "gh" && typeof ghOut === "function") return { ok: true, err: "", out: ghOut(cmd) };
+      if (cmd[0] === "gh" && typeof ghOut !== "function") return typeof ghOut === "string" ? { ok: true, err: "", out: ghOut } : { ok: false, err: ghOut.err, out: "" };
       if (cmd.includes("--porcelain")) return { ok: true, err: "", out: "" };
       if (cmd.join(" ").includes("rev-parse --verify")) return { ok: true, err: "", out: `${HEAD}\n` };
       return { ok: true, err: "", out: "State: landable\n" };
@@ -2017,6 +2018,55 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
     return { s, wt, restore };
   }
   const posted = (s: Stub) => s.calls.some((c) => c.url.endsWith("/spinoffs/ready"));
+
+  test("API handoff posts both title jobs only for a verified concurrency cancellation", async () => {
+    const repo = { id: 12, full_name: "slashsuite/omnislash" };
+    const web = "https://github.com/" + repo.full_name;
+    const root = "repos/" + repo.full_name + "/";
+    const pull = { number: 431, state: "open", mergeable: true, merged: false, html_url: web + "/pull/431", head: { ref: "2044", sha: HEAD, repo }, base: { ref: "main", repo } };
+    const replies = new Map<string, unknown>([["pulls/431", pull]]);
+    const runs = [1, 2, 3].map(id => {
+      const name = id === 3 ? "gate" : "title";
+      const workflow = id === 3 ? "ci" : "pr-title";
+      const common = { status: "completed", head_sha: HEAD, conclusion: id === 1 ? "cancelled" : "success" };
+      const run = { ...common, id, name: workflow, path: ".github/workflows/" + workflow + ".yml", workflow_id: id === 3 ? 12 : 440512187,
+        run_number: id, run_attempt: 1, head_branch: pull.head.ref, repository: repo, head_repository: repo, pull_requests: [pull],
+        event: "pull_request", check_suite_id: id + 20, created_at: `2026-01-01T00:00:0${id}Z` };
+      const jobId = id + 10;
+      const detailsUrl = web + "/actions/runs/" + id + "/job/" + jobId;
+      const completedAt = `2026-01-01T00:00:1${id}Z`;
+      const identity = { ...common, name, id: jobId, started_at: run.created_at, completed_at: completedAt };
+      const job = { ...identity, run_id: id, run_attempt: 1, head_branch: pull.head.ref, workflow_name: workflow,
+        html_url: detailsUrl, check_run_url: "https://api.github.com/" + root + "check-runs/" + jobId };
+      replies.set("actions/runs/" + id, run);
+      replies.set("actions/jobs/" + jobId, job);
+      replies.set("actions/runs/" + id + "/jobs?filter=all&per_page=100", { total_count: 1, jobs: [job] });
+      replies.set("check-runs/" + jobId, { ...identity, details_url: detailsUrl, check_suite: { id: run.check_suite_id },
+        app: { id: 15368 }, pull_requests: [pull], output: { annotations_count: id === 1 ? 1 : 0 } });
+      return { run, row: { ...check(name, "COMPLETED", common.conclusion.toUpperCase()), detailsUrl, startedAt: identity.started_at, completedAt, workflowName: workflow } };
+    });
+    replies.set("actions/workflows/pr-title.yml/runs?event=pull_request&head_sha=" + HEAD + "&per_page=100",
+      { total_count: 2, workflow_runs: runs.slice(0, 2).map(r => r.run) });
+    const list = prList(runs.map(r => r.row)).replace("github.com/o/r/", "github.com/" + repo.full_name + "/");
+    for (const manual of [true, false]) {
+      const message = manual ? "Cancelled" : `Canceling since a higher priority waiting request for pr-title-${pull.number} exists`;
+      replies.set("check-runs/11/annotations?per_page=100", [{ message, path: ".github", annotation_level: "failure" }]);
+      const { s, wt, restore } = setup(cmd => cmd[1] === "pr" ? list : "HTTP/2.0 200 OK\n\n" + JSON.stringify(replies.get(cmd.at(-1)!.slice(root.length))));
+      try {
+        const result = await runCli(freshDbPath(), ["spinoff", "handoff", pull.head.ref], api(s));
+        expect(posted(s)).toBe(!manual);
+        if (manual) expect(result.err).toContain("title: cancelled");
+        else {
+          expect(result.code).toBe(0);
+          const body = s.bodies[s.calls.findIndex(c => c.url.endsWith("/spinoffs/ready"))]!;
+          expect(String(body.note)).toContain("title cancelled 1/11 superseded by 2/12");
+        }
+      } finally {
+        restore();
+        rmSync(wt, { recursive: true, force: true });
+      }
+    }
+  });
 
   test("a pending check is refused before the stamp: nothing is POSTed to /spinoffs/ready", async () => {
     const { s, wt, restore } = setup(prList([check("gate", "IN_PROGRESS", "")]));

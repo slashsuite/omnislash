@@ -15,7 +15,7 @@ function fixture() {
     workflow_id: 422445647, path: ".github/workflows/ci.yml", event: "push",
     head_branch: "main", repository: repo, head_repository: repo };
   const f = { dir, change: {}, serve: false, count: undefined as number | undefined, crash: false, origin: "https://api.test:5050", resolve: "api.test:5050:127.0.0.1",
-    run, runs: [run], tip: sha, tips: [] as string[], posts: [] as string[],
+    ids: [] as string[], run, runs: [run], tip: sha, tips: [] as string[], posts: [] as string[],
     requests: [] as string[], response: { code: 0, out: '{"kicked":true}\n200' },
     now: 10000000, status: 200,
     tick(argv: string[] = []) {
@@ -29,7 +29,10 @@ function fixture() {
         expect(args).not.toContain("--location");
         if (url === "https://api.test:5050/api/ob/deploys/run") {
           expect(args).toContain("api.test:5050:127.0.0.1");
-          expect(input).toBe("Authorization: Bearer private-canary\n");
+          const intent = JSON.parse(readFileSync(dir + "/" + f.tip, "utf8"));
+          expect(intent.requestId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+          expect(input).toBe("Authorization: Bearer private-canary\nX-Omnislash-Deploy-Request: " + intent.requestId + "\n");
+          f.ids.push(intent.requestId);
           f.posts.push(JSON.parse(args[args.indexOf("--data") + 1]!).sha);
           expect(JSON.parse(readFileSync(dir + "/" + f.tip, "utf8"))).toMatchObject({
             version: 1, sha: f.tip, state: "intent", time: new Date(f.now).toISOString(),
@@ -209,7 +212,7 @@ for (const args of [manual, []]) {
     using f = fixture();
     f.tick(args);
     expect(f.requests).toHaveLength(args.length ? 0 : 2);
-    expect(JSON.parse(readFileSync(f.dir + "/" + sha, "utf8")).state).toBe("accepted");
+    expect(JSON.parse(readFileSync(f.dir + "/" + sha, "utf8"))).toMatchObject({ state: "accepted", requestId: f.ids[0] });
     f.tick(args.length ? [] : manual);
     expect(f.posts).toEqual([sha]);
   });
@@ -302,4 +305,16 @@ test("malformed marker and cooldown fail closed", () => {
     expect(() => f.tick(manual)).toThrow();
     expect(f.posts).toEqual([]);
   }
+});
+
+test("same pin after definite busy gets a fresh identity, lost reply retains intent", () => {
+  using f = fixture();
+  f.response.out = JSON.stringify({ error: { message: "a live deploy is already running; run this again after it finishes (ob deploy status)" } }) + "\n409";
+  f.tick();
+  f.response.code = 28;
+  f.later();
+  expect(new Set(f.ids).size).toBe(2);
+  expect(JSON.parse(readFileSync(f.dir + "/" + sha, "utf8"))).toMatchObject({ requestId: f.ids[1], state: "intent" });
+  f.later();
+  expect(f.posts).toHaveLength(2);
 });
