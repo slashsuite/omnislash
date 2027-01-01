@@ -133,12 +133,7 @@ export {
 } from "./help.ts";
 import { emptyCommandPlugins, loadCommandPlugins, movedCommandHint, type CommandPluginRegistry } from "./command-plugins.ts";
 
-/**
- * The ONE flag table `parseArgs` reads. Exported (#1301) so the flag-drift backstop can assert that
- * every flag `HELP` names is in it: the help text and this table are two places that must agree, and
- * until 1301 nothing checked that they did.
- */
-export const FLAGS = {
+const coreFlags = {
   json: { type: "boolean" },
   quiet: { type: "boolean", short: "q" },
   table: { type: "boolean" },
@@ -517,6 +512,9 @@ export const FLAGS = {
   runs: { type: "string" },
 } as const;
 
+// Flag-drift checks all documented options, including those parsed before plugin loading.
+export const FLAGS = { ...coreFlags, synthetic: { type: "boolean" } } as const;
+
 function requireApi(): never {
   throw new AppError("Signed-in commands require API mode");
 }
@@ -657,17 +655,19 @@ function openForPathResolution(dbPath: string): Database {
   }
 }
 
-/**
- * OS-290: the command word, found before the strict parse so a core command never imports a plugin. Read
- * against the core FLAGS, so a core value flag before the word (`--db <path>`) is skipped. Plugin flags
- * come after the word. Undefined for a bare `ob` or `ob --help`.
- */
-function commandWord(argv: string[]): string | undefined {
+// Resolve positionals before plugin discovery, skipping core option values such as --db <path>.
+function commandWords(argv: string[]): string[] {
   try {
-    return parseArgs({ args: argv, options: FLAGS, allowPositionals: true, strict: false }).positionals[0];
+    return parseArgs({ args: argv, options: coreFlags, allowPositionals: true, strict: false }).positionals;
   } catch {
-    return undefined;
+    return [];
   }
+}
+
+export function isUsageReport(argv: string[]): boolean {
+  const words = commandWords(argv);
+  const start = words[0] === "help" ? 1 : 0;
+  return words[start] === "usage" && words[start + 1] === "report";
 }
 
 /** OS-290: a core command word (not `help`). It never loads plugins, and its run takes no extra await. */
@@ -680,7 +680,7 @@ function loadPluginsForRun(): Promise<CommandPluginRegistry> {
   return loadCommandPlugins({
     // `environment` is a help topic (`ob help environment`), not a handler, so it is reserved by name too.
     reserved: (name) => name === "help" || name === "environment" || Object.hasOwn(HANDLERS, name),
-    coreFlags: FLAGS,
+    coreFlags,
   });
 }
 
@@ -691,12 +691,17 @@ function withPluginGroups(rootHelp: string, plugins: CommandPluginRegistry): str
 }
 
 export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
+  if (isUsageReport(argv)) {
+    const { runUsageReport } = await import("./commands/usage-report.ts");
+    return runUsageReport(argv);
+  }
+  const word = commandWords(argv)[0];
   // A core command gets the empty registry with no await, so it runs on the same ticks as before OS-290.
-  const plugins = isCoreWord(commandWord(argv)) ? emptyCommandPlugins() : await loadPluginsForRun();
-  // Core runs parse against FLAGS exactly as before; a run with plugin flags parses against the merged table.
-  const flagTable = commandWord(argv) === "plan"
-    ? { ...FLAGS, out: { type: "boolean" as const }, clear: { type: "string" as const, multiple: true as const } }
-    : Object.keys(plugins.flags).length > 0 ? { ...FLAGS, ...plugins.flags } : FLAGS;
+  const plugins = isCoreWord(word) ? emptyCommandPlugins() : await loadPluginsForRun();
+  // Core runs parse against coreFlags exactly as before; a run with plugin flags parses against the merged table.
+  const flagTable = word === "plan"
+    ? { ...coreFlags, out: { type: "boolean" as const }, clear: { type: "string" as const, multiple: true as const } }
+    : Object.keys(plugins.flags).length > 0 ? { ...coreFlags, ...plugins.flags } : coreFlags;
   let parsed;
   try {
     parsed = parseArgs({ args: expandSkillsFixFlag(expandVisionPairFlags(expandScheduleOnceFlag(argv, flagTable)), flagTable), options: flagTable, allowPositionals: true, strict: true });
@@ -714,6 +719,10 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   if (flags.help || command === "help") {
     const helpArgs = command === "help" ? positionals.slice(1) : positionals;
     const pluginHelp = helpArgs[0] === undefined ? undefined : plugins.commands.get(helpArgs[0]);
+    if (!pluginHelp && Object.hasOwn(parsed.values, "synthetic")) {
+      process.stderr.write("error: Unknown option '--synthetic'\n");
+      return 2;
+    }
     const moved = pluginHelp || helpArgs[0] === undefined ? null : movedCommandHint(helpArgs[0]);
     if (moved) {
       process.stderr.write(`${moved}\n`);

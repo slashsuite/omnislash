@@ -2257,9 +2257,21 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   usage: {
     section: "Reviews & Models",
-    summary: "Inspect local Claude token usage and weekly pacing",
-    usage: ["usage day [--since <iso>] [--until <iso>] [--compare] [--limit <n>]"],
+    summary: "Day reads Claude transcripts. Report previews synthetic stdin offline",
+    usage: ["usage day [--since <iso>] [--until <iso>] [--compare] [--limit <n>]", "usage report --synthetic [--json] < sample.json"],
     subcommands: {
+      report: {
+        summary: "Preview synthetic stdin offline. Day reads local transcripts.",
+        usage: ["usage report --synthetic [--json] < sample.json"],
+        flags: [{ flag: "--synthetic", description: "Declare synthetic input. Never use private or live data." }],
+        notes: [
+          "Provenance cannot be verified. Pipe one UTF-8 JSON object (256 KiB, depth 16).",
+          "Supply observedAtMs, observations, attributionFacts and rates (256 rows each).",
+          "Use 1–128 ASCII letters, digits or ./_:@+- per identifier.",
+          "Models, machines, tickets, PR heads, stages and sources can appear in output.",
+          "Diagnostics cover all input. Periods exclude the cutoff and lifetime covers only supplied history.",
+        ],
+      },
       day: {
         summary: "Summarize token usage by model, class, project, and session",
         usage: ["usage day [--since <iso>] [--until <iso>] [--compare] [--limit <n>]"],
@@ -2273,7 +2285,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
     },
     examples: ["usage day --compare"],
-    notes: ["Reads local transcripts (~/.claude/projects) and the active profile's T3 weekly cache."],
+    notes: [
+      "Day (default) reads local transcripts (~/.claude/projects) and the active profile's T3 weekly cache.",
+      "Report reads stdin. --synthetic cannot verify provenance. Never use private or live data.",
+    ],
   },
 
   vision: {

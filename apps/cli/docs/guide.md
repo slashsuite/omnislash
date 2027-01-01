@@ -547,7 +547,8 @@ the endpoint does not exist yet, so the flag or ref is refused rather than silen
 | `ob vision` | runs here | mlx-vlm comparing local screenshot files; nothing leaves the machine (468) |
 | `ob models` | split | the local override file is this machine's (`~/.config/ob/models.jsonc`); `model_routes` (show, get, set, unset, use, reader) is read and written over the API (OS-145) |
 | `ob api-token` | runs here | it writes the scoped API tokens file on this machine (`~/.ob_api_tokens.json`), which the API host reads per request; a token never crosses HTTP (OS-178) |
-| `ob usage` | runs here | reads the Claude transcripts on this machine (`~/.claude/projects`); only the thread names and `ob project list` come over the API, and a failed read prints slugs (OB-2278) |
+| `ob usage report --synthetic` | runs here | reads only synthetic stdin, even in API mode |
+| `ob usage` | runs here | day (default) reads the Claude transcripts on this machine (`~/.claude/projects`); only the thread names and `ob project list` come over the API, and a failed read prints slugs (OB-2278) |
 | `ob gate` | runs here | it runs the `gate.json` of the checkout it is run in, with no tracker; CI runs it the same way (OS-210) |
 | `ob skills` | runs here | reads and repoints the skill links in `~/.claude/skills` on this machine; only the `repo_checkouts` setting comes over the API, and without it the checkouts are `omnibus` and `omnislash` in a team folder (`~/dev/<team>`), else in `~/dev` (OS-182) |
 | `ob web` | refused — API host | it starts the dashboard, and the dashboard reads the store the API host holds |
@@ -991,6 +992,62 @@ The env var **wins even on darwin**, deliberately, so the file path is exercisab
 
 
 ## Common workflows
+
+### Preview synthetic usage offline
+
+`ob usage` defaults to `ob usage day` and reads local Claude transcripts. For an offline
+preview, pipe one synthetic snapshot into `report`. **Never use private or live data.**
+`--synthetic` is your declaration. The command cannot verify provenance. Output can
+show provider, model, machine, project, ticket, PR repository, number and head,
+role, stage and source identifiers, including rate sources and versions.
+
+```sh
+cat > sample.json <<'JSON'
+{
+  "observedAtMs": 1780873200000,
+  "observations": [{
+    "provider": "codex", "responseId": "demo", "model": "sample",
+    "timestampMs": 1780873199000, "machineId": "west",
+    "uncachedInputTokens": 1, "cachedInputTokens": 0, "cacheCreationTokens": 0,
+    "outputTokens": 0, "reasoningTokens": null
+  }],
+  "attributionFacts": [],
+  "rates": []
+}
+JSON
+ob usage report --synthetic < sample.json
+ob usage report --synthetic --json < sample.json
+```
+
+Supply exactly these four fields in one UTF-8 JSON object, at most 256 KiB and
+16 nested objects or arrays. Each array allows up to 256 objects. Duplicate keys,
+extra fields and raw payloads are rejected. Use 1–128 ASCII letters, digits or
+`./_:@+-` for each identifier. Times are Unix milliseconds.
+
+- `observedAtMs` is a safe integer from midnight on 8 January 2000 up to but
+  excluding midnight on 1 January 2100 in Johannesburg.
+- Each observation requires the fields shown. Only `sessionId` and `turnId` are
+  optional. Use numeric timestamps and numeric token counts or null for unknown
+  counts. Providers are `codex`, `claude` and `antigravity`. Unknown provider IDs
+  and invalid counts such as negative or fractional numbers enter reconciliation
+  diagnostics. An invalid mirror can quarantine the whole request.
+- Each attribution fact requires `eventId`, `provider`, `confidence` (`verified` or
+  `inferred`), `source`, `project`, `ticket`, `role`, `stage` and `scope`. Scope contains
+  only `responseId` or all of `machineId`, `sessionId`, `turnId`. Optional fields are
+  `runId` and `pr` with `repo`, positive safe integer `number` and 40 lowercase hex
+  digits for `head`. Repeated event IDs must describe identical facts.
+- Each rate requires `provider`, `model`, `category` (`input`, `cacheRead`, `cacheWrite`
+  or `output`), `source`, `version`, `effectiveFromMs`, `effectiveUntilMs` (increasing
+  nonnegative safe integers) and `usdPerMillion` (null or an unsigned decimal
+  string with 1–18 whole digits and optionally 1–6 fractional digits).
+
+Diagnostics cover the entire input. Seven complete Johannesburg days, partial
+today and lifetime exclude the cutoff. Lifetime covers only the supplied history.
+Coverage is partial, freshness and completeness are unknown, and grouped totals
+can overlap. Only supplied rates are used. Success exits 0 with marked text or
+compact JSON containing `synthetic: true`. Interactive stdin, invalid input or
+usage errors exit 2. Read failures exit 1. Rejections write only a fixed error
+to stderr. Help reads no input.
 
 ### Daily flow
 

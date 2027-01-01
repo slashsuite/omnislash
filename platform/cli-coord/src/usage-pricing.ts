@@ -56,7 +56,7 @@ function validateRequest(request: PricingRequest) {
   throw new Error("Invalid pricing request");
 }
 
-function validateRate(row: RateEvidence): RateEvidence {
+export function validateRate(row: RateEvidence): RateEvidence {
   if (row && typeof row === "object" && !Array.isArray(row)) {
     const { provider, model, category, source, version, effectiveFromMs, effectiveUntilMs, usdPerMillion } = row;
     if (validKey(provider, model) && ["input", "cacheRead", "cacheWrite", "output"].includes(category)
