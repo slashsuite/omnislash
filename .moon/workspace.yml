@@ -2,7 +2,7 @@
 #
 # No toolchain is declared (no .moon/toolchains.yml): every task runs on the `system` toolchain,
 # so moon runs our bun commands as they are and never downloads Bun or runs `bun install`.
-# The local cache lives in .moon/cache (gitignored). No remote cache is configured.
+# The local cache lives in .moon/cache (gitignored). The shared remote cache is under `remote:`.
 $schema: './cache/schemas/workspace.json'
 
 projects:
@@ -26,6 +26,18 @@ pipeline:
   installDependencies: false
 
 telemetry: false
+
+# The shared remote cache: a task that main's CI already ran is `cached from remote` in a pull request.
+# MOON_REMOTE_TOKEN names the environment variable that holds the token. Without it moon warns about a 401
+# and uses the local cache alone. Only the gate job on a push to main holds a token that may write
+# (.github/workflows/ci.yml). Outside CI moon only downloads (localReadOnly).
+remote:
+  api: 'http'
+  host: 'https://moon-cache.madangryscientist.com'
+  auth:
+    token: 'MOON_REMOTE_TOKEN'
+  cache:
+    localReadOnly: true
 
 # Mirror tracked .gitignore rules for filesystem globs.
 hasher:

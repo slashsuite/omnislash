@@ -234,4 +234,8 @@ same gate after `bun install --frozen-lockfile`, and a separate job runs the TLA
 (`platform/state-machine/model/tlc.sh`). The lint task is oxlint with type-aware rules and warnings
 denied. It applies to every `ob-ts` project (`apps/*` and `platform/*`), not to `skills`.
 
+The gate reads moon's shared remote cache (`remote:` in `.moon/workspace.yml`), so a task that main
+already ran on the same inputs is not run again. Only the `gate` job on a push to main writes it. A
+run without `MOON_REMOTE_TOKEN` warns about a 401 and uses the local cache alone.
+
 The Playwright end-to-end tests (`ob-dashboard:e2e`) are not part of the gate.

@@ -10,14 +10,14 @@ tasks:
     command: 'bun run dev'
     preset: 'server'
   build:
-    command: 'bun run build'
+    # The build bakes BUILD_COMMIT into every page's <meta name="build-commit">. This one names a fixed
+    # placeholder, so commits that change no input share one cached build and one cached test run. Nothing
+    # deploys it: the deploy script builds outside moon with the real commit. The value is set in the script
+    # because moon lets a caller's BUILD_COMMIT win over a task's `env`.
+    script: 'BUILD_COMMIT=0000000000000000000000000000000000000000 bun run build'
     deps: ['^:build']
-    # OB-2261: the build bakes BUILD_COMMIT into every page's <meta name="build-commit">, so it is part of the
-    # hash: a commit with an unchanged tree would otherwise replay a dist naming the older SHA. The deploy, CI
-    # and the dev push all set it, so a push to main and its deploy still share the hash.
     inputs:
       - '**/*'
-      - '$BUILD_COMMIT'
     outputs: ['dist']
   # OS-186: Storybook for the components, on a LAN port from `ob ports next` (OB-2041), bound to 0.0.0.0.
   storybook:
@@ -42,7 +42,8 @@ tasks:
       - '/apps/cli/test/{helpers,scratch-root,preload,nx-tmp-sweep}.ts'
       - '/apps/cli/test/*-story.ts'
       - '/apps/cli/test/pg/**/*'
-    script: 'bun test ./test ./src ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/ob-dashboard.xml} && bun --bun vitest run ${OB_TEST_REPORT_DIR:+--reporter=default --reporter=junit --outputFile.junit=$OB_TEST_REPORT_DIR/ob-dashboard-vitest.xml}'
+    # BUILD_COMMIT is the placeholder `build` uses: the serve test expects exactly it.
+    script: 'BUILD_COMMIT=0000000000000000000000000000000000000000 bun test ./test ./src ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/ob-dashboard.xml} && bun --bun vitest run ${OB_TEST_REPORT_DIR:+--reporter=default --reporter=junit --outputFile.junit=$OB_TEST_REPORT_DIR/ob-dashboard-vitest.xml}'
     deps: ['build']
   lint:
     inputs: *checks
