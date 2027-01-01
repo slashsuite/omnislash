@@ -480,3 +480,39 @@ test("an interval expiring during refresh gets a visible interval", async () => 
   await sweep(2200);
   expect((await sweep(3800)).snoozed).toBe(1);
 });
+
+test("manual extension protects the next run", async () => {
+  await sweep();
+  head.snoozedUntil = iso(5000);
+  await sweep(1800);
+  head.latestRunId = "next";
+  await sweep(5001);
+  expect(writes).toHaveLength(1);
+});
+
+test("settling a parent preserves dry-run parity", async () => {
+  fake.threads.push({
+    ...head, threadId: "parent", worktreePath: null,
+    itemCount: 0, latestRunId: "parent-run"
+  });
+  head.parentThreadId = "parent";
+  const dry = await sweep(0, true);
+  const real = await sweep();
+  expect(dry.wouldSettle).toBe(1);
+  expect(real.settled).toBe(1);
+  expect(dry.wouldSnooze).toBe(1);
+  expect(real.snoozed).toBe(dry.wouldSnooze);
+});
+
+test("stale listing keeps a concurrent renewal", async () => {
+  await sweep();
+  const list = fake.seam.list;
+  fake.seam.list = async o => {
+    const stale = structuredClone(await list(o));
+    fake.seam.list = list;
+    expect((await sweep(1800)).renewed).toBe(1);
+    return stale;
+  };
+  await sweep(1800);
+  expect((await sweep(3600)).renewed).toBe(1);
+});

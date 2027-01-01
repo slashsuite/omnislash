@@ -129,7 +129,7 @@ async function observe(client: External, id: string, clock: () => number, inspec
       if (current === id) sawHeader?.(h);
       const identity = inspect(h, current !== id);
       requireSafe(identity, "protected thread, ancestor or conflicting ownership");
-      requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false && h.settled === false
+      requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false && (h.settled === false || (current !== id && h.settled === true))
         && (h.pinned == null || h.pinned === false) && h.movedTo == null && (h.readOnly == null || h.readOnly === false)
         && h.lastErrorClass == null && h.lastErrorCode == null && h.usageLimitResetAt == null
         && validId(h.latestRunId) && Array.isArray(recentRuns) && recentRuns.length === 1
@@ -218,6 +218,7 @@ export async function receiptStore(client: External, root = join(process.env.HOM
 export async function snoozeBuilder(opts: {
   store: Awaited<ReturnType<typeof receiptStore>>;
   id: string;
+  listedUntil: number | null;
   dryRun: boolean;
   now: () => number;
   inspect: Inspect;
@@ -262,14 +263,28 @@ export async function snoozeBuilder(opts: {
       const run = h.latestRunId;
       if (!validId(run)) return;
       const until = Date.parse(h.snoozedUntil ?? "");
-      if (h.snoozed === true && Number.isFinite(until) && !history.some(r => r.run === run)) {
-        manual = { threadId: id, environment, run, state: "suppressed", deadline: until, fingerprint: hash(run) };
+      // A concurrent client may have renewed after the list but before this lock.
+      // Only the matching confirmation on disk can supersede the listing.
+      const owned = previous?.run === run && previous.state === "confirmed";
+      const matching = owned && previous.deadline === until && h.snoozed === true;
+      const expired = owned && previous.deadline === opts.listedUntil && now() >= previous.deadline;
+      if (!matching) {
+        const listed = !expired && opts.listedUntil !== null && Number.isFinite(opts.listedUntil) ? opts.listedUntil : 0;
+        const observed = h.snoozed === true && Number.isFinite(until) ? until : 0;
+        const deadline = Math.max(listed, observed);
+        if (deadline && !(owned && deadline === previous.deadline)) {
+          manual = { threadId: id, environment, run, state: "suppressed", deadline, fingerprint: hash(run) };
+        }
       }
       if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
         || (h.snoozed === false && now() < previous.deadline))) override = true;
     };
     const suppressManual = (entry: Receipt) => {
-      history.push(entry);
+      const existing = history.find(r => r.run === entry.run);
+      if (existing) {
+        if (existing.state !== "reserved") existing.state = "suppressed";
+        existing.deadline = Math.max(existing.deadline, entry.deadline);
+      } else history.push(entry);
       persist();
       return kept("manual snooze");
     };
@@ -296,16 +311,16 @@ export async function snoozeBuilder(opts: {
     try { first = await pass(false); } catch (err) {
       return unavailable(err);
     }
+    if (manual) return suppressManual(manual);
     const same = previous?.run === first.run;
     if (!same && history.some(r => r.run === first.run)) return kept("previously attempted run");
     if (same && (previous.state === "reserved" || previous.state === "suppressed")) return kept("unconfirmed or suppressed run");
     if (same && previous.fingerprint !== first.fingerprint) return stop("activity or ownership changed");
-    if (manual) return suppressManual(manual);
     const renewal = same && first.until !== null;
     if (first.until !== null && (!renewal || previous?.deadline !== first.until || previous.state !== "confirmed")) {
       return stop("manual or unverified snooze");
     }
-    if (previous && !same && now() < previous.deadline + interval) return stop("new run visibility interval");
+    if (!same && history.some(entry => now() < entry.deadline + interval)) return stop("new run visibility interval");
     if (same && !renewal) {
       if (override || now() < previous.deadline) return stop("early wake");
       if (previous.state === "confirmed") return expired(previous);

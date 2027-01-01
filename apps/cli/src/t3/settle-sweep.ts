@@ -179,6 +179,8 @@ function inspector(rows: SweepRows, listed: Judged, protectedIds: Set<string>, v
     const byPath = worktreeRuleFor(h.worktreePath, rows);
     if (ancestor) {
       const verdict = verdicts.get(h.threadId);
+      // The ordinary parent may have been settled earlier in this sweep.
+      if (h.settled && verdict?.kind !== "settle") return null;
       return byRow || byPath || protectedIds.has(h.threadId) || verdict?.kind === "kept" || verdict?.kind === "failed" ? null : h.threadId;
     }
     if (listed.pinned) return null;
@@ -470,14 +472,8 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds, verdicts);
     const result = await snoozeBuilder({
       store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
-      inspect: (head, ancestor) => {
-        if (!ancestor && t.snoozed) {
-          const listed = Date.parse(t.snoozedUntil ?? "");
-          const expired = listed === store.tracked.get(t.threadId)?.deadline && listed <= (opts.nowMs ?? Date.now());
-          if (!expired && (!head.snoozed || listed !== Date.parse(head.snoozedUntil ?? ""))) return null;
-        }
-        return inspect(rows)(head, ancestor);
-      },
+      listedUntil: t.snoozed ? Date.parse(t.snoozedUntil ?? "") : null,
+      inspect: inspect(rows),
       refresh: async () => inspect(await refresh()),
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
     });
