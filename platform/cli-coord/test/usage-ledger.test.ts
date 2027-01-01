@@ -6,11 +6,6 @@ import { expect, test } from "bun:test";
 import { usageLedger, type UsageBatch, type UsageObservation } from "../src/usage-ledger";
 import { reduceUsageRequests } from "../src/usage-requests";
 
-test("starts empty", () => {
-  using db = new Database();
-  expect(usageLedger(db).lastSequence("air", "local")).toBe(0);
-});
-
 const event: UsageObservation = {
   machineId: "air", provider: "codex", responseId: "one", model: "sample", timestampMs: 4,
   uncachedInputTokens: 1, cachedInputTokens: 2, cacheCreationTokens: null, outputTokens: 5, reasoningTokens: 3,

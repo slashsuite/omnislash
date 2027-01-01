@@ -50,7 +50,6 @@ function field(value: object, name: string) {
   return descriptor.value;
 }
 
-// Snapshot only own data properties, in canonical order, before validating or encoding.
 function snapshot(value: unknown): Record<string, unknown> {
   check(value !== null && typeof value === "object");
   const proto = Object.getPrototypeOf(value);
@@ -78,7 +77,6 @@ function encode(input: UsageBatch) {
     for (let i = 0; i < length; i++) {
       const row = snapshot(field(observations, String(i)));
       check(row.machineId === machineId);
-      // Only the validation copy needs a key. The stored row retains its explicit null.
       const candidate = row.responseId === null ? { ...row, responseId: "validation" } : row;
       check(reduceUsageRequests([candidate]).requests.length === 1);
       rows.push(row);
