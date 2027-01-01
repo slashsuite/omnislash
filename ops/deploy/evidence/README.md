@@ -178,7 +178,9 @@ datetime and a trusted journalctl-compatible argument vector. Supply the
 actual private recorder directory, never a symlink. Keep ancestors trusted,
 directories 0700 and single-link files 0600. The output directory belongs to
 the caller. The listener lock must already exist. Keep journal access here.
-The reader filters by unit and invocation from deployment start through the
+The reader selects exact `_SYSTEMD_UNIT` and `_SYSTEMD_INVOCATION_ID`
+matches and independently checks both fields on every returned row.
+The query runs from deployment start through the
 current second, capped at 30 minutes for the 20-minute unit. It requires clean
 EOF within five seconds, 512 rows and 256 KiB, including unrelated messages.
 
@@ -226,10 +228,10 @@ Activation is blocked. The observed deployment state at `/var/lib/omnislash`
 was 0750. `Evidence.root` requires exactly 0700. Both it and the 0700 listener
 state belong to `omnislash`. Even with matching modes, discretionary access
 controls deny a distinct reader UID access to private records. Read-only
-mounts cannot grant that access. Before activation, design narrow mediation
-for listener records and their lock, deployment state, recorder evidence
-and the scoped journal query. Do not widen modes or ACLs, add groups,
-grant broad journal access or run with elevated privileges.
+mounts cannot grant that access. The supervisor and operator still use
+direct mode. Before activation, prove independent listener and recorder
+endpoints for the private inputs within the original eight-second budget.
+Do not widen modes or ACLs, change account memberships or grant capabilities.
 
 The output requires a separate pre-existing
 reader-owned 0700 `/var/lib/omnislash-deploy-decisions`. Each request uses
@@ -250,10 +252,33 @@ Never install or start it or supply the asserted `/etc/omnislash-reader/approved
 There is no activation hook. The assertion is an additional guard. The unit
 masks publisher configuration, runtime data and intents because the reader
 runs as `omnislash-reader` with effective group `omnislash-publisher` for the
-socket. Keep both accounts free of supplementary groups. The supervisor
-still imports `publisher/client.py`. Listener, deployment and recorder inputs,
-the checkout and host journals are hidden. Only the pre-existing socket and
-decision directories are declared writable.
+socket. Keep both accounts free of supplementary group memberships.
+The supervisor still imports `publisher/client.py`. Listener, deployment
+and recorder inputs and the checkout remain hidden. Only the pre-existing
+socket and decision directories are declared writable.
+
+For this service invocation alone, `SupplementaryGroups=systemd-journal`
+gives the verifier supervisor and its children broader read access to
+system logs, including unrelated runs. The query filters do not limit
+that authority. `ReadOnlyPaths=-/run/log/journal -/var/log/journal` covers
+the volatile and persistent stores. Either path may be absent.
+`InaccessiblePaths=-/run/systemd/journal` keeps the journal sockets hidden.
+Neither the publisher nor CI may access the journals or receive raw logs.
+
+Before any use, the operator must verify the local journal group and its
+GID, all four distinct static identities, effective UIDs, GIDs, supplementary
+groups and actual permissions inside the sandbox. Prove that
+`/usr/bin/journalctl` is trusted and root-controlled, that the verifier has
+no journal write authority and that it can read every relevant record
+across stores and rotations for the entire query window. This specification
+and a successful query cannot prove live completeness. Refuse to proceed
+if any evidence is missing or uncertain.
+
+Automatic deployment stays inactive. The existing manual deployment owner
+retains sole control pending independent cutover proof. Verify the exact
+served candidate SHA and fresh passing smoke for success. Rollback requires
+verification of the distinct previous served SHA and fresh passing smoke
+before claiming recovery.
 
 From `/`, `/usr/bin/env -i` passes only the manager's absolute filesystem
 `NOTIFY_SOCKET` to the isolated Python supervisor. Verify expansion on the
