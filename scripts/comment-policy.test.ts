@@ -22,6 +22,9 @@ test("documentation precedes code outside JSX", () => {
     "/** APP-12 */", "/** (APP-12) */", "/** todo fix this */", "/** APP-12: TODO fix */", "/** @TODO fix */", "/** - TODO: fix */", "/** @ts-ignore */", "/** @ts-ignoreThis */", "/** @ts-expect-errorToo */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
     "/** oxlint-disable-next-line react/purity */", "/* prose */", "// TODO", "// foo()", "// APP-12",
   ]) expect(check(raw + "\nlet x = 1")).toHaveLength(1);
+  for (const source of ["f(value as\n/** inline */\nstring | number)", "value satisfies\n/** inline */\nA & B", "const v = <\n/** inline */\nA | B>value"]) {
+    expect(check(source)[0]?.reason).toStartWith("comment");
+  }
   for (const source of [
     "/** Docs */ const x = 1", "type T = Array<\n/** inline */\nstring | number>",
     "type T = `x${\n/** inline */\nstring | number}`",

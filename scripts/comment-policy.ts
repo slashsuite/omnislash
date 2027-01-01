@@ -35,7 +35,9 @@ function blockPositions(program: Program, comments: Comment[], source: string) {
     for (const key of visitorKeys[node.type] ?? []) {
       const children = Reflect.get(node, key) as Node | (Node | null)[] | null;
       if (!Array.isArray(children)) {
-        if (children) visit(children, inline);
+        const assertion = key === "typeAnnotation" && (node.type === "TSAsExpression"
+          || node.type === "TSTypeAssertion" || node.type === "TSSatisfiesExpression");
+        if (children) visit(children, inline || assertion);
         continue;
       }
       const list = lists.has(key) || node.type === "TSUnionType" || node.type === "TSIntersectionType";
