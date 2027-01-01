@@ -380,13 +380,22 @@ export async function snoozeBuilder(opts: {
       return kept("expired, first visible observation");
     };
     const unavailable = (err: unknown) => {
-      if (gone) return "gone" as const;
+      if (gone) {
+        if (manual.length || unresolved) suppressManual();
+        else if (override) stop("snooze changed");
+        return "gone" as const;
+      }
       if (unresolved || manual.length) return suppressManual();
       if (err instanceof Blocked || override) return stop(err instanceof Blocked ? err.message : "snooze changed");
       return kept(err instanceof Timeout ? err.message : "snooze checks unavailable");
     };
     if (opts.evidenceOnly || !opts.store.supported) return manual.length ? suppressManual() : kept("snooze capability unavailable");
-    if (opts.listings.some(({ thread }) => (thread.pinned != null && thread.pinned !== false)
+    if (opts.listings.some(({ thread }) => thread.status !== "completed" || thread.activeRunId != null
+      || (thread.pendingRequestCount != null && thread.pendingRequestCount !== 0)
+      || (thread.pendingBackgroundTasks != null && !empty(thread.pendingBackgroundTasks))
+      || (thread.pendingQuestionRequestIds != null && !empty(thread.pendingQuestionRequestIds))
+      || (thread.blockedOnThreadWait != null && thread.blockedOnThreadWait !== false)
+      || (thread.pinned != null && thread.pinned !== false)
       || thread.lastErrorClass != null || thread.lastErrorCode != null || thread.usageLimitResetAt != null
       || !writableThread(thread) || thread.archived === true || ("archivedAt" in thread && thread.archivedAt != null)
       || ("settledAt" in thread && thread.settledAt != null))) {

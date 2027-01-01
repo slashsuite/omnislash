@@ -868,14 +868,25 @@ test("early wake survives failed listing pagination", async () => {
   expect(writes).toHaveLength(1);
 });
 
-test("duplicate listing indicates pinned builder", async () => {
+test.each([{ pinned: true }, { title: "team · muse" }, { status: "running" }, { pendingRequestCount: 1 }])("duplicate listing protects %j", async patch => {
   const list = fake.seam.list;
   fake.seam.list = async args => {
     const page = structuredClone(await list(args));
     if (args.cursor === undefined) return { ...page, nextCursor: 1 };
-    Object.assign(page.threads[0]!, { pinned: true });
+    Object.assign(page.threads[0]!, patch);
     return page;
   };
   await sweep();
   expect(writes).toHaveLength(0);
+});
+
+test("archived header preserves observed early wake", async () => {
+  await sweep();
+  wake();
+  head.archived = true;
+  await sweep(1800);
+  head.archived = false;
+  await sweep(3600);
+  await sweep(5400);
+  expect(writes).toHaveLength(1);
 });

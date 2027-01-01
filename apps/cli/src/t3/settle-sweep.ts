@@ -173,7 +173,7 @@ function retained(s: SweepRows["spinoffs"][number], rows: SweepRows) {
     (l.resource.startsWith("worktree:") && canonicalPath(l.resource.slice(9)) === canonicalPath(s.worktree))));
 }
 
-function inspector(rows: SweepRows, listed: Judged, protectedIds: Set<string>, verdicts: Map<string, Verdict>) {
+function inspector(rows: SweepRows, listings: Parameters<typeof snoozeBuilder>[0]["listings"], protectedIds: Set<string>, verdicts: Map<string, Verdict>) {
   return (h: T3Thread, ancestor: boolean): string | null => {
     const byRow = rowRuleFor(h.threadId, h.title, rows);
     const byPath = worktreeRuleFor(h.worktreePath, rows);
@@ -183,7 +183,10 @@ function inspector(rows: SweepRows, listed: Judged, protectedIds: Set<string>, v
       if (h.settled && verdict?.kind !== "settle") return null;
       return byRow || byPath || protectedIds.has(h.threadId) || verdict?.kind === "kept" || verdict?.kind === "failed" ? null : h.threadId;
     }
-    if (byRow?.rule === "role" || titledRole(listed.title) || (listed.parentThreadId && listed.parentThreadId !== h.parentThreadId)) return null;
+    if (byRow?.rule === "role" || listings.some(({ thread }) => !thread.title || titledRole(thread.title)
+      || (thread.parentThreadId !== undefined && thread.parentThreadId !== h.parentThreadId)
+      || (thread.latestRunId != null && thread.latestRunId !== h.latestRunId)
+      || (thread.projectId != null && thread.projectId !== h.projectId))) return null;
     const mine = rows.spinoffs.filter(s => s.t3_thread_id === h.threadId);
     const s = mine[0];
     if (mine.length !== 1 || !s || !["launched", "ready-for-gate", "merged"].includes(s.status)
@@ -493,10 +496,11 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
       original.keep.reason += ", snooze capability or receipts unavailable";
       continue;
     }
-    const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds, verdicts);
+    const evidence = listings.get(t.threadId) ?? [];
+    const inspect = (snapshot: SweepRows) => inspector(snapshot, evidence, protectedIds, verdicts);
     const result = await snoozeBuilder({
       store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
-      listings: listings.get(t.threadId) ?? [],
+      listings: evidence,
       inspect: inspect(rows),
       refresh: async () => inspect(await refresh()),
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
