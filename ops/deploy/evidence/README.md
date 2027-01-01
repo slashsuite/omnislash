@@ -64,9 +64,26 @@ both existing handlers and actual monitor delivery for all three exits and
 rapid successive invocations in staging before enabling anything. Installation,
 activation and live verification are separate work.
 
+## Offline guarded source libraries
+
+The [22-payload bundle inventory](../README.md#stage-evidence-for-offline-verification)
+includes `evidence/source_endpoint.py` and `evidence/source_services.py` under
+`usr/local/lib/omnislash-deploy/evidence/`. The staging test uses Python
+`-I -B` in a scratch directory to check that both wrappers are callable and
+that their endpoint, listener and manager modules resolve to the staged
+files. The import check makes no service connections.
+
+For any future live use, the deployment owner, recorder, reader and
+publisher must have distinct verified static identities. Client access to
+the guarded sockets is for the reader alone. The deployment owner and
+recorder retain access to their respective private records. Verify socket
+ownership and permissions, effective user separation, service containment,
+journal visibility and integrated publication before activation. The
+supervisor still uses direct mode.
+
 ## Offline manager exchange
 
-The twenty staged payloads include `evidence.manager_source`, a library
+The 22 staged payloads include `evidence.manager_source`, a library
 only. Run `bun test platform/cli-core/test/deploy-manager-source.test.ts`.
 The fixtures use separate processes and kernel credentials with a test-only
 UID mapping. They cannot establish cross-user isolation.
