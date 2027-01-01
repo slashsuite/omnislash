@@ -43,7 +43,7 @@ export async function preparePackage(s: Store) {
   });
   const input = { releaseId, doc, docVersion: 9 };
   const freeze = (patch = {}) => freezeSnapshot(s, { directory }, { personId }, { ...input, ...patch });
-  const events = () => s.q.select().from(e).where(eq(e.type, "jasper.write"));
+  const events = () => s.q.select().from(e).where(eq(e.type, "jasper.write")).orderBy(e.id);
   const f3 = (await planRead(s, key + ":F3")).id;
   return { id, releaseId, doc, directory, personId, ownerId, actor, input, events, f3, add, freeze };
 }

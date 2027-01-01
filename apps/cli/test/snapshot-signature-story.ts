@@ -62,8 +62,20 @@ export async function signatureStory(s: Store, rival?: Store) {
   expect(await passes()).toBe(false);
   expect(await facts(null)).toEqual({ snapshot: id, version: expectedVersion, error: "cannot verify: signing key not set" });
   expect(await passes(null)).toBe(false);
-  expect((await events()).slice(1).map(e => e.actor)).toEqual(["person:" + ownerId, "person:" + ownerId]);
+  const writes = await events();
+  expect(writes.map(({ source, actor, payload }) => {
+    const { write, target, person_id } = JSON.parse(payload!);
+    return { source, actor, write, target, person_id };
+  })).toEqual([
+    { source: "jasper", actor: "person:" + personId, write: "snapshot.freeze", target: "release:" + releaseId, person_id: personId },
+    { source: "jasper", actor: "person:" + ownerId, write: "snapshot.plan_signed", target: "snapshot:" + id, person_id: ownerId },
+    { source: "jasper", actor: "person:" + ownerId, write: "snapshot.sign_pack_v2", target: "snapshot:" + id, person_id: ownerId },
+  ]);
   const originals = await history();
+  expect(originals.toSorted((a, b) => a.decision.localeCompare(b.decision)).map(r => [r.decision, r.person_id])).toEqual([
+    ["plan_signed", ownerId],
+    ["sign_pack_v2", ownerId],
+  ]);
   await refusePlan(s, { directory }, { personId: ownerId }, { releaseId, snapshotId: id, reason: "Revise scope" });
   expect(await passes(retained)).toBe(false);
   const next = await freeze();
