@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { Ctx } from "../ctx.ts";
 import { TEAM_HOME_DIR, teamFolders } from "../dev-folders.ts";
-import { UsageError } from "../errors.ts";
+import { parseUsageControl } from "../../../../platform/cli-coord/src/usage-control.ts";
+import { AppError, UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 import { defineSeam } from "../test-seams.ts";
 import { homeApiClient } from "../api/servers.ts";
@@ -577,9 +578,70 @@ function renderReport(r: UsageReport, prev: UsageReport | null, opts: { limit: n
   return L.join("\n");
 }
 
+function controlDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\d$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+const controlTimeout = defineSeam<number>("usageControlTimeout", 30_000);
+export const __setUsageControlTimeout = controlTimeout.set;
+
+function readControl(sinceDay: string, untilDay: string) {
+  try {
+    const maxBuffer = 16 * 1024 * 1024;
+    const result = Bun.spawnSync(["t3", "usage", "tokens", "--since", sinceDay, "--until", untilDay], {
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: controlTimeout.get(), killSignal: "SIGKILL", maxBuffer,
+    });
+    if (!result.success || result.exitCode !== 0 || result.signalCode || result.exitedDueToTimeout ||
+        result.exitedDueToMaxBuffer || result.stderr.length || result.stdout.length > maxBuffer) {
+      throw new Error();
+    }
+    const json = new TextDecoder("utf-8", { fatal: true }).decode(result.stdout);
+    return parseUsageControl(JSON.parse(json), { machine: hostname(), sinceDay, untilDay });
+  } catch {
+    throw new AppError("Could not read local T3 usage control.");
+  }
+}
+
+function controlLabel(label: string): string {
+  return JSON.stringify(label).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c =>
+    "\\u" + c.codePointAt(0)!.toString(16).padStart(4, "0"));
+}
+
+function renderControl(report: ReturnType<typeof parseUsageControl>): string {
+  const lines = [
+    `Machine ${controlLabel(report.machine)}  ${report.sinceDay} to ${report.untilDay} (inclusive UTC)`,
+    `readAt ${report.readAt}  sourcesComplete ${report.sourcesComplete}  totalTokens ${report.totalTokens}`,
+    "Totals cover reported groups only. Incomplete sources or missing groups never establish zero usage.",
+    "USD amounts are API equivalents. Subscription charges may differ. Output includes reasoning.",
+  ];
+  if (!report.groups.length) lines.push("No groups reported.");
+  for (const { day, provider, model, records, totals, knownCategoryCostUsd: cost, unpricedRecords, totalCostUsd } of report.groups) {
+    lines.push(
+      `${day}  ${provider}  ${controlLabel(model)}  records ${records}`,
+      `  uncached input ${totals.uncachedInputTokens}  cached input ${totals.cachedInputTokens}  cache creation ${totals.cacheCreationTokens}  output ${totals.outputTokens}  reasoning ${totals.reasoningTokens}`,
+      `  known USD  input ${cost.input}  cache read ${cost.cacheRead}  cache write ${cost.cacheWrite}  output ${cost.output}`,
+      `  unpriced records ${unpricedRecords}  total USD ${totalCostUsd ?? "unknown"}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function usageControl(ctx: Ctx): void {
+  const { since, until, compare, limit } = ctx.flags;
+  if (ctx.args.length !== 1 || compare !== undefined || limit !== undefined ||
+      !controlDay(since) || !controlDay(until) || since > until) {
+    throw new UsageError("usage control --since YYYY-MM-DD --until YYYY-MM-DD [--json] requires ordered inclusive UTC dates");
+  }
+  const report = readControl(since, until);
+  print(ctx.flags.json ? JSON.stringify(report) : renderControl(report));
+}
+
 export async function cmdUsage(ctx: Ctx): Promise<void> {
   const sub = ctx.args[0] ?? "day";
-  if (sub !== "day") throw new UsageError(`unknown usage subcommand '${sub}' (day)`);
+  if (sub === "control") return usageControl(ctx);
+  if (sub !== "day") throw new UsageError(`unknown usage subcommand '${sub}' (day, control)`);
   const flags = ctx.flags as Record<string, unknown>;
   const until = parseWhen(flags.until as string | undefined, "until") ?? new Date();
   const since = parseWhen(flags.since as string | undefined, "since") ?? new Date(until.getTime() - 86_400_000);
