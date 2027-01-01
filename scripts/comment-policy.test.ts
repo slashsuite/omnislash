@@ -23,6 +23,7 @@ test("documentation precedes code outside JSX", () => {
     "/** oxlint-disable-next-line react/purity */", "/* prose */", "// TODO", "// foo()", "// APP-12",
   ]) expect(check(raw + "\nlet x = 1")).toHaveLength(1);
   for (const source of [
+    "const y = a\n/** inline */\n()", "const y = `x${\n/** inline */\na}`",
     "const y = !\n/** inline */\nb", "const y = (\n/** inline */\nb)", "export const y = await\n/** inline */\nb",
     "const y = a +\n/** inline */\nb", "const y = a\n/** inline */\n.b",
     "const y = a &&\n/** inline */\nb", "const y = a ? b :\n/** inline */\nc",
