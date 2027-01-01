@@ -1,18 +1,54 @@
 import { readFileSync } from "node:fs";
-import { parseSync, Visitor } from "oxc-parser";
+import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
 import { textRefs } from "./check-refs.ts";
 
 const extension = /\.(?:[jt]sx?|[mc][jt]s)$/i;
-const issue = /^https:\/\/(?:github\.com\/[\w-]+\/[\w.-]+\/issues|gitlab\.com\/(?:[\w.-]+\/){2,}-\/issues)\/[1-9]\d*$/;
+const issue = /^https:\/\/(?:github\.com\/(?=[\w-]{1,39}\/)[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*\/[\w.-]+\/issues|gitlab\.com\/(?:[\w.-]+\/){2,}-\/issues)\/[1-9]\d*$/;
 const accessibility = "/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */";
 const newline = /\r\n|[\r\n\u2028\u2029]/;
 
 function documentation(raw: string) {
   if (!raw.startsWith("/**") || raw.startsWith("/***")) return false;
   const text = raw.slice(3, -2).split(newline).map(line => line.trim().replace(/^\*\s?/, "")).join("\n").trim();
-  return /\p{L}/u.test(text)
-    && !/^(?:@?todo\b|#?(?:(?:[a-z]+-\d+|ob \d+)[\s.,;:!#-]*)+$)/i.test(text)
+  return /\p{L}/u.test(text.replace(/\b(?:[a-z]+-\d+|ob \d+)\b/gi, ""))
+    && !/^(?:TODO\b|@todo\b)/.test(text)
+    && !/^@?todo(?:\s*:|\s*$)/i.test(text)
     && !/@ts-(?:ignore|expect-error|nocheck|check)\b|oxlint-disable/i.test(text);
+}
+
+function blockPositions(program: Program, comments: Comment[], source: string) {
+  const starts = new Set<number>();
+  const directives = new Set<number>();
+  let jsxDepth = 0;
+  function members(nodes: readonly { start: number }[]) {
+    if (!jsxDepth) for (const node of nodes) starts.add(node.start);
+  }
+  new Visitor({
+    Program: node => members(node.body),
+    BlockStatement: node => members(node.body),
+    ClassBody: node => members(node.body),
+    StaticBlock: node => members(node.body),
+    SwitchCase: node => members(node.consequent),
+    ObjectExpression: node => members(node.properties),
+    TSInterfaceBody: node => members(node.body),
+    TSModuleBlock: node => members(node.body),
+    TSTypeLiteral: node => members(node.members),
+    TSEnumBody: node => members(node.members),
+    JSXExpressionContainer({ start, end }) {
+      if (source.slice(start + 1, end - 1) === accessibility) directives.add(start + 1);
+    },
+    JSXElement() { jsxDepth++; },
+    "JSXElement:exit"() { jsxDepth--; },
+    JSXFragment() { jsxDepth++; },
+    "JSXFragment:exit"() { jsxDepth--; },
+  }).visit(program);
+
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const { start, end } = comments[i]!;
+    const next = source.length - source.slice(end).trimStart().length;
+    if (starts.has(next)) starts.add(start);
+  }
+  return { docs: starts, directives };
 }
 
 type Finding = { start: number; end: number; line: number; column: number; reason: string };
@@ -42,19 +78,9 @@ export function checkComments(path: string, source: string): Finding[] {
     if (findings.length) return findings;
 
     const comments = parsed.comments;
-    const jsx: { start: number; end: number }[] = [];
-    if (comments.some(c => c.type === "Block") && /\.[jt]sx?$/i.test(path)) {
-      new Visitor({
-        JSXExpressionContainer(node) { jsx.push(node); },
-        JSXOpeningElement(node) { jsx.push(node); },
-      }).visit(parsed.program);
-    }
-    let codeEnd = source.length;
-    for (let i = comments.length - 1; i >= 0; i--) {
-      const comment = comments[i]!;
-      if (source.slice(comment.end, codeEnd).trim()) break;
-      codeEnd = comment.start;
-    }
+    const positions = comments.some(c => c.type === "Block")
+      ? blockPositions(parsed.program, comments, source)
+      : undefined;
     let header = true;
     let previous = 0;
     for (const comment of comments) {
@@ -65,12 +91,15 @@ export function checkComments(path: string, source: string): Finding[] {
       const url = value.trim();
       if (issue.test(url) && !/\/\.{1,2}\//.test(url)) continue;
       const prefix = source.slice(lineStart(start), start);
+      if (raw !== "// @vitest-environment happy-dom" && /@(?:vitest|jest)-environment\b/.test(raw)) {
+        report(start, end, "invalid test environment directive");
+        continue;
+      }
       if (comment.type === "Line") {
         if (allowsLine(path, raw, prefix, header)) continue;
       } else {
-        const container = jsx.findLast(node => node.start < start && end < node.end);
-        if (container && raw === accessibility && source.slice(container.start, container.end) === "{" + raw + "}") continue;
-        if (!container && !prefix.trim() && documentation(raw) && end < codeEnd) continue;
+        if (positions?.directives.has(start)) continue;
+        if (!prefix.trim() && positions?.docs.has(start) && documentation(raw)) continue;
       }
       report(start, end, "comment is not documentation, an issue URL or an allowed directive");
     }

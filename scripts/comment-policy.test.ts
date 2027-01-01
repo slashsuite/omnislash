@@ -9,16 +9,17 @@ function check(source: string, path = "example.ts") {
 }
 
 test("documentation precedes code outside JSX", () => {
-  for (const text of ["Summary with TODO later", "See APP-12 for details", "\n * @returns A value\n ", "概要"]) {
+  for (const text of ["Todo list shown in the sidebar.", "Summary with TODO later", "See APP-12 for details", "\n * @returns A value\n ", "概要"]) {
     expect(check("/** " + text + " */\nfunction f() {}")).toEqual([]);
   }
+  expect(check("interface Options {\n/** Display name */\nname: string\n}")).toEqual([]);
   for (const raw of [
     "/**/", "/**   */", "/************/", "/*** Banner ***/", "/** * * */", "/** TODO: fix */",
-    "/** APP-12 */", "/** @ts-ignore */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
+    "/** APP-12 */", "/** (APP-12) */", "/** @ts-ignore */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
     "/** oxlint-disable-next-line react/purity */", "/* prose */", "// TODO", "// foo()", "// APP-12",
   ]) expect(check(raw + "\nlet x = 1")).toHaveLength(1);
   for (const source of [
-    "f(); /** trailing */\ng()", "f(/** inline */ 1)", "const x = <div>{\n/** inside */\nx}</div>",
+    "f(); /** trailing */\ng()", "f(/** inline */ 1)", "f(\n/** inline */\n1)", "const x = <div>{...\n/** inside */\nitems}</div>", "const x = <div>{\n/** inside */\nx}</div>",
     "const x = <div>{/* prose */}</div>", "f();\n/** dangling */", "const x = <div\n/** attr */\nid='x' />",
   ]) expect(check(source, "x.tsx")).toHaveLength(1);
 });
@@ -32,7 +33,7 @@ test("only a single HTTPS issue link survives", () => {
   for (const url of [
     link.replace("https", "http"), link.replace("github.com", "github.com.example"),
     link.replace("github", "user@github"), git + "issues/0", git + "issues/-1", git + "pull/1",
-    git + "docs", git + "?next=/issues/1", "see " + link, link + " text", link + "?x",
+    link.replace("team", "---"), git + "docs", git + "?next=/issues/1", "see " + link, link + " text", link + "?x",
     "https://gitlab.com/a/-/issues/1", "https://gitlab.com/a/b/issues/1",
   ]) expect(check("// " + url)).toHaveLength(1);
 });
@@ -58,7 +59,7 @@ test("environment belongs in a Vitest header and markers require a reference", (
   const header = "// @vitest-" + "environment happy-dom";
   expect(check("/** File docs */\n" + header + "\nf()", "x.vitest.tsx")).toEqual([]);
   expect(check(header)).toHaveLength(1);
-  for (const source of ["f()\n" + header, header + " extra", "// @vitest-" + "environment node"]) {
+  for (const source of ["/** @vitest-" + "environment node */\nf()", "f()\n" + header, header + " extra", "// @vitest-" + "environment node"]) {
     expect(check(source, "x.vitest.ts")).toHaveLength(1);
   }
   const code = 'const id = "O' + 'B-1"; ';
