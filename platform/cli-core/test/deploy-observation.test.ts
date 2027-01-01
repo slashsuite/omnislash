@@ -73,6 +73,7 @@ test("missing or malformed sources stay unknown and ancestor work is bounded", (
   const { inputs, files, lines } = fixture();
   files["/proc/self/status"] = "Cpus_allowed_list: 2-1";
   files["/proc/self/cgroup"] = "0::/parent/../escape";
+  files["/proc/pressure/cpu"] = "some avg10=0.00 avg10=9.99 total=123";
   files["/proc/pressure/io"] = "some total=1oops";
   const recorder = observeDeployment("refusal", inputs, hosted, "linux")!;
   expect(lines[0]).toContain("cpu=?:?:?:? io=?:?:?:? thr_us=? aff=? quota=?:partial");
@@ -119,15 +120,31 @@ test("return and throw identity survive hostile data and write failures", () => 
 test("full sequences fit including pressure, with independent limits and cleanup slots", () => {
   const { inputs, lines, files, advance } = fixture();
   const large = Number.MAX_SAFE_INTEGER;
-  files["/cg/team/job/cpu.pressure"] = files["/proc/pressure/io"] = "some total=" + large;
+  function counters(value: number) {
+    files["/cg/team/job/cpu.pressure"] = files["/proc/pressure/io"] = "some total=" + value;
+    files["/cg/team/job/cpu.stat"] = "throttled_usec " + value;
+  }
   for (const selected of ["refusal", "second-record"] as const) {
+    if (selected === "second-record") {
+      files["/proc/self/status"] = "Cpus_allowed_list: 0-1048575";
+      files["/cg/team/cpu.max"] = "9007199254740991 9007199254740990";
+    }
     const recorder = observeDeployment(selected, inputs, hosted, "linux")!;
     recorder.copy();
     for (let i = 0; i < 8; i++) recorder.spawn(false, () => ({ exitCode: 0 }));
     recorder.ready();
     for (const mode of selected === "refusal" ? ["pin", "backup", "migration", "build", "restart"] : [selected]) {
+      counters(0);
       recorder.enter(mode);
-      recorder.spawn(true, () => { advance(large); return { exitCode: null, signalCode: "SIGTERM" }; });
+      recorder.spawn(true, () => { advance(2 ** 53); counters(large); return { exitCode: null, signalCode: "SIGTERM" }; });
+      const end = lines.at(-1)!;
+      expect(end).toContain("shell.end");
+      expect(end).toContain(`call_ms=${large} exit=null sig=SIGTERM`);
+      if (selected === "second-record") {
+        expect(end).toEndWith(" win_us=? cpu=? io=? thr_us=? aff=? quota=?:partial\n");
+      } else {
+        expect(end).toContain(`cpu=cg:${large}:${large}:0.0010 io=host:${large}:${large}:0.0010 thr_us=${large}`);
+      }
       recorder.spawn(false, () => ({ exitCode: 0 }));
       recorder.assertions();
     }

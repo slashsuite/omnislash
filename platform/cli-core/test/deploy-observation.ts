@@ -85,7 +85,7 @@ function sample(source: Read) {
   function pressure(resource: string) {
     const local = scope && read(scope.dir + "/" + resource + ".pressure");
     const data = local ?? read("/proc/pressure/" + resource);
-    const total = uint(data?.match(/^some (?:avg(?:10|60|300)=\d+\.\d+ )*total=(\d+)$/m)?.[1]);
+    const total = uint(data?.match(/^some (?:avg10=\d+\.\d+ avg60=\d+\.\d+ avg300=\d+\.\d+ )?total=(\d+)$/m)?.[1]);
     return { total, source: total === undefined ? "?" : local === undefined ? "host" : "cg" };
   }
   return {
@@ -152,7 +152,7 @@ export function observeDeployment(selected?: DeploymentCase, inputs = system, en
         line += line.length + detail.length < 320 ? detail : " win_us=? cpu=? io=? thr_us=? aff=? quota=?:partial";
       }
       inputs.write(line + "\n");
-    } catch { /* A lost sample or short write never changes the test or triggers a retry. */ }
+    } catch { return; }
   }
   emit("setup", true);
   return {
