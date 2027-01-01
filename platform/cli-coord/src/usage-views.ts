@@ -1,6 +1,7 @@
-import type { projectUsageDay } from "./usage-day";
+import type { projectUsageDay, projectUsageLifetime } from "./usage-day";
 
 type Day = ReturnType<typeof projectUsageDay>;
+type Lifetime = ReturnType<typeof projectUsageLifetime>;
 type RowGroup = { rowIndexes: number[] };
 type TicketGroup = RowGroup & { project: string; ticket: string };
 type HeadGroup = RowGroup & { head: string };
@@ -31,12 +32,21 @@ function compare(a: string, b: string) {
  * intersecting row indexes to infer joint attribution.
  */
 export function indexUsageDay(day: Day) {
+  return { day, ...indexRows(day.rows) };
+}
+
+/** Index lifetime rows using the same independent verified memberships as daily rows. */
+export function indexUsageLifetime(lifetime: Lifetime) {
+  return { lifetime, ...indexRows(lifetime.rows) };
+}
+
+function indexRows(rows: Readonly<Day["rows"]>) {
   const tickets = new Map<string, TicketGroup>();
   const prs = new Map<string, Omit<PrGroup, "heads"> & { heads: Map<string, HeadGroup> }>();
   const lifecycle = new Map<string, LifecycleGroup>();
   const unlinked = { tickets: [] as number[], prs: [] as number[], lifecycle: [] as number[] };
 
-  for (const [index, { allocation }] of day.rows.entries()) {
+  for (const [index, { allocation }] of rows.entries()) {
     let hasVerifiedFact = false;
     let hasVerifiedPr = false;
     for (const { confidence, project, ticket, role, stage, pr } of allocation.evidence) {
@@ -60,7 +70,6 @@ export function indexUsageDay(day: Day) {
   }
 
   return {
-    day,
     groupedViewsAdditive: false as const,
     tickets: [...tickets.values()].sort((a, b) => compare(a.project, b.project) || compare(a.ticket, b.ticket)),
     prs: [...prs.values()].sort((a, b) => compare(a.repo, b.repo) || a.number - b.number)
