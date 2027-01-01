@@ -100,6 +100,7 @@ test("malformed evidence fails atomically without reading accessors or revealing
   const accessor = { ...fact, get role() { read = true; throw new Error(marker); } };
   const invalid = [
     null, [], Object.create(fact), accessor, Object.defineProperty({ ...fact }, "hidden", { value: marker }),
+    { ...fact, scope: Object.assign(Object.setPrototypeOf(new Map([["payload", marker]]), null), fact.scope) },
     { ...fact, [Symbol(marker)]: marker }, { ...fact, payload: marker },
     new Proxy(fact, { ownKeys() { throw new Error(marker); } }),
     ...["eventId", "source", "project", "ticket", "role", "stage", "runId"].map(key => ({ ...fact, [key]: " " })),

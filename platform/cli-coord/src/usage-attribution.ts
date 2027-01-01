@@ -18,6 +18,11 @@ function fields(value: unknown, allowed: string[]): Record<string, unknown> {
   check(typeof value === "object" && value !== null && !types.isProxy(value) && !Array.isArray(value));
   const proto = Object.getPrototypeOf(value);
   check(proto === null || proto === Object.prototype);
+  // Built-ins retain their internal slots even after their prototype is stripped.
+  check(!types.isMap(value) && !types.isSet(value) && !types.isWeakMap(value) && !types.isWeakSet(value)
+    && !types.isMapIterator(value) && !types.isSetIterator(value) && !types.isGeneratorObject(value)
+    && !types.isAnyArrayBuffer(value) && !types.isArrayBufferView(value) && !types.isBoxedPrimitive(value)
+    && !types.isDate(value) && !types.isRegExp(value) && !types.isPromise(value) && !types.isNativeError(value));
   const data: Record<string, unknown> = Object.create(null);
   for (const key of Reflect.ownKeys(value)) {
     check(typeof key === "string" && allowed.includes(key));
