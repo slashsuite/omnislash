@@ -114,3 +114,9 @@ test("projects detached JSON data without mutating or forwarding extra fields", 
   expect(result.categories.input.evidence).toEqual(rate);
   expect(result.categories.input.evidence).not.toBe(row);
 });
+
+test("throwing input accessors cannot disclose their errors", () => {
+  const bad = { ...request, ...rate, get provider(): never { throw new Error("private"); } };
+  expect(() => priceUsage(bad, [])).toThrow(/^Invalid pricing request$/);
+  expect(() => priceUsage(request, [bad])).toThrow(/^Invalid rate evidence$/);
+});

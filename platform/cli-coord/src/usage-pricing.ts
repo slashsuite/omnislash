@@ -78,19 +78,30 @@ function usd(trillionths: bigint): string {
 
 /** Price one request using only the supplied verified flat rates. */
 export function priceUsage(request: PricingRequest, rates: readonly RateEvidence[]) {
-  const usage = validateRequest(request);
-  if (!Array.isArray(rates)) throw new Error("Invalid rate evidence");
+  // Accessors on malformed objects can throw errors containing private data.
+  let usage;
+  try {
+    usage = validateRequest(request);
+  } catch {
+    throw new Error("Invalid pricing request");
+  }
+
   // Absence means no match. Null marks a conflict that later duplicates cannot resolve.
   const matches = new Map<Category, RateEvidence | null>();
-  for (const rate of rates) {
-    const row = validateRate(rate);
-    if (row.provider !== usage.provider || row.model !== usage.model
-      || usage.timestampMs < row.effectiveFromMs || usage.timestampMs >= row.effectiveUntilMs) continue;
-    const prior = matches.get(row.category);
-    if (prior === undefined) matches.set(row.category, row);
-    else if (prior && (prior.source !== row.source || prior.version !== row.version
-      || prior.effectiveFromMs !== row.effectiveFromMs || prior.effectiveUntilMs !== row.effectiveUntilMs
-      || prior.usdPerMillion !== row.usdPerMillion)) matches.set(row.category, null);
+  try {
+    if (!Array.isArray(rates)) throw new Error("Invalid rate evidence");
+    for (const rate of rates) {
+      const row = validateRate(rate);
+      if (row.provider !== usage.provider || row.model !== usage.model
+        || usage.timestampMs < row.effectiveFromMs || usage.timestampMs >= row.effectiveUntilMs) continue;
+      const prior = matches.get(row.category);
+      if (prior === undefined) matches.set(row.category, row);
+      else if (prior && (prior.source !== row.source || prior.version !== row.version
+        || prior.effectiveFromMs !== row.effectiveFromMs || prior.effectiveUntilMs !== row.effectiveUntilMs
+        || prior.usdPerMillion !== row.usdPerMillion)) matches.set(row.category, null);
+    }
+  } catch {
+    throw new Error("Invalid rate evidence");
   }
 
   let subtotal = 0n;
