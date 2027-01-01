@@ -237,12 +237,15 @@ export async function receiptStore(client: External, root = join(process.env.HOM
   const binding = "endpoint-" + hash(t3BaseUrl());
   const { environment, supported } = await bounded(async signal => {
     try {
-      return { environment: await client.sweepEnvironment(signal), supported: true };
+      const environment = await client.sweepEnvironment(signal);
+      requireSafe(validId(environment), "unknown environment");
+      return { environment, supported: true };
     } catch {
       // A missing sweep capability must not erase listed overrides. Only read
       // the environment identity, never a thread, on this path.
       signal.throwIfAborted();
       const { environmentId } = await client.callTool<{ environmentId: string }>("t3_environment_read", {}, signal);
+      requireSafe(validId(environmentId), "unknown environment");
       return { environment: environmentId, supported: false };
     }
   }).catch(() => ({ environment: priorEnvironment(root, binding), supported: false }));
