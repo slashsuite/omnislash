@@ -541,3 +541,18 @@ test("overlapping expiry keeps the visible interval", async () => {
   await settleSweep(o);
   expect((await sweep(3800)).snoozed).toBe(1);
 });
+
+test("conflicting readback protects the next run", async () => {
+  override = name => {
+    if (name !== "t3_thread_organize") return;
+    Object.assign(head, { snoozed: true, snoozedUntil: iso(5000) });
+    return { sequence: 1 };
+  };
+  expect((await sweep()).failed).toBe(1);
+  override = () => undefined;
+  head.latestRunId = "next";
+  expect((await sweep(5001)).kept).toBe(1);
+  expect((await sweep(7099)).kept).toBe(1);
+  expect(writes).toHaveLength(1);
+  expect((await sweep(7100)).snoozed).toBe(1);
+});

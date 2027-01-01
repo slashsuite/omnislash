@@ -352,12 +352,26 @@ export async function snoozeBuilder(opts: {
     writeFileSync(lock, "reserved", { mode: 0o600 });
     sync(lock);
     save(dir, path, history);
-    await bounded(async signal => {
-      const response = await client.callTool<{ sequence: number }>("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil }, signal);
-      requireSafe(Number.isSafeInteger(response.sequence), "missing confirmation");
-      const check = await observe(client, id, now, verify, signal);
-      requireSafe(check.until === deadline && check.run === first.run && check.fingerprint === first.fingerprint, "conflicting readback");
-    }, opts.timeoutMs);
+    // A longer interval seen on readback is a lower bound for the next run's
+    // visibility window, even if a later page fails. Never claim ownership of it.
+    let latestDeadline = deadline;
+    try {
+      await bounded(async signal => {
+        const response = await client.callTool<{ sequence: number }>("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil }, signal);
+        requireSafe(Number.isSafeInteger(response.sequence), "missing confirmation");
+        const check = await observe(client, id, now, verify, signal, h => {
+          const observed = Date.parse(h.snoozedUntil ?? "");
+          if (h.snoozed === true && observed > latestDeadline) latestDeadline = observed;
+        });
+        requireSafe(check.until === deadline && check.run === first.run && check.fingerprint === first.fingerprint, "conflicting readback");
+      }, opts.timeoutMs);
+    } catch (err) {
+      if (latestDeadline > deadline) {
+        receipt.deadline = latestDeadline;
+        save(dir, path, history);
+      }
+      throw err;
+    }
     receipt.state = "confirmed";
     save(dir, path, history);
     return { action: renewal ? "renewed" : "snoozed", reason, snoozedUntil, rule: null };
