@@ -2019,19 +2019,19 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
   }
   const posted = (s: Stub) => s.calls.some((c) => c.url.endsWith("/spinoffs/ready"));
 
-  test("API handoff posts both title jobs only for a verified concurrency cancellation", async () => {
+  for (const later of [false, true]) test(`API handoff posts ${later ? "three" : "two"} title jobs only for a verified concurrency cancellation`, async () => {
     const repo = { id: 12, full_name: "slashsuite/omnislash" };
     const web = "https://github.com/" + repo.full_name;
     const root = "repos/" + repo.full_name + "/";
     const pull = { number: 431, state: "open", mergeable: true, merged: false, html_url: web + "/pull/431", head: { ref: "2044", sha: HEAD, repo }, base: { ref: "main", repo } };
     const replies = new Map<string, unknown>([["pulls/431", pull]]);
-    const runs = [1, 2, 3].map(id => {
+    const runs = (later ? [1, 2, 3, 4] : [1, 2, 3]).map(id => {
       const name = id === 3 ? "gate" : "title";
       const workflow = id === 3 ? "ci" : "pr-title";
       const common = { status: "completed", head_sha: HEAD, conclusion: id === 1 ? "cancelled" : "success" };
       const run = { ...common, id, name: workflow, path: ".github/workflows/" + workflow + ".yml", workflow_id: id === 3 ? 12 : 440512187,
-        run_number: id, run_attempt: 1, head_branch: pull.head.ref, repository: repo, head_repository: repo, pull_requests: [pull],
-        event: "pull_request", check_suite_id: id + 20, created_at: `2026-01-01T00:00:0${id}Z` };
+        run_number: id === 4 ? 3 : id, run_attempt: 1, head_branch: pull.head.ref, repository: repo, head_repository: repo, pull_requests: [pull],
+        event: "pull_request", check_suite_id: id + 20, created_at: id === 4 ? "2026-01-01T00:00:13Z" : `2026-01-01T00:00:0${id}Z` };
       const jobId = id + 10;
       const detailsUrl = web + "/actions/runs/" + id + "/job/" + jobId;
       const completedAt = `2026-01-01T00:00:1${id}Z`;
@@ -2046,7 +2046,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       return { run, row: { ...check(name, "COMPLETED", common.conclusion.toUpperCase()), detailsUrl, startedAt: identity.started_at, completedAt, workflowName: workflow } };
     });
     replies.set("actions/workflows/pr-title.yml/runs?event=pull_request&head_sha=" + HEAD + "&per_page=100",
-      { total_count: 2, workflow_runs: runs.slice(0, 2).map(r => r.run) });
+      { total_count: later ? 3 : 2, workflow_runs: runs.filter(r => r.row.name === "title").map(r => r.run).reverse() });
     const list = prList(runs.map(r => r.row)).replace("github.com/o/r/", "github.com/" + repo.full_name + "/");
     for (const manual of [true, false]) {
       const message = manual ? "Cancelled" : `Canceling since a higher priority waiting request for pr-title-${pull.number} exists`;
@@ -2059,7 +2059,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
         else {
           expect(result.code).toBe(0);
           const body = s.bodies[s.calls.findIndex(c => c.url.endsWith("/spinoffs/ready"))]!;
-          expect(String(body.note)).toContain("title cancelled 1/11 superseded by 2/12");
+          expect(String(body.note)).toContain("title cancelled 1/11 superseded by 2/12" + (later ? ", later success 4/14" : ""));
         }
       } finally {
         restore();

@@ -55,25 +55,31 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
     const rows = pr.statusCheckRollup.map(fields);
     const titles = rows.filter(r => r.name === "title");
     const gates = rows.filter(r => r.name === "gate");
-    requireProof(titles.length === 2 && gates.length === 1);
+    requireProof((titles.length === 2 || titles.length === 3) && gates.length === 1);
     const cancelled = candidate(fields(titles.find(r => r.conclusion === "CANCELLED")), "pr-title", "CANCELLED");
-    const passed = candidate(fields(titles.find(r => r.conclusion === "SUCCESS")), "pr-title", "SUCCESS");
+    const successes = titles.filter(row => row !== cancelled.row).map(row => candidate(row, "pr-title", "SUCCESS"));
+    const [passed, later] = successes.sort((a, b) => a.completed - b.completed);
+    requireProof(passed);
     const gate = candidate(gates[0]!, "ci", "SUCCESS");
-    requireProof(new Set([cancelled.run, passed.run, gate.run]).size === 3);
+    const titleRuns = new Set([cancelled.run, ...successes.map(c => c.run)]);
+    requireProof(titleRuns.size === titles.length && !titleRuns.has(gate.run));
 
     // A noncanonical link could alias a job already counted, even with a different name.
     const jobs = new Set<number>();
     for (const row of rows) {
-      if (row.__typename === "StatusContext") continue;
+      if (row.__typename === "StatusContext") {
+        if (later) requireProof(row.context !== "title" && row.context !== "gate");
+        continue;
+      }
       requireProof(row.__typename === "CheckRun");
       const link = typeof row.detailsUrl === "string" && jobUrl.exec(row.detailsUrl);
       requireProof(link);
       const job = id(Number(link[2]));
       requireProof(!jobs.has(job));
       jobs.add(job);
-      if (row === cancelled.row || row === passed.row) continue;
+      if (titles.includes(row)) continue;
       const run = id(Number(link[1]));
-      requireProof(row.workflowName !== "pr-title" && run !== cancelled.run && run !== passed.run);
+      requireProof(row.workflowName !== "pr-title" && !titleRuns.has(run));
     }
     const pull = fields(read(input, "pulls/" + number));
     requireProof(pull.mergeable === true && pull.merged === false && pull.mergeable_state !== "dirty");
@@ -103,8 +109,8 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
     const path = "actions/workflows/pr-title.yml/runs?event=pull_request&head_sha=" + sha + "&per_page=100";
     const history = fields(read(input, path));
     const runs = history.workflow_runs;
-    requireProof(history.total_count === 2 && Array.isArray(runs) && runs.length === 2);
-    const [older, newer] = runs.map(fields).sort((a, b) => id(a.run_number) - id(b.run_number));
+    requireProof(history.total_count === titles.length && Array.isArray(runs) && runs.length === titles.length);
+    const [older, newer, last] = runs.map(fields).sort((a, b) => id(a.run_number) - id(b.run_number));
     requireProof(older && newer && id(newer.run_number) === id(older.run_number) + 1);
     requireProof(older.workflow_id === 440512187 && newer.workflow_id === older.workflow_id);
     const replacementStart = timestamp(newer.created_at);
@@ -138,6 +144,7 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
       outcome(check);
       requireProof(check.id === c.job && check.name === row.name && check.details_url === row.detailsUrl);
       requireProof(check.started_at === row.startedAt);
+      if (later && c !== gate) requireProof(job.started_at === check.started_at);
       const created = timestamp(run.created_at);
       for (const record of [job, check]) {
         const start = timestamp(record.started_at);
@@ -149,10 +156,15 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
     }
     const count = verify(cancelled, older);
     verify(passed, newer);
+    if (later) {
+      requireProof(last && last.workflow_id === older.workflow_id && id(last.run_number) === id(newer.run_number) + 1);
+      requireProof(timestamp(last.created_at) > passed.completed);
+      verify(later, last);
+    }
     const gateRun = fields(read(input, "actions/runs/" + gate.run));
     requireProof(id(gateRun.workflow_id) !== older.workflow_id);
     verify(gate, gateRun);
-    requireProof(suites.size === 3);
+    requireProof(suites.size === titles.length + 1);
     const annotations = read(input, "check-runs/" + cancelled.job + "/annotations?per_page=100");
     requireProof(Array.isArray(annotations) && annotations.length === count && (count === 1 || count === 2));
     const messages = annotations.map(fields).map(a => {
@@ -164,7 +176,8 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
 
     requireProof(isDeepStrictEqual(read(input, "pulls/" + number), pull));
     requireProof(isDeepStrictEqual(reread(), [pr]) && isDeepStrictEqual(read(input, path), history));
-    return `cancelled ${cancelled.run}/${cancelled.job} superseded by ${passed.run}/${passed.job}`;
+    return `cancelled ${cancelled.run}/${cancelled.job} superseded by ${passed.run}/${passed.job}` +
+      (later ? `, later success ${later.run}/${later.job}` : "");
   } catch {
     return null;
   }
