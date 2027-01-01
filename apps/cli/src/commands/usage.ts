@@ -584,14 +584,11 @@ function controlDay(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-const controlTimeout = defineSeam<number>("usageControlTimeout", 30_000);
-export const __setUsageControlTimeout = controlTimeout.set;
-
 function readControl(sinceDay: string, untilDay: string) {
   try {
     const maxBuffer = 16 * 1024 * 1024;
     const result = Bun.spawnSync(["t3", "usage", "tokens", "--since", sinceDay, "--until", untilDay], {
-      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: controlTimeout.get(), killSignal: "SIGKILL", maxBuffer,
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000, killSignal: "SIGKILL", maxBuffer,
     });
     if (!result.success || result.exitCode !== 0 || result.signalCode || result.exitedDueToTimeout ||
         result.exitedDueToMaxBuffer || result.stderr.length || result.stdout.length > maxBuffer) {

@@ -111,8 +111,15 @@ test("process and snapshot failures have one fixed error and no partial output o
 });
 
 test("timeout discards even a valid report", () => {
-  writeFileSync(join(dir, "timeout.ts"), `import { __setUsageControlTimeout } from "${cli}/commands/usage.ts";
-    __setUsageControlTimeout(50);`);
+  writeFileSync(join(dir, "timeout.ts"), `
+    const spawn = Bun.spawnSync;
+    Bun.spawnSync = (cmd, options) => {
+      if (cmd[0] !== "t3") return spawn(cmd, options);
+      if (options.timeout !== 30000) process.exit(3);
+      return spawn(cmd, { ...options, timeout: 50 });
+    };
+  `);
   fake(`${emit(snapshot)}; exec /bin/sleep 2`);
   expect(run(...range)).toEqual({ code: 1, out: "", err: "error: Could not read local T3 usage control.\n" });
+  expect(calls()).toContain("<usage><tokens>");
 });
