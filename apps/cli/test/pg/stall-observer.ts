@@ -7,15 +7,15 @@ const budgets = { runner: 128 * 1024, observer: 128 * 1024 };
 type Runner = "enter" | "acquired" | "ready" | "error" | "test" | "drain" | "between" | "shutdown" | "finished";
 type Observer = "attempt" | "busy" | "clock" | "spawn" | "pipe" | "exit" | "disarm" | "reuse";
 
-function progress(source: "runner" | "observer", phase: Runner | Observer, ordinal = 0) {
+function progress(source: "runner" | "observer", phase: Runner | Observer, ordinal = 0, compact?: string) {
   const env = process.env;
   const path = env.GITHUB_STEP_SUMMARY;
   if (!budgets[source] || env.GITHUB_ACTIONS !== "true" || env.GITHUB_REPOSITORY !== "slashsuite/omnislash"
     || env.MOON_PROJECT_ID !== "cli-db" || env.MOON_TASK_ID !== "test" || env.MOON_TARGET !== "cli-db:test"
     || !path?.startsWith("/") || Buffer.byteLength(path) > 4096 || path.includes("\0")) return false;
   const reserve = phase === "attempt" ? 48 : 0;
-  const exhausted = budgets[source] < 96 + reserve || ordinal > 99999;
-  const line = `pg-progress ${source} ${exhausted ? "exhausted" : phase}${source === "runner" ? " " + Math.min(ordinal, 99999) : ""}\n`;
+  const exhausted = compact === "" || budgets[source] < 96 + reserve || ordinal > 99999;
+  const line = compact && !exhausted ? compact : `pg-progress ${source} ${exhausted ? "exhausted" : phase}${source === "runner" ? " " + Math.min(ordinal, 99999) : ""}\n`;
   budgets[source] = exhausted ? 0 : budgets[source] - line.length - reserve;
   try {
     const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_NONBLOCK | constants.O_NOFOLLOW);
@@ -36,6 +36,26 @@ let ordinal = 0;
 export function runnerProgress(phase: Runner) {
   if (phase === "test" && ordinal < 100000) ordinal++;
   progress("runner", phase, ordinal);
+}
+
+// One afterEach drain per ordinal. Keep the generation on every record and
+// number transitions so a lost write cannot shift the inferred callback index.
+const codes = {
+  empty: "E", reset: "R", independent: "I", tracked: "T", store: "S", retire: "F", return: "Z",
+  close: "C", drop: "D", rollback: "B", session: "A", terminate: "K", shape: "H",
+  seed: "L", probe: "P", delete: "X", sequences: "Q", storeClose: "W",
+} as const;
+export type DrainTrace = (kind: keyof typeof codes, edge: "+" | "-" | "!") => void;
+
+export function drainProgress(): DrainTrace {
+  if (process.env.MOON_TARGET !== "cli-db:test" || process.env.GITHUB_ACTIONS !== "true") return idle;
+  const generation = ordinal;
+  let sequence = 0;
+  return (kind, edge) => {
+    const frame = ++sequence > 46655 ? "" :
+      `D${generation.toString(36)}.${sequence.toString(36)}${codes[kind]}${edge}\n`;
+    progress("runner", "drain", generation, frame);
+  };
 }
 
 function mark(phase: Observer) {
@@ -100,6 +120,17 @@ export function timed<T>(stage: Stage, work: () => Promise<T>, ordinal?: number,
     end(error);
     throw error;
   }
+}
+
+export function drainTimer(trace?: DrainTrace) {
+  if (!trace || trace === idle) return timed;
+  return <T>(stage: Stage & keyof typeof codes, work: () => Promise<T>) => {
+    const current = emit;
+    return timed(stage, work, undefined, (name, result, value, span) => {
+      trace(stage, result === "begin" ? "+" : result === "end" ? "-" : "!");
+      current?.(name, result, value, span);
+    });
+  };
 }
 
 export function clusterEvent(pid: number, event: "stop" | "exit" | "signal", code?: number) {
