@@ -292,8 +292,9 @@ async function listPages(seam: T3Seam, projects: T3Project[], filter: Parameters
   for (const p of projects) {
     let cursor: number | undefined;
     for (;;) {
-      const listedAt = clock?.();
       const page = await seam.list({ projectId: p.id, ...filter, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
+      // Only an awake response received before expiry proves an early wake.
+      const listedAt = clock?.();
       for (const t of page.threads) {
         // T3 filters already. A summary with no `settled` field counts on both lists, so no reader loses the thread.
         if (t.settled === !filter.settled || seen.has(t.threadId)) continue;

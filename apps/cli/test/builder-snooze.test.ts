@@ -660,10 +660,11 @@ test("listed early wake survives pagination crossing expiry", async () => {
     nowMs: start + 2_095_000, receiptRoot: root
   };
   fake.seam.list = async args => {
-    const page = structuredClone(await list(args));
+    if (args.cursor === undefined) return { ...await list(args), nextCursor: 1, total: 2 };
     fake.seam.list = list;
     o.nowMs = start + 2_101_000;
-    return page;
+    return { projectId: "proj-0", total: 2, nextCursor: null,
+      threads: [{ ...head, threadId: "other", title: "team · muse", parentThreadId: null }] };
   };
   await settleSweep(o);
   await sweep(3800);
@@ -714,4 +715,21 @@ test("hidden suppressed parent protects child until expiry", async () => {
   const result = await sweep(1200);
   expect(head.snoozed).toBeTrue();
   expect(result.settled).toBe(0);
+});
+
+test("natural expiry while listing request is in flight", async () => {
+  await sweep();
+  const list = fake.seam.list;
+  const o: Parameters<typeof settleSweep>[0] = {
+    rows, seam: fake.seam, refresh,
+    nowMs: start + 2_095_000, receiptRoot: root
+  };
+  fake.seam.list = async args => {
+    o.nowMs = start + 2_101_000;
+    wake();
+    fake.seam.list = list;
+    return list(args);
+  };
+  await settleSweep(o);
+  expect((await sweep(3800)).snoozed).toBe(1);
 });
