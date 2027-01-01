@@ -278,12 +278,15 @@ export async function snoozeBuilder(opts: {
       if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
         || (h.snoozed === false && now() < previous.deadline))) override = true;
     };
-    const suppressManual = (entry: Receipt) => {
+    const recordManual = (entry: Receipt) => {
       const existing = history.find(r => r.run === entry.run);
       if (existing) {
         if (existing.state !== "reserved") existing.state = "suppressed";
         existing.deadline = Math.max(existing.deadline, entry.deadline);
       } else history.push(entry);
+    };
+    const suppressManual = (entry: Receipt) => {
+      recordManual(entry);
       persist();
       return kept("manual snooze");
     };
@@ -354,22 +357,25 @@ export async function snoozeBuilder(opts: {
     save(dir, path, history);
     // A longer interval seen on readback is a lower bound for the next run's
     // visibility window, even if a later page fails. Never claim ownership of it.
-    let latestDeadline = deadline;
+    let conflictingDeadline = false;
     try {
       await bounded(async signal => {
         const response = await client.callTool<{ sequence: number }>("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil }, signal);
         requireSafe(Number.isSafeInteger(response.sequence), "missing confirmation");
         const check = await observe(client, id, now, verify, signal, h => {
           const observed = Date.parse(h.snoozedUntil ?? "");
-          if (h.snoozed === true && observed > latestDeadline) latestDeadline = observed;
+          if (h.snoozed !== true || !Number.isFinite(observed) || observed === deadline) return;
+          conflictingDeadline = true;
+          receipt.deadline = Math.max(receipt.deadline, observed);
+          const run = h.latestRunId;
+          if (validId(run) && run !== receipt.run) {
+            recordManual({ environment, threadId: id, run, state: "suppressed", deadline: observed, fingerprint: hash(run) });
+          }
         });
         requireSafe(check.until === deadline && check.run === first.run && check.fingerprint === first.fingerprint, "conflicting readback");
       }, opts.timeoutMs);
     } catch (err) {
-      if (latestDeadline > deadline) {
-        receipt.deadline = latestDeadline;
-        save(dir, path, history);
-      }
+      if (conflictingDeadline) save(dir, path, history);
       throw err;
     }
     receipt.state = "confirmed";

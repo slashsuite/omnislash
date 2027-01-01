@@ -556,3 +556,19 @@ test("conflicting readback protects the next run", async () => {
   expect(writes).toHaveLength(1);
   expect((await sweep(7100)).snoozed).toBe(1);
 });
+
+test.each([1200, 5000])("manual snooze until %i on a new run during readback survives wake", async deadline => {
+  override = name => {
+    if (name !== "t3_thread_organize") return;
+    Object.assign(head, {
+      latestRunId: "next", snoozed: true, snoozedUntil: iso(deadline)
+    });
+    return { sequence: 1 };
+  };
+  expect((await sweep()).failed).toBe(1);
+  override = () => undefined;
+  wake();
+  expect((await sweep(600)).kept).toBe(1);
+  expect((await sweep(7100)).kept).toBe(1);
+  expect(writes).toHaveLength(1);
+});
