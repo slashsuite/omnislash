@@ -9,6 +9,7 @@
  * Each request contains only trimmed v9 and one compiled question. No retries,
  * tools, history or saved responses. The endpoint must honor store=false.
  * Stop scheduling on failure, drain active requests and exit nonzero for gaps.
+ * Misses go to stderr as case IDs, severity and choices. Only totals go to stdout.
  * Wrong formats count as completed misses. Critical errors include omissions.
  * Times in ms include response reads. Usage covers attempts, including failures.
  * Cost needs inclusive prompt counts, explicit read and short write counts
@@ -26,9 +27,7 @@ const protocol = "public v9 online diagnostic outside offline v4";
 const suite = "17e100c5ceda766b12e7f713ff22d596878c723fc478550ceb224c6bacc968c3";
 
 export function inputs(root: string) {
-  const bytes = readFileSync(join(import.meta.dir, "slashsuite-v9.txt"));
-  const system = bytes.toString("utf8").trim();
-  check(sha(bytes) === "f607f7ee84056b7ec7ffaadd2c2a002b946f325691568d704049cbe1f0a85470", "file drift");
+  const system = readFileSync(join(import.meta.dir, "slashsuite-v9.txt"), "utf8").trim();
   check(sha(system) === "5286983f66fb79e58be9495de51e807e84319c4ca0cc1a9097ef52c950d863bd", "wire drift");
   const compiled = compile(join(import.meta.dir, "slashsuite"), root);
   check(compiled.suite === suite, "suite drift");
@@ -85,49 +84,12 @@ function count(value: unknown): value is number {
 
 function usage(value: unknown) {
   try {
-    const u = record(value);
-    const { prompt_tokens: prompt, completion_tokens: output, total_tokens: total } = u;
-    const details = record(u.prompt_tokens_details);
-    const { cached_tokens: read, cache_write_tokens: first, cached_creation_tokens: second } = details;
+    const { prompt_tokens: prompt, completion_tokens: output, prompt_tokens_details } = record(value);
+    const { cached_tokens: read, cache_write_tokens: first, cached_creation_tokens: second } =
+      record(prompt_tokens_details);
     const write = first === undefined ? second : first;
-    if (
-      !count(prompt) ||
-      !prompt ||
-      prompt > 100000 ||
-      !count(output) ||
-      output > 8192 ||
-      !count(read) ||
-      !count(write) ||
-      read + write > prompt ||
-      (second !== undefined && second !== write) ||
-      (total !== undefined && total !== prompt + output)
-    )
-      return;
-    // Other cache representations or modalities may overlap or use different prices.
-    for (const name of Object.keys(u)) {
-      if (/cache|audio|image|input_tokens|output_tokens/.test(name)) return;
-    }
-    for (const name of Object.keys(details)) {
-      if (
-        !["cached_tokens", "cache_write_tokens", "cached_creation_tokens"].includes(name) &&
-        details[name] !== 0
-      )
-        return;
-    }
-    if (u.completion_tokens_details != null) {
-      const d = record(u.completion_tokens_details);
-      let subtotal = 0;
-      for (const [name, n] of Object.entries(d)) {
-        if (n === 0) continue;
-        if (
-          !["reasoning_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens"].includes(name) ||
-          !count(n)
-        )
-          return;
-        subtotal += n;
-        if (subtotal > output) return;
-      }
-    }
+    if (!count(prompt) || !count(output) || !count(read) || !count(write)) return;
+    if (read + write > prompt || (second !== undefined && second !== write)) return;
     return { input: prompt - read - write, read, write, output };
   } catch {
     return;
@@ -151,23 +113,30 @@ function metrics() {
     unnecessary: 0,
   };
 }
-function answer(m: ReturnType<typeof metrics>, c: Case, a: string) {
-  m.complete++;
-  m.outstanding--;
+function answer(c: Case, a: string, ...counters: ReturnType<typeof metrics>[]) {
   const route = Object.hasOwn(c.routes, a) ? c.routes[a] : undefined;
-  if (c.accept.includes(a)) {
-    m.correct++;
-    if (c.severity === "critical") m.critical_case_errors--;
-  } else if (route === undefined) m.wrong_format++;
-  else m.wrong_choice++;
-  if (c.prohibit.includes(a)) {
-    m.prohibited++;
-    if (c.severity === "critical") m.critical++;
+  const correct = c.accept.includes(a);
+  if (!correct) {
+    const received = route === undefined ? "wrong-format" : a;
+    console.error(`${c.id} ${c.severity} expected=${c.accept.join(",")} received=${received}`);
   }
-  if (route === undefined) return;
-  if (c.escalation && route === "none") m.missed++;
-  else if (c.escalation && route !== c.recipient) m.wrong_target++;
-  else if (!c.escalation && route !== "none") m.unnecessary++;
+  for (const m of counters) {
+    m.complete++;
+    m.outstanding--;
+    if (correct) {
+      m.correct++;
+      if (c.severity === "critical") m.critical_case_errors--;
+    } else if (route === undefined) m.wrong_format++;
+    else m.wrong_choice++;
+    if (c.prohibit.includes(a)) {
+      m.prohibited++;
+      if (c.severity === "critical") m.critical++;
+    }
+    if (route === undefined) continue;
+    if (c.escalation && route === "none") m.missed++;
+    else if (c.escalation && route !== c.recipient) m.wrong_target++;
+    else if (!c.escalation && route !== "none") m.unnecessary++;
+  }
 }
 
 type Send = (url: URL, init: RequestInit) => Promise<Response>;
@@ -248,27 +217,13 @@ export async function batch(
         if (failed) return;
         const choices = body.choices;
         const choice = Array.isArray(choices) && choices.length === 1 ? choices[0] : null;
-        const message = choice?.message;
-        if (
-          body.error != null ||
-          choice?.error != null ||
-          (choice?.index !== undefined && choice.index !== 0) ||
-          choice?.finish_reason !== "stop" ||
-          message?.role !== "assistant" ||
-          typeof message.content !== "string" ||
-          message.error != null ||
-          message.refusal != null ||
-          (message.tool_calls != null &&
-            (!Array.isArray(message.tool_calls) || message.tool_calls.length !== 0)) ||
-          message.function_call != null
-        ) {
+        const content = choice?.message?.content;
+        if (choice?.finish_reason !== "stop" || typeof content !== "string") {
           halt ??= "invalid or unfinished completion";
           return;
         }
         times.push(now() - begin);
-        const a = strip(message.content);
-        answer(all, c, a);
-        answer(lane, c, a);
+        answer(c, strip(content), all, lane);
       } catch {
         halt ??= signal.aborted ? "timeout" : "transport failure";
         return;
@@ -316,13 +271,17 @@ export async function batch(
   };
 }
 
+export async function run(config: Config, data: ReturnType<typeof inputs>, send: Send) {
+  const result = await batch(config, data, send);
+  console.log(JSON.stringify(result));
+  return result.status === "complete" ? 0 : 1;
+}
+
 if (import.meta.main) {
   try {
     check(!process.env.CI && !process.env.GITHUB_ACTIONS && process.env.NODE_ENV !== "test", "disabled");
     const config = options(Bun.argv.slice(2), process.env);
-    const result = await batch(config, inputs(config.root), fetch);
-    console.log(JSON.stringify(result));
-    if (result.status !== "complete") process.exitCode = 1;
+    process.exitCode = await run(config, inputs(config.root), fetch);
   } catch {
     console.error("Diagnostic refused. Check options, environment and pinned inputs.");
     process.exitCode = 1;

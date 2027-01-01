@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
-import { batch, inputs, options } from "./slashsuite-benchmark.ts";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { batch, inputs, options, run } from "./slashsuite-benchmark.ts";
+import { copyFileSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { hashes, type Case } from "./slashsuite.ts";
@@ -44,6 +44,48 @@ function reply(content = "A", finish_reason = "stop", data: unknown = usage) {
     usage: data,
   });
 }
+
+const capture = () => ({
+  stdout: spyOn(console, "log").mockImplementation(() => {}),
+  stderr: spyOn(console, "error").mockImplementation(() => {}),
+});
+let output: ReturnType<typeof capture>;
+beforeEach(() => {
+  output = capture();
+});
+afterEach(() => {
+  output.stdout.mockRestore();
+  output.stderr.mockRestore();
+});
+
+function aggregate() {
+  expect(output.stdout).toHaveBeenCalledTimes(1);
+  const args = output.stdout.mock.calls[0]!;
+  expect(args).toHaveLength(1);
+  expect(args[0]).not.toMatch(/fixture|synthetic|Pick one|received|expected|constructor|private failure/);
+  return JSON.parse(args[0]);
+}
+
+test("only sanitized misses reach stderr and stdout holds one aggregate", async () => {
+  const answers = [" C ", " B ", "synthetic raw response", "E", "constructor", "B"];
+  const code = await run({ ...config, repetitions: 6 }, questions(1), async () =>
+    Response.json({
+      error: "synthetic",
+      choices: [{
+        index: 2,
+        finish_reason: "stop",
+        message: { content: answers.shift(), refusal: "synthetic", tool_calls: [{}] },
+      }],
+    }),
+  );
+  expect(code).toBe(0);
+  const wrong = ["fixture critical expected=A,C received=B"];
+  const malformed = ["fixture critical expected=A,C received=wrong-format"];
+  expect(output.stderr.mock.calls).toEqual([wrong, malformed, malformed, malformed, wrong]);
+  const summary = aggregate();
+  expect(summary.all).toMatchObject({ correct: 1, wrong_choice: 2, wrong_format: 3 });
+  expect(summary.cost.usd).toBe("unknown");
+});
 
 test("explicit options and HTTPS only", () => {
   for (const bad of [
@@ -103,7 +145,8 @@ test("one isolated question and fixed denominator over repetitions", async () =>
     missed: 1,
     wrong_target: 1,
   });
-  expect(result.lanes.cli?.complete).toBe(2);
+  expect(result.lanes.cli).toMatchObject({ complete: 2, wrong_choice: 2 });
+  expect(result.lanes.model).toMatchObject({ complete: 2, correct: 1, wrong_format: 1 });
 });
 
 test("monotonic elapsed, median and slowest", async () => {
@@ -132,7 +175,7 @@ test("rate limit stops scheduling immediately and drains active work including f
   const slow = Promise.withResolvers<Response>();
   const error = Promise.withResolvers<void>();
   let calls = 0;
-  const pending = batch({ ...config, workers: 2 }, questions(6), async () => {
+  const pending = run({ ...config, workers: 2 }, questions(6), async () => {
     if (++calls === 1) return slow.promise;
     const response = Response.json({ usage, error: "private failure" }, { status: 429 });
     const read = response.arrayBuffer.bind(response);
@@ -145,7 +188,9 @@ test("rate limit stops scheduling immediately and drains active work including f
   await error.promise;
   expect(calls).toBe(2);
   slow.resolve(reply("B"));
-  const r = await pending;
+  expect(await pending).toBe(1);
+  expect(output.stderr.mock.calls).toEqual([["fixture critical expected=A,C received=B"]]);
+  const r = aggregate();
   expect(r.workers).toBe(2);
   expect(r.halt).toBe("rate limit");
   expect(r.status).toBe("incomplete");
@@ -157,7 +202,6 @@ test("rate limit stops scheduling immediately and drains active work including f
     critical_case_errors: 6,
   });
   expect(r.cost.usable).toBe(2);
-  expect(JSON.stringify(r)).not.toContain("private failure");
 });
 
 test("bad envelopes, truncation and transport fail closed without retries or leaks", async () => {
@@ -168,6 +212,11 @@ test("bad envelopes, truncation and transport fail closed without retries or lea
     async () => new Response("synthetic", { status: 503 }),
     async () => new Response("synthetic"),
     async () => Response.json({ choices: [] }),
+    async () => {
+      const choice = { finish_reason: "stop", message: { content: "A" } };
+      return Response.json({ choices: [choice, choice] });
+    },
+    async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: 1 } }] }),
     async () => Response.json({ choices: [{ finish_reason: "stop" }] }),
     async () => reply("synthetic", "length"),
     async () => reply("synthetic", "content_filter"),
@@ -178,6 +227,8 @@ test("bad envelopes, truncation and transport fail closed without retries or lea
     expect(r.median_ms).toBeNull();
     expect(r.cost.usd).toBe(r.cost.usable ? 217 / 1e6 : "unknown");
     expect(JSON.stringify(r)).not.toContain("synthetic");
+    expect(output.stderr).not.toHaveBeenCalled();
+    expect(output.stdout).not.toHaveBeenCalled();
   }
 });
 
@@ -210,28 +261,40 @@ test("four reference rows, disjoint input and cache aliases", async () => {
       { cached_tokens: 20, cached_creation_tokens: 10 },
     ]) {
       const r = await batch({ ...config, model }, questions(1), async () =>
-        reply("raw answer", "stop", { ...usage, prompt_tokens_details: d }),
+        reply("A", "stop", { ...usage, prompt_tokens_details: d }),
       );
       expect(r.cost.tokens).toEqual({ input: 70, read: 20, write: 10, output: 5 });
       if (model === "unknown") expect(r.cost.usd).toBe("unknown");
       else expect(r.cost.usd).toBeCloseTo((/luna|haiku/.test(model) ? 10.95 : 217) / 1e6, 12);
-      expect(JSON.stringify(r)).not.toContain("raw answer");
     }
   }
 });
 
-test("incomplete, overlapping or unsupported usage makes batch total unknown", async () => {
+test("only the four priced counts matter, including zeros", async () => {
+  const data = {
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0, image_tokens: 9 },
+    total_tokens: 1,
+    completion_tokens_details: "ignored",
+  };
+  const r = await batch(config, questions(1), async () => reply("A", "stop", data));
+  expect(r.cost.usd).toBe(0);
+});
+
+test("missing, conflicting or invalid counts make the batch total unknown", async () => {
   for (const bad of [
     null,
     {},
-    { ...usage, prompt_tokens: 100001 },
-    { ...usage, total_tokens: 1 },
-    { ...usage, completion_tokens_details: { accepted_prediction_tokens: 5, rejected_prediction_tokens: 5 } },
+    { ...usage, prompt_tokens: "100" },
     { ...usage, completion_tokens: -1 },
     { ...usage, completion_tokens: 1.5 },
     ...[
       {},
       { cached_tokens: 1 },
+      { ...details, cached_tokens: -1 },
+      { cached_tokens: 0, cache_write_tokens: null, cached_creation_tokens: 0 },
+      { cached_tokens: 0, cache_write_tokens: 1.5 },
       { ...details, cached_tokens: 99 },
       { ...details, cache_write_tokens: 1 },
     ].map((prompt_tokens_details) => ({ ...usage, prompt_tokens_details })),
@@ -270,6 +333,28 @@ test("snapshot refusal precedes transport", async () => {
   }
 });
 
+test("trimmed system prompt drift refuses before transport", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "suite-"));
+  try {
+    const runner = "slashsuite-benchmark.ts";
+    copyFileSync(join(import.meta.dir, runner), join(dir, runner));
+    for (const name of ["slashsuite.ts", "slashsuite-json.ts"]) {
+      symlinkSync(join(import.meta.dir, name), join(dir, name));
+    }
+    const prompt = "slashsuite-v9.txt";
+    writeFileSync(join(dir, prompt), readFileSync(join(import.meta.dir, prompt), "utf8") + "drift");
+    const copy: typeof import("./slashsuite-benchmark.ts") = await import(join(dir, runner));
+    let calls = 0;
+    expect(() => copy.batch(config, copy.inputs(dir), async () => {
+      calls++;
+      return reply();
+    })).toThrow("wire drift");
+    expect(calls).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const root = process.env.SLASHSUITE_POLICY_ROOT;
 test.skipIf(!root)("pinned public batch with mock completions", async () => {
   const data = inputs(root!);
@@ -285,6 +370,7 @@ test.skipIf(!root)("pinned public batch with mock completions", async () => {
     },
     () => ++clock,
   );
+  expect(output.stderr.mock.calls.length).toBe(588);
   expect(seen.size).toBe(588);
   expect(r.all).toMatchObject({ planned: 588, complete: 588, wrong_format: 588, outstanding: 0 });
   expect([r.lanes.model?.complete, r.lanes.policy?.complete, r.lanes.cli?.complete]).toEqual([299, 252, 37]);
