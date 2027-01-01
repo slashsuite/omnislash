@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 7d466555 on 2027-01-01.
+Checked against main at 93379767 on 2027-01-01.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -161,6 +161,6 @@ It is in alpha, so anything may change or break.
 ## Where it runs
 - `ob-dashboard-ct143`: the OB dashboard (`apps/ob-dashboard`) is served on the LAN at `https://omnislash.madangryscientist.com:5070` from CT 143 (192.168.0.43), unit `omnislash-ob-web.service` running `bun apps/ob-dashboard/serve.ts` on the Postgres store, beside the API on `:5050`; its home page names the deployed commit in `<meta name="build-commit">` (`curl -s https://omnislash.madangryscientist.com:5070/ | rg build-commit`).
 - `jasper-signin`: Jasper Workspace sign-in at `/projects/sign-in` uses `/projects/auth/{start,sign-out}` and the registered Google callback `/jasper/auth/callback`, cookies `jasper_oidc_flow` and `jasper_session`, and tables `signin_person` and `signin_session`. Empty `jasper_signin_domain` disables it. Configure `jasper_oidc_issuer` (Google by default) and secrets `jasper-google-client-id`, `jasper-google-client-secret` and `jasper-session-secret`. The Jasper sidebar shows the signed-in person's company roles, checked against the staff roles and the directory on every page load. Ops pages remain independent.
-- `checkout-linux`: a fresh clone with Bun 1.4.5 runs `bun install` (which also points git at the tracked hooks in `.githooks`), then `bun apps/cli/src/index.ts --help` (checked on Linux).
+- `checkout-linux`: a fresh clone with Bun 1.5.0 runs `bun install` (which also points git at the tracked hooks in `.githooks`), then `bun apps/cli/src/index.ts --help` (checked on Linux).
 - `cli-docs`: the CLI facts are in [CLI documentation](docs/project-facts/cli.md)
 - `ob-dashboard-docs`: the dashboard facts are in [Dashboard documentation](docs/project-facts/ob-dashboard.md)
