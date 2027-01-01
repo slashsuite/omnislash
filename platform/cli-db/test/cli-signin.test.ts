@@ -282,6 +282,115 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     expect((await call(sponsor, "budget", "One day", "--revision", "2")).err).toContain("Stale request revision");
     expect(await writes()).toHaveLength(0);
     expect(await q.select().from(t.intakeBudget).where(eq(t.intakeBudget.release_id, releaseId))).toHaveLength(0);
+    {
+      const discovery = await createRequest(s, staffDirectoryFor(s), requester, fields);
+      await q.insert(t.projectRole).values({ initiative_key: discovery.key, role: "pm", email: pm.email, assigned_by: "CEO", assigned_at: at });
+      const ref = discovery.releaseId;
+      process.env.HOME = root;
+      expect((await run("project", "discovery", ref)).err).toContain("Run ob signin first");
+      process.env.HOME = pm.dir;
+      const readDiscovery = async () => {
+        const result = await run("project", "discovery", ref, "--json");
+        expect(result.err).toBe("");
+        const { revision, version, expected, history } = JSON.parse(result.out);
+        return { controls: { revision, version, expected }, history };
+      };
+      const initial = await readDiscovery();
+      expect(initial).toEqual({ controls: { revision: 1, version: 0, expected: expect.any(String) }, history: [] });
+      expect(initial.controls.expected).toBeTruthy();
+      const scope = { use: "Mock labels", recipients: "Team", tools: "Offline", additional: "none",
+        externalIdentifiers: "none", routine: "documented", basis: "Synthetic administration policy" };
+      const no = { scope, answer: "no", reason: "Only sample parcels" };
+      const data = { ...initial.controls, decision: no };
+      const saveAction = { type: "discovery-save", ...data };
+      const submit = async (payload: object, ...args: string[]) => {
+        await Bun.write(file, JSON.stringify(payload));
+        return run("project", "discovery-save", ref, file, ...args);
+      };
+      const direct = (action: object, token = pm.token) => api("person/intake", { ref, action }, token);
+      const read = { type: "discovery" };
+      expect((await direct(read, sponsor.token)).status).toBe(400);
+      expect((await direct(saveAction, io.token)).status).toBe(409);
+      expect((await direct(read, io.token)).status).toBe(200);
+      expect((await direct({ ...read, personId: pm.personId })).status).toBe(400);
+      expect((await api("person/intake", { ref, workspace: "live", action: saveAction }, pm.token)).status).toBe(400);
+      process.env.HOME = root;
+      expect((await submit(data)).err).toContain("Run ob signin first");
+      process.env.HOME = pm.dir;
+      for (const args of [["extra"], ["--by", io.email], ["--email", io.email], ["--version", "0"], ["--revision", "1"]]) {
+        expect((await run("project", "discovery", ref, ...args)).code).not.toBe(0);
+        expect((await submit(data, ...args)).code).not.toBe(0);
+      }
+      for (const patch of [{ type: "intake" }, { personId: io.personId }, { workspace: "live" },
+        { revision: 0 }, { revision: 2 }, { version: -1 }, { version: 0.5 }, { version: 2 ** 53 }, { expected: "" },
+        { decision: null }, { decision: { ...no, extra: true } }, { decision: { ...no, scope: { ...scope, basis: "" } } },
+        { decision: { ...no, scope: { ...scope, routine: "uncovered", basis: undefined } } },
+        { decision: { ...no, answer: "unsure", reason: "One? Two?" } }]) {
+        const rejected = await submit({ ...data, ...patch });
+        expect(rejected.code).not.toBe(0);
+        expect(rejected.err).not.toContain(no.reason);
+        if (!("type" in patch)) expect((await direct({ ...saveAction, ...patch })).status).toBe(400);
+      }
+      await Bun.write(file, "{" + no.reason);
+      const malformed = await run("project", "discovery-save", ref, file);
+      expect(malformed.code).not.toBe(0);
+      expect(malformed.err).not.toContain(no.reason);
+      const otherView = JSON.parse((await call(pm, "discovery", "--json")).out);
+      expect((await submit({ ...data, expected: otherView.expected })).err).toContain("Stale");
+      await registerTestProject(s, { name: "samples", kind: "home" });
+      await planAdd(s, { initiative: discovery.key, release: "R1", project: "samples", kind: "scope", title: "Parcel lookup" });
+      expect((await submit(data)).err).toContain("Stale");
+      expect((await direct(saveAction)).status).toBe(400);
+      const changed = await readDiscovery();
+      expect(changed.controls.expected).not.toBe(data.expected);
+      expect(changed.history).toEqual([]);
+      const { popiaAllows, collectionBasis } = await import("../../../apps/cli/src/popia.ts");
+      const target = { initiative: discovery.key, release: "R1" };
+      const checkPermissions = async (discoveryAllowed: boolean) => {
+        expect((await popiaAllows(s, target, "discovery")).allowed).toBe(discoveryAllowed);
+        expect(await collectionBasis(s, target, false)).toBe(false);
+        expect((await popiaAllows(s, target, "real")).allowed).toBe(false);
+      };
+      const current = { ...data, ...changed.controls };
+      expect((await submit(current)).out).toContain(ref + "  discovery-save saved");
+      await checkPermissions(true);
+      expect((await submit(current)).err).toContain("Stale");
+      const question = "Will discovery use any real personal information beyond routine OmniSlash project administration?";
+      const human = (await run("project", "discovery", ref)).out;
+      for (const text of [question, "No additional personal information for discovery", "current authorization",
+        changed.controls.expected, "version 1", "revision 1", scope.basis, no.reason]) expect(human).toContain(text);
+      const yes = { answer: "yes", scope: { ...scope, additional: "yes" }, information: "Parcel contacts",
+        purpose: "Test delivery", selected: ["POP-2"] };
+      for (const decision of [{ ...no, answer: "withdrawn", reason: "Scope under review" },
+        { ...no, answer: "unsure", reason: "Are contacts included?" }, yes]) {
+        const { controls } = await readDiscovery();
+        const result = await submit({ ...controls, decision }, "--json");
+        expect(result.err).toBe("");
+        expect(JSON.parse(result.out)).toEqual({ ok: true });
+        await checkPermissions(false);
+      }
+      const { controls, history } = await readDiscovery();
+      expect(controls.version).toBe(4);
+      expect(history.map((row: { answer: string }) => row.answer)).toEqual(["yes", "unsure", "withdrawn", "no"]);
+      expect(JSON.parse(history[0].selected_ids)).toEqual(yes.selected);
+      expect(JSON.parse(history[0].scope).scope).toEqual(yes.scope);
+      const output = (await run("project", "discovery", ref)).out;
+      for (const row of history) {
+        expect(row.person_id).toBe(pm.personId);
+        expect(Date.parse(row.recorded_at)).toBeGreaterThanOrEqual(Date.parse(at));
+        for (const text of ["person " + pm.personId, row.recorded_at, row.reason ?? yes.information]) expect(output).toContain(text);
+      }
+      expect(output).toContain(yes.purpose);
+      expect(output).toContain(yes.selected[0]!);
+      const overview = await run("project", "show", ref, "--json");
+      expect(overview.err).toBe("");
+      for (const text of [yes.information, no.reason, scope.basis, controls.expected]) expect(overview.out).not.toContain(text);
+      expect(await q.select().from(t.popiaItem).where(eq(t.popiaItem.initiative, discovery.key))).toHaveLength(0);
+      expect(await q.select().from(t.intakeDecision).where(eq(t.intakeDecision.release_id, ref))).toHaveLength(0);
+      const events = (await q.select().from(t.event).where(eq(t.event.type, "jasper.write")))
+        .filter(e => JSON.parse(e.payload!).target === "intake:" + ref);
+      expect(events.map(e => e.actor)).toEqual(Array(4).fill("person:" + pm.personId));
+    }
     expect((await call(pm, "overlap-check", "--revision", "1")).err).toContain("--checked and --due");
     await save(pm, "overlap-check", "--checked", "2026-12-01", "--due", "2026-12-15");
     const view = JSON.parse((await call(pm, "intake", "--json")).out);

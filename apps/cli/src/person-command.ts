@@ -156,7 +156,10 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
     if ("ok" in result) return print(`${ref}  ${type} saved`);
     return print(JSON.stringify(result, null, 2));
   }
-  const read = type === "intake" || type === "popia";
+  const discovery = type === "discovery" || type === "discovery-save";
+  if (discovery && Object.keys(flags).some(key => key !== "json"))
+    throw new UsageError("Use only --json and the signed-in identity. Save controls belong in the file.");
+  const read = type === "discovery" || type === "intake" || type === "popia";
   const single = type === "popia-record" || type === "popia-sign" || type === "popia-reopen";
   const count = read || type === "advance" || type === "overlap-check" ? 0 : single ? 2 : 1;
   if (!isRequestRef(ref) || flags.by !== undefined || flags.email !== undefined
@@ -171,7 +174,9 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
   }
   if (type === "overlap-check" && (!flags.checked || !flags.due))
     throw new UsageError("overlap-check requires --checked and --due (YYYY-MM-DD)");
-  const action = { type, ...(!read && { revision: revision("revision") }),
+  const action = type === "discovery-save"
+    ? { ...(await import("./person-intake.ts")).discoveryInput(await file(first!)), type }
+    : { type, ...(!read && { revision: revision("revision") }),
     ...(type === "overlap-check" && { checkedOn: flags.checked, dueOn: flags.due }),
     ...(type === "overlap-match" && { match: await file(first!) }),
     ...(type === "popia-mark" && { ids: values }),
@@ -182,6 +187,19 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
   const result = await client.person<Result>("intake", token, { ref, action });
   if (mode === "json") return print(JSON.stringify(result));
   if ("ok" in result) return print(`${ref}  ${type} saved`);
+  if ("expected" in result) {
+    return print([
+      "Will discovery use any real personal information beyond routine OmniSlash project administration?",
+      `${ref}  revision ${result.revision}  version ${result.version}  expected ${result.expected || "(unavailable, cannot save)"}`,
+      "Recorded history only. This does not establish current authorization for collection or processing.",
+      ...result.history.map(row => [
+        `version ${row.version}  revision ${row.request_revision}  person ${row.person_id}  ${row.recorded_at}`,
+        row.answer === "no" ? "No additional personal information for discovery" : row.answer,
+        `Scope: ${row.scope}`,
+        row.answer === "yes" ? `Information: ${row.information}  Purpose: ${row.purpose}  Selected: ${row.selected_ids}` : `Reason: ${row.reason}`,
+      ].join("\n")),
+    ].join("\n"));
+  }
   if ("rows" in result) {
     print([`${result.initiative}/${result.release}  revision ${result.revision}`, result.readOnly,
       ...result.rows.map(row => `${row.id}  revision ${row.revision}  ${row.name}  ${row.status}${row.discovery ? "  discovery" : ""}`),

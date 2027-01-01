@@ -61,6 +61,8 @@ for repair and conflict handling.
 | `project create <file.json> --by <email> [--json]` | Admins can [create a project request](#create-a-project-request) at stage 1 Intake. |
 | `project edit PRJ-n[/Rm] <file.json> [--json]` | After `ob signin`, edit your own active Intake request (also TEST-n, defaults to R1). Supply only changed fields. Empty `timePerItem` clears it. A change opens review for the new revision. JSON includes stored fields. |
 | `project intake REF [--json]` | Show Intake checks, hold, overlap and budget. |
+| `project discovery REF [--json]` | Assigned PMs and authorized signers can read private answer history and the current revision, version and expected value. History does not authorize collection or processing. |
+| `project discovery-save REF <file.json> [--json]` | The signed-in PM copies all three controls from the same read into the file with a complete decision. Use no or withdrawn with a reason, unsure with one question or yes with information, purpose and selected IDs. See the [synthetic example](guide.md#discovery-privacy). |
 | `project overlap-check REF --revision N --checked YYYY-MM-DD --due YYYY-MM-DD [--json]` | Record the PM overlap check. |
 | `project overlap-match REF <file.json> --revision N [--json]` | Add a match to the latest check. |
 | `project budget REF <text> --revision N [--json]` | Record the discovery budget. |

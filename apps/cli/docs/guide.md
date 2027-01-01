@@ -1984,6 +1984,37 @@ After `ob signin`, the requester can run `ob project edit PRJ-14 changes.json --
 
 For Intake review, run `ob signin` with your own account. Use `ob project intake REF --json` to read the request, checks, hold, latest overlap check and budget. REF is PRJ-n or TEST-n, optionally followed by /Rm. A bare ref selects the only non-closed release. Every review command accepts `--json`. Supply the request revision you read with `--revision N`. Reload after a stale revision refusal.
 
+<a id="discovery-privacy"></a>
+**Discovery privacy**
+
+Will discovery use any real personal information beyond routine OmniSlash project administration?
+
+The assigned PM and authorized POPIA signers can read private history with `ob project discovery TEST-1/R1 --json`. The signed-in PM can append an answer during active Intake or Discovery with `ob project discovery-save TEST-1/R1 answer.json`. For these two commands omit actor and revision flags. Copy the positive request `revision`, decision `version` (initially zero) and nonempty `expected` from the same read of that release. Replace the placeholder below. If evidence is unavailable or stale, review the release again before saving.
+
+```json
+{
+  "revision": 1, "version": 0, "expected": "<copy from discovery>",
+  "decision": {
+    "answer": "no", "reason": "Only sample parcels",
+    "scope": {
+      "use": "Mock labels", "recipients": "Team", "tools": "Offline",
+      "additional": "none", "externalIdentifiers": "none", "routine": "none"
+    }
+  }
+}
+```
+
+Describe the full scope every time. Set `additional` and `externalIdentifiers` to `none`, `yes` or `unknown`. Set `routine` to `none`, `documented`, `uncovered` or `unknown`. Include a nonblank `basis` only for documented coverage. Never assume coverage.
+
+- `no` means “No additional personal information for discovery”. Give a reason. Both data flags must be `none` and routine administration must be absent or documented.
+- `withdrawn` records why the previous answer is withdrawn in `reason`. Earlier entries remain visible.
+- `unsure` needs one question in `reason`, for example “Will labels include contact details?”
+- `yes` requires a known scope. Replace `reason` with `information`, `purpose` and a nonempty list of distinct relevant IDs in `selected`, for example `["POP-2"]`.
+
+History records who answered and when. It does not show current permission. Saving creates no checklist clearances and does not authorize staff collection or real processing.
+
+**Other Intake commands**
+
 - The PM runs `ob project overlap-check REF --checked YYYY-MM-DD --due YYYY-MM-DD --revision N`. For each match, run `ob project overlap-match REF match.json --revision N`. Include the latest check ID in the file, for example `{"checkId":3,"kind":"capability","target":"shipping","note":"Shared labels","recordedOn":"2026-12-02"}`. The kind can also be `project`.
 - The PM runs `ob project popia REF` and `ob project popia-mark REF <item-id>... --revision N` with the full discovery selection. Read `popia --json` with the ref to see the updated item revisions and available evidence. For `popia-record`, supply a file such as `{"applicable":true,"keep":[],"title":"Review","note":"Retention agreed","reason":""}`. List existing evidence IDs to retain in `keep`. For an exemption set `applicable` to false and give a reason.
 - The IO or deputy IO reads the recorded item before running `ob project popia-sign REF <item-id> cleared --revision N --item-revision M`. Other decisions are `not_applicable` and `adverse`. Record, sign and reopen all need the item revision M. After reopening, the PM must record again.

@@ -612,6 +612,16 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         summary, usage: [`project ${verb} REF ${args ? args + " " : ""}[--json]`],
         notes: [
           "Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm.",
+          ...(verb === "discovery" || verb === "discovery-save" ? [
+            "Assigned PMs and authorized signers can read history. Only the assigned PM records answers.",
+            "Read ob project discovery TEST-1/R1 --json. Copy revision, version (initially 0) and nonempty expected into the file with decision.",
+            "Recheck after changes. No actor, revision or version flags.",
+            'Example decision: {"answer":"no","reason":"Mock labels only","scope":{"use":"Demo","recipients":"Team","tools":"Offline","additional":"none","externalIdentifiers":"none","routine":"none"}}',
+            "No requires no additional data or external identifiers and routine none or documented with basis.",
+            "Use withdrawn with a reason, unsure with one question as reason, or yes with information, purpose and selected relevant POPIA IDs instead of reason.",
+            "Always include scope. History grants no collection or processing permission.",
+            "Save with ob project discovery-save TEST-1/R1 answer.json.",
+          ] : []),
           ...(verb === "measure" ? [
             "Define with register, countRule, sample, savingsFormula, exclusions[], qualityLimits[],",
             "and measures[{key, unit}]. Limits are an array of {key, day30, day90}.",

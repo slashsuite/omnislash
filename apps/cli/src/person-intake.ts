@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
+import { discoveryHistory, saveDiscovery } from "./discovery-decision.ts";
+import { type Answer, validAnswer } from "./discovery-evidence.ts";
 import { UsageError } from "./errors.ts";
 import { reviewIntake, type ReviewAction } from "./intake-review.ts";
 import { popiaView, reviewPopia, type PopiaAction } from "./popia-review.ts";
@@ -19,6 +21,15 @@ function revision(n: unknown): number {
   return n;
 }
 
+export function discoveryInput(value: unknown) {
+  fields(value, ["revision", "version", "expected", "decision"]);
+  const { version, expected, decision } = value;
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0 ||
+    typeof expected !== "string" || !expected.trim() || !validAnswer(decision as Answer))
+    throw new UsageError("Invalid discovery decision or save controls");
+  return { revision: revision(value.revision), version, expected, decision: decision as Answer };
+}
+
 export async function personTarget(s: Store, ref: unknown) {
   if (typeof ref !== "string" || !isRequestRef(ref)) throw new UsageError("Expected PRJ-n[/Rm] or TEST-n[/Rm]");
   const id = await resolveReleaseId(s, ref);
@@ -36,6 +47,10 @@ export async function personIntake(s: Store, person: { personId: number }, body:
   const id = initiative + "/" + release;
   const directory = staffDirectoryFor(s);
   const type = (a as { type?: unknown } | null)?.type;
+  if (type === "discovery") {
+    fields(a, ["type"]);
+    return discoveryHistory(s, directory, person, target);
+  }
   if (type === "intake" || type === "popia") {
     fields(a, ["type"]);
     if (type === "popia") return popiaView(s, directory, person.personId, target);
@@ -48,6 +63,12 @@ export async function personIntake(s: Store, person: { personId: number }, body:
   const popia = (action: PopiaAction) => reviewPopia(s, directory, person, { ...input, action });
   const base = ["type", "revision"];
   switch (type) {
+    case "discovery-save": {
+      fields(a, [...base, "version", "expected", "decision"]);
+      const { type: _, ...data } = a;
+      await saveDiscovery(s, directory, person, { ...target, ...discoveryInput(data) });
+      break;
+    }
     case "advance": {
       fields(a, base);
       const r = s.t.initiativeRelease;

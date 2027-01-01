@@ -28,6 +28,8 @@ export const intakeCommands = {
   ...scopingCommands,
   solo: ["on <email> <reason> | off <reason>", "CEO enables or ends solo mode for a project"],
   intake: ["", "Show Intake checks, hold, overlap and budget"],
+  discovery: ["", "Read discovery privacy history and save controls"],
+  "discovery-save": ["<file.json>", "Record or withdraw a discovery privacy answer"],
   "overlap-check": ["--revision N --checked YYYY-MM-DD --due YYYY-MM-DD", "Record the PM overlap check"],
   "overlap-match": ["<file.json> --revision N", "Add a match to the latest check"],
   budget: ["<text> --revision N", "Record the discovery budget"],
