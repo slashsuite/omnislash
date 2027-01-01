@@ -13,7 +13,8 @@ import { __setT3Seam, storeAgentRegistry, t3Seam, worktreeRepoOf } from "../../.
 import { t3BaseUrl, T3Error, T3_BASE_URL_ENV } from "../../../apps/cli/src/t3/client.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { teamHandoffTarget } from "../../../apps/cli/src/team.ts";
-import { roleRunRequestId } from "../../../apps/cli/src/commands/role.ts";
+import { ROLE_GUIDANCE } from "../../../apps/cli/src/role-guidance.ts";
+import { roleRunRequestId, startRoleRun, storeRoleBackend } from "../../../apps/cli/src/commands/role.ts";
 import { openRoleRuns, runPlace, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseStatus } from "../../cli-coord/src/lease.ts";
@@ -174,6 +175,29 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
+    "only fresh architect and sentinel launches append decision guidance after the brief",
+    async h => {
+      const f = t3();
+      for (const role of ["architect", "sentinel", "muse"]) {
+        const start = ["role", "start", "t", role];
+        const inbox = "check the release";
+        if (role !== "muse") expect((await h.run(["send", "t", role, inbox, "--no-deliver", "--from", "tester"])).code).toBe(0);
+        const brief = (await h.run(["role", "brief", "t", role])).out.trimEnd();
+        expect(brief).toContain(`you are the ${role}`);
+        expect(brief).toContain(`Load /ob-${role}.`);
+        if (role !== "muse") expect(brief).toContain(inbox);
+        expect(brief).not.toContain("TERMS AND SPECIAL CASES");
+        expect((await h.run(start)).code).toBe(0);
+        const suffix = role === "muse" ? "" : `\n\n${ROLE_GUIDANCE}`;
+        expect(f.launches.at(-1)!.message).toBe(`/ob-${role}\n\n${brief}${suffix}`);
+        expect((await h.run(start)).code).toBe(0);
+      }
+      expect(f.launches).toHaveLength(3);
+      expect(f.sends).toEqual([]);
+      expect(f.pinned).toHaveLength(3);
+    },
+  ],
+  [
     "team preview is read-only for local, grouped, foreign and legacy role seats",
     async h => {
       const f = t3();
@@ -282,7 +306,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(f.launches).toHaveLength(1);
       expect((await h.runTwo(start, start)).codes).toEqual([0, 0]);
       expect(f.groups.map(x => x.threadId)).toEqual(["t3-1", "t3-2"]);
-      expect(f.launches[1]!.message).toContain("handover text");
+      expect(f.launches[1]!.message).toContain(`## Note from the last run\nhandover text\n\n${ROLE_GUIDANCE}`);
       expect(f.launches[1]!.message).toContain("finish this");
       expect(f.launches).toHaveLength(2);
       expect((await openRoleRuns(h.store, "t"))[0]!.id).toBe(2);
@@ -710,6 +734,23 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     },
   ],
 ];
+
+test("decision guidance uses live evidence without prescribing a reply", () => {
+  expect(ROLE_GUIDANCE).toMatch(/^METHOD\n[\s\S]+\nTERMS AND SPECIAL CASES\n[\s\S]+\nDECISION CHECKS\n/);
+  expect(ROLE_GUIDANCE).not.toMatch(/\b(exam|benchmark|options?|letter|reply|reasoning)\b|facts as true and complete|one character|step by step/i);
+});
+
+test("both decision roles keep the recovery command when the brief fails", async () => {
+  const h = await local();
+  const f = t3();
+  const backend = storeRoleBackend(h.store);
+  backend.briefFacts = async () => { throw new Error("offline"); };
+  for (const role of ["architect", "sentinel"] as const) {
+    await startRoleRun(backend, "t", role, f.seam);
+    const fallback = `The start brief could not be built (offline); run \`ob role brief t ${role}\`.`;
+    expect(f.launches.at(-1)!.message).toBe(`/ob-${role}\n\n${fallback}\n\n${ROLE_GUIDANCE}`);
+  }
+});
 
 describe("ob role, local", () => {
   for (const [name, body] of CASES) test(name, async () => body(await local()));

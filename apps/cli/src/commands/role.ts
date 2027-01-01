@@ -28,6 +28,7 @@ import {
   roleHost,
 } from "../role-run.ts";
 import { keepRoleHold, requireRoleHold, type RoleHold, type RoleHoldBackend, type RoleHoldWait } from "../role-hold.ts";
+import { ROLE_GUIDANCE } from "../role-guidance.ts";
 import { gatherRoleBrief, readPacing, renderRoleBrief, roleBriefStoreFacts, type BriefRow, type RoleBriefFacts, type RoleBriefStoreFacts } from "../role-brief.ts";
 import { bodyFromFlags } from "./doc.ts";
 import type { Database } from "bun:sqlite";
@@ -155,9 +156,9 @@ async function roleRunModel(backend: RoleBackend, role: TeamRole): Promise<strin
   return resolveRoute(await loadRouteInputs(backend.configIo ?? null), `role.${role}`).chain[0]!;
 }
 
-/** The first message a new run's thread gets: the role's skill, a blank line, then the brief. Pure. */
 function roleRunSeedMessage(role: TeamRole, brief: string): string {
-  return [`/ob-${role}`, "", brief].join("\n");
+  const seed = `/ob-${role}\n\n${brief}`;
+  return role === "architect" || role === "sentinel" ? `${seed}\n\n${ROLE_GUIDANCE}` : seed;
 }
 
 /** The brief's seams on this machine: pacing from the local T3 cache, gate facts from the local worktrees. */
