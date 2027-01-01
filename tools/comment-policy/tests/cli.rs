@@ -147,3 +147,19 @@ fn nonregular_inputs_do_not_block() {
         "pipe.ts:1:1: cannot read file\nmissing.ts:1:1: cannot read file\n"
     );
 }
+
+#[test]
+fn deep_expression_continues_to_next_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = format!(
+        "/** Docs */\nconst x = {}1; /* ordinary */\n",
+        "1+".repeat(100_000)
+    );
+    fs::write(dir.join("deep.ts"), source).unwrap();
+    fs::write(dir.join("next.js"), "// ordinary").unwrap();
+    assert_eq!(
+        failed(run(dir, &["deep.ts", "next.js"])),
+        format!("deep.ts:2:200014: {REASON}\nnext.js:1:1: {REASON}\n")
+    );
+}

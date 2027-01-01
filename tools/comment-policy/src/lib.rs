@@ -1,5 +1,8 @@
 use oxc_allocator::Allocator;
-use oxc_ast::{AstKind, AstType, Comment, ast::TSType};
+use oxc_ast::{
+    AstKind, AstType, Comment,
+    ast::{Expression, Program, TSType},
+};
 use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
@@ -137,14 +140,34 @@ fn directive(raw: &str, prefix: &str, header: bool, path: &Path) -> bool {
 }
 
 #[derive(Default)]
-struct Owners {
+struct Owners<'a> {
+    pending: Vec<(&'a Expression<'a>, Option<AstType>, usize)>,
     ancestors: Vec<AstType>,
     inline_depth: usize,
     docs: HashSet<u32>,
     jsx: HashSet<usize>,
 }
 
-impl<'a> Visit<'a> for Owners {
+impl<'a> Visit<'a> for Owners<'a> {
+    fn visit_program(&mut self, program: &Program<'a>) {
+        oxc_ast_visit::walk::walk_program(self, program);
+        while let Some((expr, parent, depth)) = self.pending.pop() {
+            self.ancestors.clear();
+            self.ancestors.extend(parent);
+            self.inline_depth = depth;
+            oxc_ast_visit::walk::walk_expression(self, expr);
+        }
+    }
+
+    fn visit_expression(&mut self, expr: &Expression<'a>) {
+        // Expression chains can be much deeper than the native call stack.
+        self.pending.push((
+            self.alloc(expr),
+            self.ancestors.last().copied(),
+            self.inline_depth,
+        ));
+    }
+
     fn visit_ts_type(&mut self, ty: &TSType<'a>) {
         use AstType::*;
         if !matches!(
@@ -242,7 +265,7 @@ impl<'a> Visit<'a> for Owners {
     }
 }
 
-impl Owners {
+impl Owners<'_> {
     fn link_comments(&mut self, comments: &[Comment], source: &str) {
         for c in comments.iter().rev() {
             let next = source[c.span.end as usize..].trim_start_matches(whitespace);

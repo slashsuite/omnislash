@@ -30,6 +30,7 @@ fn documentation_targets() {
         &[
             "const a = [\n/** First code */\n'x',\n] as const",
             "declare function f(\n/** Input */\npath: string): void",
+            "const f = () => {\n/** Inner */\nconst x = 1; return x }",
             "function f(\n/** Input file */\npath: string) {}",
             "type A =\n/** First */\n| 'a'\n/** Second */\n| 'b'",
             "interface Options {\n/** Display name */\nname: string\n}",
@@ -87,6 +88,7 @@ fn inline_jsdoc_is_not_documentation() {
         "const y = a ? b : @ c",
         "f( @ 1)",
         "f( @ x => x)",
+        "const f = () => @ x",
         "new C( @ x)",
     ] {
         cases("x.ts", &[&context.replace('@', "\n/** inline */\n")], 1);
