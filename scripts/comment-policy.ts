@@ -13,7 +13,7 @@ function documentation(raw: string) {
   const text = raw.slice(3, -2).split(newline).map(line => line.trim().replace(/^\*\s?/, "")).join("\n").trim();
   const words = text.replace(/\b(?:[a-z]+-\d+|ob \d+)\b/gi, token =>
     textRefs(token).length || /^(?:APP|XX)-/.test(token) ? "" : token);
-  const beginning = text.replace(/^[^\p{L}@]+/u, "");
+  const beginning = words.replace(/^[^\p{L}@]+/u, "");
   return /\p{L}/u.test(words)
     && !/^(?:@todo\b|todo(?:\s*:|\s*$))/i.test(beginning)
     && !/^(?:TODO|todo)\b/.test(beginning)
@@ -21,48 +21,34 @@ function documentation(raw: string) {
 }
 
 function blockPositions(program: Program, comments: Comment[], source: string) {
-  const starts = new Set<number>();
+  const argumentsAt = new Set<number>();
   const directives = new Set<number>();
-  let jsxDepth = 0;
-  function members(nodes: readonly { start: number }[]) {
-    if (!jsxDepth) for (const node of nodes) starts.add(node.start);
+  const jsx: { start: number; end: number }[] = [];
+  function excludeArguments(node: { arguments: { start: number }[] }) {
+    for (const argument of node.arguments) argumentsAt.add(argument.start);
   }
   new Visitor({
-    Program: node => members(node.body),
-    BlockStatement: node => members(node.body),
-    FunctionDeclaration: node => members(node.params),
-    FunctionExpression: node => members(node.params),
-    ArrowFunctionExpression: node => members(node.params),
-    TSFunctionType: node => members(node.params),
-    TSMethodSignature: node => members(node.params),
-    TSUnionType: node => members(node.types),
-    TSIntersectionType: node => members(node.types),
-    ClassBody: node => members(node.body),
-    StaticBlock: node => members(node.body),
-    SwitchCase: node => members(node.consequent),
-    ObjectExpression: node => members(node.properties),
-    TSInterfaceBody: node => members(node.body),
-    TSModuleBlock: node => members(node.body),
-    TSTypeLiteral: node => members(node.members),
-    TSEnumBody: node => members(node.members),
+    CallExpression: excludeArguments,
+    NewExpression: excludeArguments,
+    ImportExpression(node) { argumentsAt.add(node.source.start); },
+    JSXElement(node) { jsx.push(node); },
+    JSXFragment(node) { jsx.push(node); },
     JSXExpressionContainer({ start, end }) {
       if (source.slice(start + 1, end - 1) === accessibility) directives.add(start + 1);
     },
-    JSXElement() { jsxDepth++; },
-    "JSXElement:exit"() { jsxDepth--; },
-    JSXFragment() { jsxDepth++; },
-    "JSXFragment:exit"() { jsxDepth--; },
   }).visit(program);
 
+  const docs = new Set<number>();
+  let next = source.length;
   for (let i = comments.length - 1; i >= 0; i--) {
-    const { start, end } = comments[i]!;
-    const next = source.length - source.slice(end).trimStart().length;
-    const member = source[next] === "|" || source[next] === "&"
-      ? source.length - source.slice(next + 1).trimStart().length
-      : next;
-    if (starts.has(next) || starts.has(member)) starts.add(start);
+    const { start, end, type } = comments[i]!;
+    const token = source.length - source.slice(end).trimStart().length;
+    if (token !== comments[i + 1]?.start) next = token;
+    if (type !== "Block" || next === source.length || argumentsAt.has(next)) continue;
+    if (")]},;".includes(source[next]!)) continue;
+    if (!jsx.some(node => node.start < start && end < node.end)) docs.add(start);
   }
-  return { docs: starts, directives };
+  return { docs, directives };
 }
 
 type Finding = { start: number; end: number; line: number; column: number; reason: string };

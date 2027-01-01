@@ -12,16 +12,18 @@ test("documentation precedes code outside JSX", () => {
   for (const text of ["UTF-8", "Todo list shown in the sidebar.", "Summary with TODO later", "See APP-12 for details", "\n * @returns A value\n ", "概要"]) {
     expect(check("/** " + text + " */\nfunction f() {}")).toEqual([]);
   }
+  expect(check("const a = [\n/** First code */\n'x',\n]")).toEqual([]);
+  expect(check("declare function f(\n/** Input */\npath: string): void")).toEqual([]);
   expect(check("function f(\n/** Input file */\npath: string) {}")).toEqual([]);
   expect(check("type A =\n/** First */\n| 'a'\n/** Second */\n| 'b'")).toEqual([]);
   expect(check("interface Options {\n/** Display name */\nname: string\n}")).toEqual([]);
   for (const raw of [
     "/**/", "/**   */", "/************/", "/*** Banner ***/", "/** * * */", "/** TODO: fix */",
-    "/** APP-12 */", "/** (APP-12) */", "/** todo fix this */", "/** @TODO fix */", "/** - TODO: fix */", "/** @ts-ignore */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
+    "/** APP-12 */", "/** (APP-12) */", "/** todo fix this */", "/** APP-12: TODO fix */", "/** @TODO fix */", "/** - TODO: fix */", "/** @ts-ignore */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
     "/** oxlint-disable-next-line react/purity */", "/* prose */", "// TODO", "// foo()", "// APP-12",
   ]) expect(check(raw + "\nlet x = 1")).toHaveLength(1);
   for (const source of [
-    "f(); /** trailing */\ng()", "f(/** inline */ 1)", "f(\n/** inline */\n1)", "const x = <div>{...\n/** inside */\nitems}</div>", "const x = <div>{\n/** inside */\nx}</div>",
+    "f(); /** trailing */\ng()", "f(/** inline */ 1)", "f(\n/** inline */\n1)", "f(\n/** inline */\nx => x)", "new C(\n/** inline */\nx)", "const x = <div>{...\n/** inside */\nitems}</div>", "const x = <div>{\n/** inside */\nx}</div>",
     "const x = <div>{/* prose */}</div>", "f();\n/** dangling */", "const x = <div\n/** attr */\nid='x' />",
   ]) expect(check(source, "x.tsx")).toHaveLength(1);
 });
