@@ -23,7 +23,7 @@ const manifest = [
 ];
 export const hashes = {
   "inventory.jsonl": "ecc015f2b85c0792998d424314472f4da0f0bacba37a0d9145247558edf6bf02",
-  "architect.jsonl": "3633fb0bc36c9164cca367c0dee4dac1557d1aafa08301b4bc4e0a35be3ed8a1",
+  "architect.jsonl": "a144fc0ae17483c47e680a67cf7525170670ae19988eaeecf00060e2ddf7e4c1",
   "sentinel.jsonl": "80ce70afec25d836801812a1b6c779418eb4401a1bd863df2e806e3ae3627bed",
 };
 function text(v: unknown) {

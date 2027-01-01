@@ -27,6 +27,17 @@ test("public files and lane counts independent of policy attestation", () => {
   }
   expect(counts).toEqual({ model: 299, policy: 252, cli: 37, excluded: 4 });
 });
+test("spike closure requires named authority even when relayed", () => {
+  const bank = rows(readFileSync(join(import.meta.dir, "slashsuite", "architect.jsonl")));
+  const { rule } = one(bank.filter((row) => row.duty === "A.spike-close"));
+  expect(rule).toBe(
+    "Accept or drop resolves an answer only. Require named close authority after applicable rollout, then perform scoped cleanup. " +
+      "The lead may directly name one or more spikes to close, or say yes to a question asking to close only this spike by name. " +
+      "A yes to a question about multiple items does not authorize closure. " +
+      "A relay must quote the lead’s words and any question answered. Together they must name this spike and request its closure.",
+  );
+});
+
 function options(c: Case) {
   return Object.fromEntries(
     c.prompt
@@ -77,7 +88,7 @@ else {
   const find = (role: string, duty: string, i: number) =>
     one(cases.filter((c) => c.role === role && c.duty === duty && c.variant === i));
   test("compiled content and exclusion hashes", () => {
-    expect(digest(bank)).toBe("a3e5e1eb9a1856cd40017eae9ab67099352dafbb2a2a7c92820339dc2cd360c1");
+    expect(digest(bank)).toBe("2991d952f3c500ea418306efa8e79db3cbd7818a63bcbbe244f60fafb24439a8");
     expect(digest(excluded)).toBe("0e3aac51014aa36cf79a93951d58f79833a056e5e00a55e5e91c65453862b128");
     expect(digest(baselines(bank))).toBe("fb2c83201a460a5c6dc52ddcbbb4b5d552e6eb7da31e1011908e13961ade1419");
   });
