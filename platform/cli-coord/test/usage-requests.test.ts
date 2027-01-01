@@ -101,3 +101,17 @@ test("only accepted distinct requests can overflow a group", () => {
   expect(reduce([max, max, other, { ...other, model: "different" }]).requests).toHaveLength(1);
   expect(reduce([max, { ...other, model: "M" }]).groups).toHaveLength(2);
 });
+
+test("inherited optional IDs do not collapse or reorder distinct origins", () => {
+  const explicit = { ...sample, sessionId: "s" };
+  const previous = Object.getOwnPropertyDescriptor(Object.prototype, "sessionId");
+  try {
+    Object.defineProperty(Object.prototype, "sessionId", { value: "s", configurable: true, writable: true });
+    for (const rows of [[sample, explicit], [explicit, sample]]) {
+      expect(reduce(rows).requests[0]!.origins).toEqual([{ machineId: "a" }, { machineId: "a", sessionId: "s" }]);
+    }
+  } finally {
+    if (previous) Object.defineProperty(Object.prototype, "sessionId", previous);
+    else Reflect.deleteProperty(Object.prototype, "sessionId");
+  }
+});

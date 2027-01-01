@@ -45,7 +45,8 @@ function parse(row: object): { facts: Facts; origin: Origin } | null {
   }
   const { model, timestampMs, machineId, sessionId, turnId } = data;
   if (!identifier(model) || !count(timestampMs) || !identifier(machineId)) return null;
-  const origin: Origin = { machineId };
+  const origin: Origin = Object.create(null);
+  origin.machineId = machineId;
   if ("sessionId" in data) {
     if (!identifier(sessionId)) return null;
     origin.sessionId = sessionId;
