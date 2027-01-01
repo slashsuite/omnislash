@@ -1,3 +1,4 @@
+import { baselines } from "./slashsuite-baseline.ts";
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -78,6 +79,7 @@ else {
   test("compiled content and exclusion hashes", () => {
     expect(digest(bank)).toBe("a3e5e1eb9a1856cd40017eae9ab67099352dafbb2a2a7c92820339dc2cd360c1");
     expect(digest(excluded)).toBe("0e3aac51014aa36cf79a93951d58f79833a056e5e00a55e5e91c65453862b128");
+    expect(digest(baselines(bank))).toBe("fb2c83201a460a5c6dc52ddcbbb4b5d552e6eb7da31e1011908e13961ade1419");
   });
   test("shared routes", () => {
     for (const [duty, target] of [

@@ -130,7 +130,7 @@ export function parse(source: string): unknown {
   check(pos === source.length, "trailing input");
   return result;
 }
-export function decode(bytes: Uint8Array) {
+function decode(bytes: Uint8Array) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 }
 export function read(path: string) {
@@ -147,7 +147,8 @@ export function rows(bytes: Uint8Array) {
 }
 export function strip(s: string) {
   const whitespace = (c: string) => /\p{White_Space}/u.test(c) || (c >= "\x1c" && c <= "\x1f");
-  let start = 0, end = s.length;
+  let start = 0,
+    end = s.length;
   while (start < end && whitespace(s[start]!)) start++;
   while (end > start && whitespace(s[end - 1]!)) end--;
   return s.slice(start, end);

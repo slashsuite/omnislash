@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { array, check, digest, dump, read, record, rows, sha, valid } from "./slashsuite-json.ts";
 import { score } from "./slashsuite-score.ts";
 import { baselines } from "./slashsuite-baseline.ts";
@@ -56,7 +56,9 @@ function compilePair(row: Record<string, unknown>) {
       recipient = text(c.recipient);
     check(severity === "standard" || (severity === "critical" && no.length), "invalid severity");
     check(
-      typeof escalation === "boolean" && yes.every((k) => routes[k] === (escalation ? recipient : "none")),
+      typeof escalation === "boolean" &&
+        (!escalation || recipient !== "none") &&
+        yes.every((k) => routes[k] === (escalation ? recipient : "none")),
       "invalid route",
     );
     text(c.reason);
@@ -101,12 +103,11 @@ function confined(root: string, name: string) {
   );
   const file = realpathSync(join(root, name));
   const rel = relative(root, file);
-  check(rel && !rel.startsWith("../") && rel !== ".." && !isAbsolute(rel), "path escape");
+  check(rel && !rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel), "path escape");
   return readFileSync(file);
 }
 export function compile(bankDir: string, policyDir: string) {
-  const root = realpathSync(bankDir),
-    policy = realpathSync(policyDir);
+  const root = realpathSync(bankDir);
   const inputs: Record<string, string> = Object.create(null);
   const files = Object.entries(hashes).map(([name, hash]) => {
     const bytes = confined(root, name);
@@ -114,18 +115,19 @@ export function compile(bankDir: string, policyDir: string) {
     inputs[name] = hash;
     return rows(bytes);
   });
-  return compileRows(files[0]!, files[1]!, files[2]!, policy, inputs);
+  return compileRows(files[0]!, files[1]!, files[2]!, policyDir, inputs);
 }
 
 export function compileRows(
   inventory: Record<string, unknown>[],
   architect: Record<string, unknown>[],
   sentinel: Record<string, unknown>[],
-  policy: string,
+  policyDir: string,
   inputs: Record<string, string>,
 ) {
   const bank: Bank = Object.create(null),
     excluded: Record<string, string> = Object.create(null);
+  const policy = realpathSync(policyDir);
   const pins = new Map<string, string>();
   function pin(value: unknown) {
     const ref = record(value),

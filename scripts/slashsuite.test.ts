@@ -70,6 +70,9 @@ test("source attestation, path confinement and inventory validation", () => {
     ref.lines = "1";
     pair.option_routes[1] = "none";
     expect(build).toThrow("route");
+    pair.cases[0]!.recipient = "none";
+    expect(build).toThrow("route");
+    pair.cases[0]!.recipient = "owner";
     pair.option_routes[1] = "owner";
     pair.lane = "policy";
     expect(build).toThrow("lane");
@@ -173,8 +176,15 @@ test("sampling and configuration constraints", () => {
     { adapter_sha256: "a" },
   ])
     expect(() => score(synthetic.suite, synthetic.bank, { ...cfg, ...bad }, [])).toThrow();
-  const exact = { ...cfg, seed: parse("18446744073709551615"), temperature: parse("-0.0") };
-  expect(score(synthetic.suite, synthetic.bank, exact, []).config).toBe(digest(exact));
+  const exact = {
+    ...cfg,
+    seed: parse("18446744073709551615"),
+    temperature: parse("1.0"),
+    metadata: parse('{"10":-0.0,"2":1e-5,"😀":1e16,"μ":1.0}'),
+  };
+  expect(score(synthetic.suite, synthetic.bank, exact, []).config).toBe(
+    "bbce06e380241d4364b90153381f1b61141152b0abbcd643a00c023150d30fd4",
+  );
 });
 function checks(bank: Bank, suite: string, real: boolean) {
   const model = Object.values(bank).filter((c) => c.lane === "model");
@@ -213,7 +223,10 @@ function checks(bank: Bank, suite: string, real: boolean) {
     expect(result(change({ answer: "constructor" })).errors[0]![1]).toBe("invalid");
   });
   test("confusion", () => {
-    if (real) expect(result().confusion.length).toBeGreaterThan(0);
+    if (real)
+      expect(digest(result().confusion)).toBe(
+        "70cb2901013fffc17c875265f9693cc0f52067891029051f1d2989c9fa0977bb",
+      );
     else
       for (const [i, j, key] of [
         [0, 0, "missed"],
