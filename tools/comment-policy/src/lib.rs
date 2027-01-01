@@ -1,11 +1,11 @@
 use oxc_allocator::Allocator;
 use oxc_ast::{
-    AstKind, AstType, Comment,
-    ast::{Expression, FormalParameters, Program},
+    AstKind, AstType, Comment, CommentContent,
+    ast::{Expression, FormalParameters, Program, TSType},
 };
 use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16, walk};
-use oxc_parser::Parser;
-use oxc_span::{GetSpan, SourceType, Span};
+use oxc_parser::{Parser, ParserReturn};
+use oxc_span::{ContentEq, GetSpan, SourceType, Span};
 use regex::Regex;
 use std::{collections::HashSet, path::Path, sync::LazyLock};
 
@@ -290,19 +290,26 @@ impl<'a> Visit<'a> for Positions<'a> {
 
 /// Check a source buffer without reading files or applying fixes.
 pub fn check(path: &Path, source: &str) -> Vec<Finding> {
-    guard_parser(|| parse(path, source))
+    guard_parser(|| {
+        let Some(language) = source_type(path) else {
+            return vec![Finding::at_start(UNSUPPORTED)];
+        };
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, source, language).parse();
+        diagnostics(path, source, &parsed, |_| {})
+    })
 }
 
 fn guard_parser(parse: impl FnOnce() -> Vec<Finding> + std::panic::UnwindSafe) -> Vec<Finding> {
     std::panic::catch_unwind(parse).unwrap_or_else(|_| vec![Finding::at_start("parser failed")])
 }
 
-fn parse(path: &Path, source: &str) -> Vec<Finding> {
-    let allocator = Allocator::default();
-    let Some(language) = source_type(path) else {
-        return vec![Finding::at_start(UNSUPPORTED)];
-    };
-    let parsed = Parser::new(&allocator, source, language).parse();
+fn diagnostics(
+    path: &Path,
+    source: &str,
+    parsed: &ParserReturn<'_>,
+    mut reject: impl FnMut(&Comment),
+) -> Vec<Finding> {
     let lines: Vec<_> = std::iter::once(0)
         .chain(NEWLINE.find_iter(source).map(|m| m.end() as u32))
         .collect();
@@ -326,7 +333,7 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
         });
     };
     if !parsed.diagnostics.is_empty() {
-        for error in parsed.diagnostics {
+        for error in &parsed.diagnostics {
             let span = error
                 .labels
                 .first()
@@ -361,6 +368,7 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
             continue;
         }
         if raw != ENV && ENVIRONMENT.is_match(raw) {
+            reject(c);
             report(c.span, "invalid test environment directive");
             continue;
         }
@@ -370,6 +378,7 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
             directive(raw, prefix, header, path)
         };
         if !allowed {
+            reject(c);
             report(c.span, COMMENT);
         }
     }
@@ -388,4 +397,136 @@ fn panic_becomes_a_fixed_diagnostic() {
             reason: "parser failed"
         }]
     );
+}
+
+/// Return a verified replacement, no change for clean input, or diagnostics for an unsafe edit.
+pub fn fix(path: &Path, source: &str) -> Result<Option<String>, Vec<Finding>> {
+    std::panic::catch_unwind(|| plan_fix(path, source))
+        .unwrap_or_else(|_| Err(vec![Finding::at_start("parser failed")]))
+}
+
+fn plan_fix(path: &Path, source: &str) -> Result<Option<String>, Vec<Finding>> {
+    let language = source_type(path).ok_or_else(|| vec![Finding::at_start(UNSUPPORTED)])?;
+    let arena = Allocator::default();
+    let before = Parser::new(&arena, source, language).parse();
+    let mut remove = Vec::new();
+    let findings = diagnostics(path, source, &before, |c| {
+        remove.push(c.span);
+    });
+    if findings.is_empty() {
+        return Ok(None);
+    }
+    if remove.is_empty() {
+        return Err(findings);
+    }
+
+    let mut rejected = remove.into_iter().zip(findings).peekable();
+    let mut output = String::with_capacity(source.len());
+    let mut kept = Vec::new();
+    let mut previous = 0;
+    for c in &before.program.comments {
+        let raw = c.span.source_text(source);
+        let Some((_, finding)) = rejected.next_if(|(span, _)| *span == c.span) else {
+            kept.push(raw);
+            continue;
+        };
+        if c.is_annotation()
+            || matches!(
+                c.content,
+                CommentContent::Legal | CommentContent::JsdocLegal
+            )
+            || PRAGMA.is_match(raw)
+        {
+            return Err(vec![Finding {
+                reason: "cannot safely remove a tool directive or legal notice",
+                ..finding
+            }]);
+        }
+        output.push_str(&source[previous..c.span.start as usize]);
+        previous = c.span.end as usize;
+        let rest = &source[previous..];
+        // Keep line terminators for restricted productions and automatic semicolon insertion.
+        if rest.is_empty()
+            || rest.starts_with(['\r', '\n', '\u{2028}', '\u{2029}'])
+            || NEWLINE.is_match(raw)
+        {
+            output.truncate(output.trim_end_matches([' ', '\t']).len());
+        } else if !output.is_empty()
+            && !output.ends_with(whitespace)
+            && !rest.starts_with(whitespace)
+        {
+            output.push(' ');
+        }
+        for newline in NEWLINE.find_iter(raw) {
+            output.push_str(newline.as_str());
+        }
+    }
+    output.push_str(&source[previous..]);
+    let after = Parser::new(&arena, &output, language).parse();
+    // Removing a comment between CR and LF can collapse two line breaks into one.
+    if !NEWLINE
+        .find_iter(source)
+        .map(|m| m.as_str())
+        .eq(NEWLINE.find_iter(&output).map(|m| m.as_str()))
+        || !diagnostics(path, &output, &after, |_| {}).is_empty()
+        || !after
+            .program
+            .comments
+            .iter()
+            .map(|c| c.span.source_text(&output))
+            .eq(kept)
+        || !equivalent(&before.program, &after.program)
+    {
+        return Err(vec![Finding::at_start("cannot verify a safe fix")]);
+    }
+    Ok(Some(output))
+}
+
+static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)@jsx\w*\b|@(?:jest|vitest)-environment\b|[#@]\s*source(?:Mapping)?URL=|^///\s*<reference\b").unwrap()
+});
+
+// Oxc's structural equality recurses through expressions and types.
+fn equivalent(before: &Program<'_>, after: &Program<'_>) -> bool {
+    #[derive(Default)]
+    struct Depth {
+        depth: usize,
+        exceeded: bool,
+    }
+
+    impl<'a> Visit<'a> for Depth {
+        fn enter_node(&mut self, _: AstKind<'a>) {
+            self.depth += 1;
+        }
+        fn leave_node(&mut self, _: AstKind<'a>) {
+            self.depth -= 1;
+        }
+        fn visit_expression(&mut self, expr: &Expression<'a>) {
+            if self.depth >= 128 {
+                self.exceeded = true;
+            } else {
+                walk::walk_expression(self, expr);
+            }
+        }
+        fn visit_ts_type(&mut self, ty: &TSType<'a>) {
+            if self.depth >= 128 {
+                self.exceeded = true;
+            } else {
+                walk::walk_ts_type(self, ty);
+            }
+        }
+    }
+    let mut visitor = Depth::default();
+    visitor.visit_program(before);
+    visitor.visit_program(after);
+    !visitor.exceeded && before.content_eq(after)
+}
+
+#[test]
+fn equality_ignores_comment_offsets_but_detects_code_changes() {
+    let arena = Allocator::default();
+    let parse = |text| Parser::new(&arena, text, SourceType::mjs()).parse().program;
+    let before = parse("returnValue(/* remove */1)");
+    assert!(equivalent(&before, &parse("returnValue(1)")));
+    assert!(!equivalent(&before, &parse("returnValue(2)")));
 }

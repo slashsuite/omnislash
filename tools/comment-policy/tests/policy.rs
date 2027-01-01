@@ -427,3 +427,46 @@ fn decorated_parameters_and_adjacent_comments() {
         );
     }
 }
+
+#[test]
+fn fixes_only_rejected_comments_and_keeps_line_terminators() {
+    let path = Path::new("sample.vitest.tsx");
+    for nl in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}"] {
+        let prefix = [
+            "// @vitest-environment happy-dom",
+            "/// <reference lib=\"dom.asynciterable\" />",
+            "/** Adds a value. */",
+            "function add() {",
+        ]
+        .join(nl);
+        let suffix = [
+            "1; }",
+            "// @ts-expect-error invalid type",
+            "add(1);",
+            "// oxlint-disable-next-line react/purity -- clock",
+            "Date.now();",
+            "const el = <div>{/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}<div /></div>;",
+            "// https://github.com/example/project/issues/1",
+            "/* https://gitlab.com/one/two/-/issues/2 */",
+            concat!("const id = 'O", "B-1'; // refs-allowed"),
+        ].join(nl);
+        let source = format!("{prefix}{nl}return/* hidden{nl}text */{suffix}{nl}// discard{nl}");
+        let expected = format!("{prefix}{nl}return{nl}{suffix}{nl}{nl}");
+        let fixed = comment_policy::fix(path, &source).unwrap().unwrap();
+        assert_eq!(fixed, expected);
+        assert!(check(path, &fixed).is_empty());
+        assert_eq!(comment_policy::fix(path, &fixed), Ok(None));
+    }
+}
+
+#[test]
+fn fixes_byte_ranges_without_merging_tokens() {
+    let source = "#!/usr/bin/env bun\r\nconst s='😀//'; const t=`/* text */`; const re=/\\/\\//; // hidden\r\nlet/**/x=1+/* gap */+2;/*a*//*b*/\r\nconst el=<div>{/* ordinary */}</div>;";
+    let fixed = comment_policy::fix(Path::new("sample.tsx"), source)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        fixed,
+        "#!/usr/bin/env bun\r\nconst s='😀//'; const t=`/* text */`; const re=/\\/\\//;\r\nlet x=1+ +2;\r\nconst el=<div>{ }</div>;"
+    );
+}

@@ -163,3 +163,122 @@ fn deep_expression_continues_to_next_file() {
         format!("deep.ts:2:200014: {REASON}\nnext.js:1:1: {REASON}\n")
     );
 }
+
+#[test]
+fn fix_is_explicit_scoped_and_idempotent() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    git(dir, &["init", "-q"]);
+    fs::write(dir.join(".gitignore"), "ignored/\n").unwrap();
+    fs::create_dir(dir.join("ignored")).unwrap();
+    let input = "const x = 1; // hidden\r\n";
+    for path in ["ignored/.a b.ts", "--target.js", "other.mts"] {
+        fs::write(dir.join(path), input).unwrap();
+    }
+    let tracked = dir.join("ignored/.a b.ts");
+    fs::set_permissions(&tracked, fs::Permissions::from_mode(0o755)).unwrap();
+    git(dir, &["add", "-f", "ignored"]);
+    assert!(failed(run(dir, &["./--fix"])).contains("unsupported file type"));
+    assert!(failed(run(dir, &["other.mts", "--fix"])).contains("unsupported file type"));
+    assert_eq!(fs::read_to_string(&tracked).unwrap(), input);
+    let first = run(dir, &["--fix", "--target.js"]);
+    assert!(first.status.success() && first.stderr.is_empty());
+    assert_eq!(
+        fs::read_to_string(dir.join("--target.js")).unwrap(),
+        "const x = 1;\r\n"
+    );
+    assert_eq!(fs::read_to_string(&tracked).unwrap(), input);
+    let all = run(dir, &["--fix"]);
+    assert!(all.status.success() && all.stderr.is_empty());
+    assert_eq!(fs::read_to_string(&tracked).unwrap(), "const x = 1;\r\n");
+    assert_eq!(fs::read_to_string(dir.join("other.mts")).unwrap(), input);
+    let meta = fs::metadata(&tracked).unwrap();
+    assert_eq!(meta.mode() & 0o777, 0o755);
+    assert!(run(dir, &["--fix"]).status.success());
+    assert_eq!(fs::metadata(&tracked).unwrap().ino(), meta.ino());
+    assert!(run(dir, &[]).status.success());
+}
+
+#[test]
+fn unsafe_fixes_leave_the_file_alone_and_continue() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cases = [
+        ("mixed.js", "a();\r/* private */\nb();", "cannot verify"),
+        ("broken.ts", "const x = ; // private", "syntax error"),
+        (
+            "pragma.ts",
+            "// private\n/** @jsxImportSource preact */ const x = 1;",
+            "cannot safely remove",
+        ),
+        (
+            "license.ts",
+            "/*! @license private */\nfoo();",
+            "cannot safely remove",
+        ),
+        ("pure.js", "/* @__PURE__ */ foo();", "cannot safely remove"),
+        (
+            "marker.ts",
+            concat!("/* O", "B-1 */ // refs-allowed"),
+            "cannot verify",
+        ),
+    ];
+    for (path, source, reason) in cases {
+        fs::write(dir.join(path), source).unwrap();
+        fs::write(dir.join("next.js"), "// private").unwrap();
+        let stderr = failed(run(dir, &["--fix", path, "next.js"]));
+        assert!(
+            stderr.contains(reason) && !stderr.contains("private"),
+            "{stderr}"
+        );
+        assert_eq!(fs::read_to_string(dir.join(path)).unwrap(), source);
+        assert_eq!(fs::read(dir.join("next.js")).unwrap(), b"");
+    }
+}
+
+#[test]
+fn fix_refuses_links_and_read_only_files() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = dir.join("file.ts");
+    fs::write(&path, "// ordinary").unwrap();
+    symlink(&path, dir.join("link.ts")).unwrap();
+    symlink(dir, dir.join("indirect")).unwrap();
+    for name in ["link.ts", "indirect/file.ts"] {
+        assert!(failed(run(dir, &["--fix", name])).contains("cannot read file"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "// ordinary");
+    }
+    fs::hard_link(&path, dir.join("hard.ts")).unwrap();
+    assert!(failed(run(dir, &["--fix", "hard.ts"])).contains("cannot safely replace"));
+    fs::remove_file(dir.join("hard.ts")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    assert!(failed(run(dir, &["--fix", "file.ts"])).contains("cannot safely replace"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "// ordinary");
+}
+
+#[test]
+fn fix_refuses_excessive_depth_and_continues() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cases = [
+        format!("const x = {}1; // hidden", "1+".repeat(100_000)),
+        format!(
+            "type T = string{}; // hidden",
+            "[]".repeat(if cfg!(debug_assertions) {
+                1024
+            } else {
+                100_000
+            })
+        ),
+    ];
+    for source in cases {
+        fs::write(dir.join("deep.ts"), &source).unwrap();
+        fs::write(dir.join("next.js"), "// hidden").unwrap();
+        let error = failed(run(dir, &["--fix", "deep.ts", "next.js"]));
+        assert_eq!(error, "deep.ts:1:1: cannot verify a safe fix\n");
+        assert_eq!(fs::read_to_string(dir.join("deep.ts")).unwrap(), source);
+        assert!(fs::read(dir.join("next.js")).unwrap().is_empty());
+    }
+}

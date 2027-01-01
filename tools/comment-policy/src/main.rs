@@ -1,10 +1,13 @@
-use comment_policy::{UNSUPPORTED, check, supported};
+use comment_policy::{UNSUPPORTED, check, fix, supported};
 use std::{
     env,
     ffi::OsStr,
-    fs::OpenOptions,
-    io::Read,
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    fs::{Metadata, OpenOptions},
+    io::{self, Read, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
@@ -42,23 +45,51 @@ fn display(path: &Path) -> String {
     name
 }
 
-fn read_source(path: &Path) -> Option<String> {
+fn read_source(path: &Path, fixing: bool) -> Option<(String, Metadata)> {
+    if fixing && path.ancestors().any(Path::is_symlink) {
+        return None;
+    }
+    let flags = if fixing { libc::O_NOFOLLOW } else { 0 };
     let mut file = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | flags)
         .open(path)
         .ok()?;
-    if !file.metadata().ok()?.is_file() {
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() {
         return None;
     }
     let mut source = String::new();
     file.read_to_string(&mut source).ok()?;
-    Some(source)
+    Some((source, metadata))
+}
+
+fn replace(path: &Path, original: &Metadata, source: &str, output: &str) -> io::Result<()> {
+    if original.nlink() != 1 || original.permissions().readonly() || original.mode() & 0o7000 != 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    temp.write_all(output.as_bytes())?;
+    temp.as_file().set_permissions(original.permissions())?;
+    temp.as_file().sync_all()?;
+    let (contents, current) = read_source(path, true).ok_or(io::ErrorKind::InvalidData)?;
+    if contents != source
+        || current.dev() != original.dev()
+        || current.ino() != original.ino()
+        || current.ctime() != original.ctime()
+        || current.ctime_nsec() != original.ctime_nsec()
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    temp.persist(path)?;
+    Ok(())
 }
 
 fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {}));
-    let mut paths: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
+    let mut args = env::args_os().skip(1).peekable();
+    let fixing = args.next_if_eq("--fix").is_some();
+    let mut paths: Vec<_> = args.map(PathBuf::from).collect();
     if paths.is_empty() {
         let Some(files) = tracked() else {
             eprintln!(".:1:1: git ls-files failed");
@@ -74,12 +105,27 @@ fn main() -> ExitCode {
             result = ExitCode::FAILURE;
             continue;
         }
-        let Some(source) = read_source(&path) else {
+        let Some((source, metadata)) = read_source(&path, fixing) else {
             eprintln!("{name}:1:1: cannot read file");
             result = ExitCode::FAILURE;
             continue;
         };
-        for finding in check(&path, &source) {
+        let findings = if fixing {
+            match fix(&path, &source) {
+                Ok(None) => continue,
+                Ok(Some(output)) => {
+                    if replace(&path, &metadata, &source, &output).is_err() {
+                        eprintln!("{name}:1:1: cannot safely replace file");
+                        result = ExitCode::FAILURE;
+                    }
+                    continue;
+                }
+                Err(findings) => findings,
+            }
+        } else {
+            check(&path, &source)
+        };
+        for finding in findings {
             eprintln!(
                 "{name}:{}:{}: {}",
                 finding.line, finding.column, finding.reason
@@ -88,4 +134,16 @@ fn main() -> ExitCode {
         }
     }
     result
+}
+
+#[test]
+fn stale_edits_do_not_replace_newer_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source.ts");
+    std::fs::write(&path, "// old").unwrap();
+    let (source, meta) = read_source(&path, true).unwrap();
+    std::fs::write(&path, "// new").unwrap();
+    assert!(replace(&path, &meta, &source, "").is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "// new");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
 }

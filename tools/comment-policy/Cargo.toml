@@ -12,6 +12,4 @@ oxc_ast_visit = { version = "=0.164.0", features = ["serialize"] }
 oxc_parser = "=0.164.0"
 oxc_span = "=0.164.0"
 regex = "1"
-
-[dev-dependencies]
 tempfile = "3"

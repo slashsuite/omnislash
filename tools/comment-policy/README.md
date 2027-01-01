@@ -1,6 +1,6 @@
 # Comment policy
 
-This standalone Rust command checks JavaScript and TypeScript source without editing it. It uses Oxc directly, so a linter suppression cannot hide comments. It is optional and is outside the repository gate.
+This standalone Rust command checks JavaScript and TypeScript source and is read-only by default. It uses Oxc directly, so a linter suppression cannot hide comments. It is optional and is outside the repository gate.
 
 ## Build and run
 
@@ -12,9 +12,24 @@ cargo +1.99.1 build --release --locked --manifest-path tools/comment-policy/Carg
 ./out/comment-policy/release/comment-policy
 ```
 
-The binary works offline. With no arguments it checks tracked JS, JSX, TS, TSX, MJS, CJS, MTS and CTS files, including hidden and ignored paths in the index. Run this mode at the repository root. Every argument is a literal file path, even one beginning with a dash. Explicit paths can be untracked. Extensions are case-insensitive.
+The binary works offline. With no arguments it checks tracked JS, JSX, TS, TSX, MJS, CJS, MTS and CTS files, including hidden and ignored paths in the index. Run this mode at the repository root. Only a leading `--fix` selects editing. All other arguments are literal paths, including `--` and `--help`. Use `./--fix` to pass that literal name. It has no supported extension. Explicit paths can be untracked. Extensions are case-insensitive.
 
 A clean scan exits 0. Violations and errors exit 1 with path, one-based line, UTF-16 column and reason on stderr. Existing source may produce violations. The library returns half-open UTF-16 ranges for each finding. Syntax errors take precedence over comment findings in that file. The parser does no type checking.
+
+## Remove prohibited comments
+
+Review the scan first. To edit one file, put `--fix` first and pass its path. **With no paths, `--fix` edits all affected tracked files in the checkout.** It reads the working copy, including uncommitted changes. Review the resulting diff.
+
+```sh
+./out/comment-policy/release/comment-policy --fix path/to/file.ts
+git diff -- path/to/file.ts
+```
+
+The fixer removes rejected comments, retains line breaks and separates adjacent tokens. Comment-only lines can become blank. It reparses each proposed file with Oxc, checks structural AST equality, verifies the retained comments and requires a clean policy scan. It leaves clean files alone. The library function `fix` returns proposed text without writing it.
+
+Syntax errors, failed verification, excessively deep expressions or types, and recognized legal notices or tool annotations that would be removed require manual review. AST comparison cannot verify every external tool that reads comments. Run the relevant tests before committing.
+
+Each edit uses a temporary file in the same directory and an atomic rename. The command checks for changes before replacement and refuses symlinks, multiple hard links, read-only files and special permission bits. Avoid concurrent edits. It preserves regular permission bits, but replacement creates a new inode and can lose extended metadata. A failed file stays unchanged, other files continue, and the command exits 1. Successful fixes exit 0.
 
 ## Rules
 
