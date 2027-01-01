@@ -90,3 +90,5 @@ function projectUsage(
     unknown: summarize(rows.filter(row => row.allocation.kind === "unknown")),
   };
 }
+
+export { summarize as summarizeUsageRows };
