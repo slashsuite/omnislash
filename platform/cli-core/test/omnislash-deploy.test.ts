@@ -7,6 +7,8 @@ import { kickLiveDeploy } from "../../../apps/cli/src/api/deploy-kick.ts";
 import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { migrate } from "../../../ops/deploy/migrate.ts";
 
+import { observeDeployment, type DeploymentCase } from "./deploy-observation.ts";
+
 test("migration opens the local store with migrations enabled and closes it", async () => {
   let closed = false;
   await migrate(async options => {
@@ -19,13 +21,22 @@ test("migration opens the local store with migrations enabled and closes it", as
 const source = resolve(import.meta.dir, "../../../ops/deploy");
 const origin = "https://127.0.0.1";
 const roots: string[] = [];
+const observations = new Map<string, NonNullable<ReturnType<typeof observeDeployment>>>();
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) {
+    const observation = observations.get(root);
+    observations.delete(root);
+    observation?.cleanup();
+    rmSync(root, { recursive: true, force: true });
+    observation?.removed();
+  }
 });
 
-function fixture(change?: string) {
+function fixture(change?: string, selected?: DeploymentCase) {
+  const observation = observeDeployment(selected);
   const root = mkdtempSync(join(tmpdir(), "deployment-"));
   roots.push(root);
+  if (observation) observations.set(root, observation);
   const repo = join(root, "checkout");
   const bin = join(root, "bin");
   mkdirSync(bin);
@@ -38,10 +49,12 @@ function fixture(change?: string) {
     GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file",
   };
   function command(...cmd: string[]) {
-    const p = Bun.spawnSync(cmd, { cwd: root, env });
+    const spawn = () => Bun.spawnSync(cmd, { cwd: root, env });
+    const p = observation ? observation.spawn(false, spawn) : spawn();
     if (p.exitCode) throw Error(p.stderr.toString());
     return p.stdout.toString().trim();
   }
+  observation?.copy();
   cpSync(source, join(root, "bundle"), { recursive: true });
   command("bash", "bundle/install.sh");
   rmSync(join(root, "bundle"), { recursive: true });
@@ -170,16 +183,19 @@ esac
 `, { mode: 0o755 });
   }
   function run(mode = "", overrides: Record<string, string> = {}) {
+    observation?.enter(mode);
     writeFileSync(env.LOG, "");
-    const p = Bun.spawnSync([join(root, "usr/local/lib/omnislash-deploy/omnislash-deploy.sh")], {
+    const spawn = () => Bun.spawnSync([join(root, "usr/local/lib/omnislash-deploy/omnislash-deploy.sh")], {
       cwd: root, env: { ...env, ...overrides, SHA: sha, BEFORE: before, MODE: mode },
     });
+    const p = observation ? observation.spawn(true, spawn) : spawn();
     const log = p.stdout.toString() + p.stderr.toString();
     const calls = readFileSync(env.LOG, "utf8");
     expect(log + calls).not.toMatch(/trace|cookie|unlocked/);
     return { code: p.exitCode, log, calls, head: command("git", "-C", repo, "rev-parse", "HEAD") };
   }
-  return { root, sha, before, run };
+  observation?.ready();
+  return { root, sha, before, run, observation };
 }
 
 test("installed job runs one journey after each success including unchanged manual starts", () => {
@@ -209,10 +225,11 @@ test("installed job runs one journey after each success including unchanged manu
 });
 
 test("pin refusal, rollback and failed restart never run a journey", () => {
-  const { root, before, run } = fixture();
+  const { root, before, run, observation } = fixture(undefined, "refusal");
   writeFileSync(join(root, "deploy-request"), before);
   for (const mode of ["pin", "backup", "migration", "build", "restart"]) {
     const r = run(mode);
+    observation?.assertions();
     expect(r.code).toBe(mode === "pin" ? 3 : 1);
     expect(r.calls).not.toMatch(/--test-journey/);
     expect(r.calls).toContain("--result " + (["pin", "restart"].includes(mode) ? "refused" : "rolled-back"));
@@ -309,8 +326,9 @@ for (const mode of ["newline", "impossible", "absent", "old", "different", "prio
 for (const mode of ["restore", "dependencies", "rebuild", "second-restart", "served", "marker",
   "second-record", "twice", "recovery-write"]) {
   test(`unverified recovery alerts without recursion (${mode})`, () => {
-    const { sha, root, run } = fixture();
+    const { sha, root, run, observation } = fixture(undefined, mode === "second-record" ? mode : undefined);
     const r = run(mode);
+    observation?.assertions();
     expect(r.code).toBe(1);
     expect(r.log).toContain("recovery unverified");
     expect(r.calls.match(/git reset/g)).toHaveLength(1);
