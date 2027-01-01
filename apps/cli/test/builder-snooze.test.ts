@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { registerAgent } from "../../../platform/cli-coord/src/agent.ts";
@@ -732,4 +732,13 @@ test("natural expiry while listing request is in flight", async () => {
   };
   await settleSweep(o);
   expect((await sweep(3800)).snoozed).toBe(1);
+});
+
+test("unsafe receipt directory protects active snooze", async () => {
+  expect((await sweep()).snoozed).toBe(1);
+  rows.spinoffs[0]!.status = "merged";
+  rows.leases = [];
+  chmodSync(join(root, readdirSync(root)[0]!), 0o755);
+  expect(head.snoozed).toBeTrue();
+  expect((await sweep(1800)).settled).toBe(0);
 });
