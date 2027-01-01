@@ -589,14 +589,14 @@ describe("the readying note names what CI passed (OB-2044)", () => {
   });
 });
 
-function titleHistory(branch = "feature") {
+function titleHistory(branch = "feature", later = false) {
   const repo = { full_name: "slashsuite/omnislash", id: 42 };
   const web = "https://github.com/" + repo.full_name;
   const api = "https://api.github.com/repos/" + repo.full_name;
   const association = { number: 431, head: { ref: branch, sha: HEAD, repo }, base: { ref: "main", repo } };
   const pull = { ...association, state: "open", mergeable: true, merged: false, html_url: web + "/pull/431" };
   const time = (s: number) => `2026-01-01T00:00:${s}Z`;
-  const entries = [0, 1, 2].map((i) => {
+  const entries = (later ? [0, 1, 2, 3] : [0, 1, 2]).map((i) => {
     const name = i === 2 ? "gate" : "title";
     const workflow = i === 2 ? "ci" : "pr-title";
     const id = 100 + i;
@@ -605,20 +605,20 @@ function titleHistory(branch = "feature") {
     const conclusion = i ? "success" : "cancelled";
     const completed_at = time(20 + i);
     const common = { status: "completed", conclusion, head_sha: HEAD };
-    const workflowRun = { ...common, id, name: workflow, path: ".github/workflows/" + workflow + ".yml",
-      workflow_id: i === 2 ? 88 : 440512187, event: "pull_request", run_attempt: 1, run_number: 10 + i,
-      created_at: time(10 + i), head_branch: branch, repository: repo, head_repository: repo,
+    const workflowRun = { ...common, id, html_url: web + "/actions/runs/" + id, name: workflow, path: ".github/workflows/" + workflow + ".yml",
+      workflow_id: i === 2 ? 88 : 440512187, event: "pull_request", run_attempt: 1, run_number: i === 3 ? 12 : 10 + i,
+      created_at: time(i === 3 ? 22 : 10 + i), head_branch: branch, repository: repo, head_repository: repo,
       check_suite_id: 300 + i, pull_requests: [association] };
-    const job = { ...common, started_at: time(15 + i), id: jobId, name, run_id: id, run_attempt: 1, workflow_name: workflow,
+    const job = { ...common, started_at: time(i === 3 ? 22 : 15 + i), id: jobId, name, run_id: id, run_attempt: 1, workflow_name: workflow,
       head_branch: branch, html_url: detailsUrl, completed_at, check_run_url: api + "/check-runs/" + jobId };
-    const check = { ...common, started_at: time(15 + i), id: jobId, name, details_url: detailsUrl, completed_at, check_suite: { id: 300 + i },
+    const check = { ...common, started_at: time(i === 3 ? 22 : 15 + i), id: jobId, name, details_url: detailsUrl, completed_at, check_suite: { id: 300 + i },
       app: { id: 15368 }, pull_requests: [association], output: { annotations_count: i ? 0 : 2 } };
     const row = { ...run(name, "COMPLETED", conclusion.toUpperCase(), detailsUrl), workflowName: workflow, startedAt: check.started_at, completedAt: completed_at };
     return { workflowRun, job, check, row };
   });
   const rows = entries.map(e => e.row);
   const list = { ...pr(rows), baseRefName: "main", url: pull.html_url, statusCheckRollup: rows };
-  const history = { total_count: 2, workflow_runs: entries.slice(0, 2).map(e => e.workflowRun) };
+  const history = { total_count: later ? 3 : 2, workflow_runs: entries.filter(e => e.job.name === "title").map(e => e.workflowRun) };
   const annotations = [`Canceling since a higher priority waiting request for pr-title-${pull.number} exists`, "A task was canceled."]
     .map(message => ({ path: ".github", annotation_level: "failure", message }));
   const responses = new Map<string, unknown>([
@@ -633,13 +633,15 @@ function titleHistory(branch = "feature") {
   }
   let lists = 0;
   let histories = 0;
-  const drift = { list: false, history: false, link: false };
+  let pulls = 0;
+  const drift = { pull: false, list: false, history: false, link: false };
   const sh: HandoffCiInput["sh"] = (cmd) => {
     if (cmd[1] === "pr") return { ok: true, err: "", out: JSON.stringify([++lists > 1 && drift.list ? { ...list, headRefOid: OTHER } : list]) };
     const path = cmd.at(-1)!.replace(/^repos\/slashsuite\/omnislash\//, "");
     const body = responses.get(path);
     if (!body || cmd.slice(0, -1).join(" ") !== "gh api --hostname github.com --include") return { ok: false, err: "unexpected request" };
-    const data = body === history && ++histories > 1 && drift.history ? { ...history, total_count: 3 } : body;
+    const data = body === history && ++histories > 1 && drift.history ? { ...history, total_count: 4 }
+      : body === pull && ++pulls > 1 && drift.pull ? { ...pull, state: "closed" } : body;
     return { ok: true, err: "", out: "HTTP/2.0 200 OK\r\n" + (drift.link && body === history ? "Link: <more>; rel=next\r\n" : "") + "\r\n" + JSON.stringify(data) };
   };
   return { sh, entries, history, annotations, pull, rows, drift, responses, run: () => guard({ ok: true, prs: [] }, { sh, branch }).run() };
@@ -660,17 +662,18 @@ test("verified title replacement keeps both job identities in either rollup orde
   }
 });
 
-test("local handoff records title replacement and outstanding review together", async () => {
+for (const later of [false, true]) test(`local handoff records ${later ? "three" : "two"} title jobs and outstanding review together`, async () => {
   const path = freshDbPath();
   const { itemId } = await seedHandoff(path);
-  const f = titleHistory((await listSpinoffs(openDb(path)))[0]!.branch);
+  const f = titleHistory((await listSpinoffs(openDb(path)))[0]!.branch, later);
+  if (later) f.rows.reverse();
   const rows: unknown[] = f.rows;
   rows.push(pixel("PENDING"));
   fakeGitGh(f.sh);
   const result = await runCli(path, ["spinoff", "handoff", itemId]);
   expect(result.code).toBe(0);
   const note = await trail(path, itemId);
-  expect(note).toContain("title cancelled 100/200 superseded by 101/201");
+  expect(note).toContain("title cancelled 100/200 superseded by 101/201" + (later ? ", later success 103/203" : ""));
   expect(note).toContain("PixelSlash review owed");
 });
 
@@ -722,9 +725,11 @@ const changes: Record<string, (f: ReturnType<typeof titleHistory>) => void> = {
 };
 for (const [reason, change] of Object.entries(changes)) {
   test("title cancellation still refuses on " + reason, () => {
-    const fixture = titleHistory();
-    change(fixture);
-    expect(fixture.run).toThrow("title: cancelled");
+    for (const later of [false, true]) {
+      const fixture = titleHistory("feature", later);
+      change(fixture);
+      expect(fixture.run).toThrow("title: cancelled");
+    }
   });
 }
 
@@ -736,3 +741,39 @@ test("ordinary successes and unrelated cancellations only read the rollup", () =
   expect(cancelled.run).toThrow("test: cancelled");
   expect(cancelled.calls).toHaveLength(1);
 });
+
+const laterChanges: typeof changes = {
+  "unmatched rollup success": f => { f.history.total_count--; f.history.workflow_runs.pop(); },
+  "unmatched history success": f => { f.rows.pop(); },
+  "fourth title": f => {
+    f.history.total_count++;
+    f.history.workflow_runs.push({ ...f.entries[3]!.workflowRun, id: 104, run_number: 13 });
+    f.rows.push({ ...f.rows[3]!, detailsUrl: f.rows[3]!.detailsUrl.replace("103/job/203", "104/job/204") });
+  },
+  "cancelled second": f => { f.entries[0]!.workflowRun.run_number = 11; f.entries[1]!.workflowRun.run_number = 10; },
+  "gap": f => { f.entries[3]!.workflowRun.run_number++; },
+  "overlap": f => { f.entries[3]!.workflowRun.created_at = f.rows[0]!.completedAt; },
+  "simultaneous start": f => { f.entries[3]!.workflowRun.created_at = f.rows[1]!.completedAt; },
+  "pending": f => { f.entries[3]!.workflowRun.status = "in_progress"; },
+  "failure": f => { f.entries[3]!.job.conclusion = "failure"; },
+  "retry": f => { f.entries[3]!.workflowRun.run_attempt++; },
+  "duplicate suite": f => { f.entries[3]!.workflowRun.check_suite_id = f.entries[3]!.check.check_suite.id = 301; },
+  "duplicate job": f => { f.rows[3]!.detailsUrl = f.rows[3]!.detailsUrl.replace("203", "201"); },
+  "duplicate run": f => { f.rows[3]!.detailsUrl = f.rows[3]!.detailsUrl.replace("103", "101"); },
+  "wrong workflow": f => { f.entries[3]!.workflowRun.workflow_id++; },
+  "false association": f => { f.entries[3]!.check.pull_requests = [{ ...f.pull, number: 432 }]; },
+  "wrong app": f => { f.entries[3]!.check.app.id++; },
+  "extra job": f => { const { job } = f.entries[3]!; f.responses.set("actions/runs/103/jobs?filter=all&per_page=100", { total_count: 2, jobs: [job, { ...job, id: 204 }] }); },
+  "conflicting run URL": f => { f.entries[3]!.workflowRun.html_url = f.entries[1]!.workflowRun.html_url; },
+  "conflicting start": f => { f.entries[3]!.job.started_at = f.rows[3]!.completedAt; },
+  "ambiguous status": f => { const rows: unknown[] = f.rows; rows.push({ __typename: "StatusContext", context: "title", state: "SUCCESS" }); },
+  "changed pull": f => { f.drift.pull = true; },
+  "pending unrelated job": f => { f.rows.push({ ...f.rows[2]!, name: "test", status: "IN_PROGRESS", detailsUrl: f.rows[2]!.detailsUrl + "0" }); },
+};
+for (const [reason, change] of Object.entries(laterChanges)) {
+  test("later title evidence refuses on " + reason, () => {
+    const fixture = titleHistory("feature", true);
+    change(fixture);
+    expect(fixture.run).toThrow("title: cancelled");
+  });
+}
