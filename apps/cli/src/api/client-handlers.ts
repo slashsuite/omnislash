@@ -117,7 +117,7 @@ import { apiAgentRegistry, apiBuildReads, apiHandoffTarget, apiSpinoff, launchCo
 import { type AgentRequest, type CreateItemRequest, type DeployRunResponse, type ItemsQuery, type ObApiStateAction } from "./contract.ts";
 // 1120: `ob t3` is SPLIT. A team's thread is opened HERE (this machine runs T3) and its registry row (the
 // thread id that makes the command idempotent) goes over the API (OB-2255).
-import { checkoutRootOf, dropQueuedReadyNotes, ownCloseLine, retiredCloseLine, splitOwnRows, renderLandReplyOutcome, renderSettleOutcome, renderStaleNoteOutcome, replyLandedToBuilders, settleThreadWithRetry, t3Seam, unjoinedSettleLine, worktreeRepoOf, type T3Seam } from "../t3/dispatch.ts";
+import { checkoutRootOf, dropQueuedReadyNotes, ownCloseLine, retiredCloseLine, closeTargets, splitOwnRows, renderLandReplyOutcome, renderSettleOutcome, renderStaleNoteOutcome, replyLandedToBuilders, settleThreadWithRetry, t3Seam, unjoinedSettleLine, worktreeRepoOf, type T3Seam } from "../t3/dispatch.ts";
 import { isReadyableStatus, landCommitFor, mergedPrUrlFor, parseJsonMap, resolveRepoIn, rowRepoPathIn, type SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import { itemDispatchRefs, unresolvedRefWarning } from "../../../../platform/cli-coord/src/spinoff-item.ts";
@@ -609,7 +609,8 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 	for (const row of own) if (ctx.mode === "human") print(ownCloseLine(itemId, row));
 	for (const row of retired) if (ctx.mode === "human") print(retiredCloseLine(itemId, row));
 	await withdrawHeldReadyNotes(ctx, itemId, mine);
-	const threadIds = others.map((r) => r.t3_thread_id).filter((id): id is string => !!id);
+	const targets = await closeTargets(others, itemId, warn, ctx.mode === "human" ? print : undefined);
+	const threadIds = targets.map((r) => r.t3_thread_id).filter((id): id is string => !!id);
 	if (threadIds.length === 0) {
 		// A no-op that reports itself (1163) — the line this fix exists to add. Null when silence is right:
 		// no thread was ever launched here, or the item's record names no other ref (never dispatched). And
@@ -639,7 +640,7 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 	// and never an exit code — this path's exit 1 means the GitHub mirror drifted, and a notifier is not a
 	// gate.
 	try {
-		const replies = await replyLandedToBuilders(others, itemId, {
+		const replies = await replyLandedToBuilders(targets, itemId, {
 			// The sha is looked up per ROW, through the row's own dispatch ref: a hand-charted ticket's row
 			// carries the ref it was dispatched under (1124), while the closed item is its mirror (1134) — and
 			// it is the dispatch ref the squash subject names.

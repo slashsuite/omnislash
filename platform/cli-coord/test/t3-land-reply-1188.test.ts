@@ -13,6 +13,7 @@
 // builder's turn runs, and what it chooses to put in it, is not something a test can decide, so the
 // item-count claim is asserted by the LIVE measurement recorded in docs/t3-integration.md (`ob close` on a
 // real thread: 2 items -> 4 — the note, and "Turn ended.") rather than by a fake programmed to obey.
+import { liveRead } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -20,6 +21,7 @@ import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import {
   SETTLE_ATTEMPTS,
   __setT3Seam,
+  closeTargets,
   landedNote,
   renderSettleOutcome,
   replyLandedToBuilders,
@@ -78,7 +80,7 @@ function fakeBuilder(opts: { ticksLeft?: number } = {}): FakeBuilder {
     projects: unimplemented("projects") as T3Seam["projects"],
     capabilities: unimplemented("capabilities") as T3Seam["capabilities"],
     list: unimplemented("list") as T3Seam["list"],
-    read: unimplemented("read") as T3Seam["read"],
+    read: liveRead,
     launch: unimplemented("launch") as T3Seam["launch"],
     rename: unimplemented("rename") as T3Seam["rename"],
     settle: async (threadId) => {
@@ -118,6 +120,39 @@ function fakeBuilder(opts: { ticksLeft?: number } = {}): FakeBuilder {
 // ---------------------------------------------------------------------------
 // The note itself
 // ---------------------------------------------------------------------------
+
+describe("close targets", () => {
+  const row = { id: 1, ticket_ref: "fixture", worktree: "/fixture", t3_thread_id: "one" };
+
+  test("one failed connection names each affected row and leaves tagged spikes eligible", async () => {
+    const warnings: string[] = [];
+    const spike = { ...row, id: 3, t3_thread_id: "three", spike: true };
+    let attempts = 0;
+    const targets = await closeTargets([row, { ...row, id: 2, t3_thread_id: "two" }, spike], "fixture",
+      (line) => warnings.push(line), undefined, async () => {
+        attempts++;
+        throw new Error("cannot connect");
+      });
+    expect(attempts).toBe(1);
+    expect(targets).toEqual([spike]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatch(/#1.*one.*cannot connect/);
+    expect(warnings[1]).toMatch(/#2.*two.*cannot connect/);
+  });
+
+  test("an incomplete header cannot establish that the thread is open", async () => {
+    const fake = fakeBuilder();
+    fake.seam.read = async (id) => {
+      const page = await liveRead(id);
+      Reflect.deleteProperty(page.thread, "archived");
+      return page;
+    };
+    restores.push(__setT3Seam(fake.seam));
+    const warnings: string[] = [];
+    expect(await closeTargets([row], "fixture", (line) => warnings.push(line))).toEqual([]);
+    expect(warnings[0]).toContain("thread one has unknown settled or archived state");
+  });
+});
 
 describe("the land reply is a stop, not a work order (1188)", () => {
   // The acceptance's observable difference is "told it landed" versus "told it landed and it went back to

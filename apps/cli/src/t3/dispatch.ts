@@ -2702,6 +2702,53 @@ export async function servingSpinoffRows(
   return spinoffRowsServingItem(db, spike ? rows.map((r) => ({ ...r, spike })) : rows, item);
 }
 
+type CloseRow = Pick<ServingSpinoffRow, "id" | "ticket_ref" | "worktree" | "t3_thread_id"> & Partial<Pick<ServingSpinoffRow, "status" | "error" | "spike">>;
+
+function closeKind(row: CloseRow) {
+  const end = { status: row.status ?? "", error: row.error ?? null };
+  if (isDemoEnd(end)) return "demo";
+  return row.spike === true || isSpikeEnd(end) ? "spike" : "land";
+}
+
+export async function closeTargets<R extends CloseRow>(
+  rows: R[],
+  ticket: string,
+  warn: (line: string) => void,
+  report?: (line: string) => void,
+  connect = t3Seam,
+): Promise<R[]> {
+  const targets: R[] = [];
+  let connection: Promise<T3Seam> | undefined;
+  for (const row of rows) {
+    const id = row.t3_thread_id;
+    const label = `t3: ${ticket} closed; spinoff #${row.id}`;
+    if (!id) {
+      report?.(`${label} recorded no T3 thread id, skipping reply and settlement`);
+      continue;
+    }
+    if (closeKind(row) !== "land") {
+      targets.push(row);
+      continue;
+    }
+    try {
+      connection ??= connect();
+      const header = await readThreadHeader(await connection, id);
+      if (!header || header.threadId !== id) {
+        warn(`${label} expected thread ${id}, received ${header?.threadId ?? "no thread id"}, skipping reply and settlement`);
+      } else if (header.archived === true || header.settled === true) {
+        report?.(`${label} thread ${id} is already ${header.archived ? "archived" : "settled"}, skipping reply and settlement`);
+      } else if (header.archived !== false || header.settled !== false) {
+        warn(`${label} thread ${id} has unknown settled or archived state, skipping reply and settlement`);
+      } else {
+        targets.push(row);
+      }
+    } catch (err) {
+      warn(`${label} could not check thread ${id}, skipping reply and settlement: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return targets;
+}
+
 /**
  * Tell each of a landed ticket's builder threads that it landed (1133), beside the settle 1120 does.
  *
@@ -2722,7 +2769,7 @@ export async function servingSpinoffRows(
  * bounded window behind it (1188, `settleThreadWithRetry`).
  */
 export async function replyLandedToBuilders(
-  rows: Array<{ id: number; ticket_ref: string; worktree: string; t3_thread_id: string | null; status?: string | null; error?: string | null; spike?: boolean }>,
+  rows: CloseRow[],
   ticketRef: string,
   opts: {
     /** The squash sha for a ROW, read off that row's own dispatch ref (a hand-charted ticket's squash names its wayfinder number, never its mirror's item id). */
@@ -2760,10 +2807,10 @@ export async function replyLandedToBuilders(
     }
     // OB-1826: a closed spike merged nothing, so it is told it is closed, never that it landed.
     // A demo ended by demo-done merged nothing either: it is told it ended, like a spike.
-    const demo = isDemoEnd({ status: row.status ?? "", error: row.error ?? null });
-    const spike = row.spike === true || isSpikeEnd({ status: row.status ?? "", error: row.error ?? null }) || demo;
+    const kind = closeKind(row);
+    const spike = kind !== "land";
     const sha = spike ? null : (opts.landShaFor?.(row) ?? null);
-    const message = demo ? demoClosedNote({ ticket: ticketRef }) : spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
+    const message = kind === "demo" ? demoClosedNote({ ticket: ticketRef }) : spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
     try {
       await seam.send({ threadId, message, mode: "queue", clientRequestId: spike ? `ob-spike-closed-${row.id}` : landedNoteRequestId(row.id, sha) });
     } catch (err) {
