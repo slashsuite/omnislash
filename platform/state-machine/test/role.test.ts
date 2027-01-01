@@ -8,12 +8,12 @@ import { MIRRORED_STATES, ROLE_TRANSITIONS, ROLES, ROW_STATE, type RoleStateMeta
 import { PHASE_EVENT, PHASES_BY_STATUS, SPINOFF_PHASES, isSpinoffPhase, phaseStateOf, spinoffPhaseMachine } from "../src/spinoff-phase.ts";
 import { SPINOFF_EDGES, type SpinoffState, spinoffMachine } from "../src/spinoff.ts";
 
-// OS-174: the role machine and what the export makes of it.
+
 
 const ROOT = join(import.meta.dirname, "../../..");
 const stored = (id: string): Stored => (roleMachine.states[id]!.meta as RoleStateMeta).stored;
 
-// OS-236: one reviewer role with two steps (checking, reviewing); the generated-docs test pins each state's role.
+
 test("there is no checker role", () => {
   expect(ROLES).not.toContain("checker");
 });
@@ -81,8 +81,8 @@ describe("the role machine", () => {
   });
 });
 
-// OS-230: the role states that mirror a row status or a phase are built from spinoff.ts and spinoff-phase.ts. These
-// fail when the role machine and the row or phase machine say different things about the same state.
+
+
 describe("the states that mirror the row and phase machines", () => {
   const STATUSES = Object.keys(SPINOFF_EDGES) as SpinoffState[];
   const node = (id: string) => roleMachine.states[id]!;
@@ -91,7 +91,7 @@ describe("the states that mirror the row and phase machines", () => {
     for (const status of STATUSES) {
       const id = ROW_STATE[status];
       expect(STATE_IDS, status).toContain(id);
-      if (id === "closed") continue; // a merged row's ticket is closed: the item's state, not the row's
+      if (id === "closed") continue;
       expect(stored(id), status).toEqual({ table: "spinoff", status });
       expect(node(id).type === "final", status).toBe(Object.keys(SPINOFF_EDGES[status]).length === 0);
     }
@@ -132,7 +132,7 @@ describe("the states that mirror the row and phase machines", () => {
   });
 });
 
-// OS-261: persona labels in plain words, one stage per state, and the three exceptions dropped.
+
 describe("the persona labels and stages (OS-261)", () => {
   const meta = (id: string) => roleMachine.states[id]!.meta as RoleStateMeta;
   const edge = (from: string, to: string) => ROLE_TRANSITIONS.find((t) => t.from === from && t.to === to);
