@@ -60,7 +60,6 @@ test("all three active records must bind the same verified work identity", () =>
   expect(matches(team, role, episode, work, { ...reservation, verified_at: "" })).toBe(false);
 });
 
-// Exercise malformed snapshots outside the static contract.
 const check = matches as (...args: unknown[]) => boolean;
 
 test("missing pins and mixed or unknown shapes fail closed", () => {
