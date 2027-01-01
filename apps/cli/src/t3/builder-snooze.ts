@@ -195,7 +195,18 @@ function save(dir: string, path: string, history: Receipt[]) {
 }
 
 export async function receiptStore(client: External, root = join(process.env.HOME || homedir(), ".local", "state", "omnislash", "builder-snooze")) {
-  const environment = await bounded(signal => client.sweepEnvironment(signal));
+  const { environment, supported } = await bounded(async signal => {
+    try {
+      return { environment: await client.sweepEnvironment(signal), supported: true };
+    } catch {
+      // A missing sweep capability must not erase listed overrides. Only read
+      // the environment identity, never a thread, on this path.
+      signal.throwIfAborted();
+      const { environmentId } = await client.callTool<{ environmentId: string }>("t3_environment_read", {}, signal);
+      return { environment: environmentId, supported: false };
+    }
+  });
+  requireSafe(validId(environment), "unknown environment");
   const dir = join(root, hash(environment));
   const tracked = new Map<string, Receipt>();
   const damaged = new Set<string>();
@@ -213,7 +224,7 @@ export async function receiptStore(client: External, root = join(process.env.HOM
       }
     }
   }
-  return { client, environment, dir, tracked, damaged: (id: string) => damaged.has(hash(id)) };
+  return { client, environment, supported, dir, tracked, damaged: (id: string) => damaged.has(hash(id)) };
 }
 
 export async function snoozeBuilder(opts: {
@@ -260,14 +271,17 @@ export async function snoozeBuilder(opts: {
     };
     const suppressed = (run: string, deadline: number): Receipt =>
       ({ threadId: id, environment, run, state: "suppressed", deadline, fingerprint: hash(run) });
+    // For an indefinite snooze, the last observation bounds visibility for
+    // a later run. Suppression of the observed run itself never expires.
+    const lowerBound = (until: number) => Number.isFinite(until) ? until : now();
     const { listedRun, listedUntil, listedAwakeAt } = opts;
     // A list taken before another client wrote or renewed cannot prove a wake.
     const beforeList = opts.store.tracked.get(id);
     if (listedAwakeAt !== null && previous?.state === "confirmed" && beforeList?.state === "confirmed"
       && listedRun === previous.run && beforeList.run === previous.run && beforeList.deadline === previous.deadline
       && listedAwakeAt < previous.deadline) return stop("early wake");
-    let listed = validId(listedRun) && listedUntil !== null && Number.isFinite(listedUntil) && listedUntil !== previous?.deadline
-      ? suppressed(listedRun, listedUntil) : undefined;
+    let listed = validId(listedRun) && listedUntil !== null && listedUntil !== previous?.deadline
+      ? suppressed(listedRun, lowerBound(listedUntil)) : undefined;
     const manual: Receipt[] = [];
     let override = false;
     let gone = false;
@@ -275,11 +289,11 @@ export async function snoozeBuilder(opts: {
       gone = h.settled === true || h.archived === true;
       const run = h.latestRunId;
       if (!validId(run)) return;
-      const until = Date.parse(h.snoozedUntil ?? "");
+      const until = typeof h.snoozedUntil === "string" ? Date.parse(h.snoozedUntil) : NaN;
       // A listed deadline can be stale by the time we acquire the lock. An
       // unchanged interval can also outlive its run. Neither is evidence of a
       // manual snooze on the next run. Only a confirmed same-run receipt can renew.
-      const observed = h.snoozed === true && Number.isFinite(until) ? until : null;
+      const observed = h.snoozed === true ? lowerBound(until) : null;
       if (observed !== null && observed === previous?.deadline) listed = undefined;
       if (observed !== null && observed !== previous?.deadline) manual.push(suppressed(run, observed));
       if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
@@ -310,6 +324,7 @@ export async function snoozeBuilder(opts: {
       if (err instanceof Blocked || override) return stop(err instanceof Blocked ? err.message : "snooze changed");
       return kept(err instanceof Timeout ? err.message : "snooze checks unavailable");
     };
+    if (!opts.store.supported) return listed ? suppressManual() : kept("snooze capability unavailable");
     let verify = opts.inspect;
     const pass = (fresh: boolean) => bounded(async signal => {
       const inspect = fresh ? await opts.refresh() : opts.inspect;
@@ -371,8 +386,9 @@ export async function snoozeBuilder(opts: {
         const response = await client.callTool<{ sequence: number }>("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil }, signal);
         requireSafe(Number.isSafeInteger(response.sequence), "missing confirmation");
         const check = await observe(client, id, now, verify, signal, h => {
-          const observed = Date.parse(h.snoozedUntil ?? "");
-          if (h.snoozed !== true || !Number.isFinite(observed) || observed === deadline) return;
+          if (h.snoozed !== true) return;
+          const observed = lowerBound(typeof h.snoozedUntil === "string" ? Date.parse(h.snoozedUntil) : NaN);
+          if (observed === deadline) return;
           conflictingDeadline = true;
           receipt.deadline = Math.max(receipt.deadline, observed);
           const run = h.latestRunId;

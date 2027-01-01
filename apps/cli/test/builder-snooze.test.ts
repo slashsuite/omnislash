@@ -60,6 +60,7 @@ beforeEach(() => {
   fake.seam.external = {
     sweepEnvironment: async () => "environment",
     async callTool<T>(name: string, args: Record<string, unknown> = {}) {
+      if (name === "t3_environment_read") return { environmentId: "environment" } as T;
       if (name === "t3_thread_organize") writes.push(args);
       const result = override(name, args);
       if (result !== undefined) return await result as T;
@@ -604,4 +605,25 @@ test("malformed human timestamp keeps builder", async () => {
   });
   expect((await sweep()).kept).toBe(1);
   expect(writes).toHaveLength(0);
+});
+
+test("manual snooze without deadline survives wake", async () => {
+  Object.assign(head, { snoozed: true, snoozedUntil: null });
+  expect((await sweep()).kept).toBe(1);
+  wake();
+  await sweep(1800);
+  expect(writes).toHaveLength(0);
+});
+
+test("listed wake survives capability outage", async () => {
+  await sweep();
+  wake();
+  const client = fake.seam.external!;
+  const supported = client.sweepEnvironment;
+  client.sweepEnvironment = async () => { throw Error("unsupported"); };
+  expect((await sweep(1800)).kept).toBe(1);
+  client.sweepEnvironment = supported;
+  await sweep(3600);
+  await sweep(5400);
+  expect(writes).toHaveLength(1);
 });
