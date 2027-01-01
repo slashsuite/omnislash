@@ -152,6 +152,14 @@ fn suppressions_are_not_a_bypass() {
         "`${x as {[<div>{@}</div>]: string}}`",
     ] {
         cases("x.tsx", &[&template.replace('@', pair)], 0);
+        cases(
+            "x.tsx",
+            &[
+                &template.replace('@', &format!(" {pair}")),
+                &template.replace('@', &format!("{pair} ")),
+            ],
+            1,
+        );
         cases("x.tsx", &[&template.replace('@', "/* ordinary */")], 1);
     }
     cases(

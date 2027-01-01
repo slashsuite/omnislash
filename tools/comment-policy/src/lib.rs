@@ -161,7 +161,7 @@ struct Positions<'a> {
     pending: Vec<(&'a Expression<'a>, Context)>,
     parents: Vec<Context>,
     docs: HashSet<u32>,
-    jsx: HashSet<usize>,
+    jsx: HashSet<Span>,
 }
 
 impl Positions<'_> {
@@ -202,12 +202,7 @@ impl Positions<'_> {
 
     fn allows(&self, c: &Comment, raw: &str, source: &str) -> bool {
         if raw == A11Y {
-            return c
-                .node_id
-                .get()
-                .is_some_and(|id| self.jsx.contains(&usize::from(id)))
-                && source[..c.span.start as usize].ends_with('{')
-                && source[c.span.end as usize..].starts_with('}');
+            return self.jsx.contains(&c.span);
         }
         c.is_jsdoc()
             && c.preceded_by_newline()
@@ -241,7 +236,7 @@ impl<'a> Visit<'a> for Positions<'a> {
         use AstType::*;
         let kind = node.ty();
         if kind == JSXEmptyExpression {
-            self.jsx.insert(node.node_id().index());
+            self.jsx.insert(node.span());
         }
         let parent = self.parent();
         if matches!(parent, Context::Inline | Context::Assertion) {
