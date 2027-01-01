@@ -17,13 +17,13 @@ function documentation(raw: string) {
   return /\p{L}/u.test(words)
     && !/^(?:@todo\b|todo(?:\s*:|\s*$))/i.test(beginning)
     && !/^(?:TODO|todo)\b/.test(beginning)
-    && !/@ts-(?:ignore|expect-error|nocheck|check)\b|oxlint-disable/i.test(text);
+    && !/@ts-(?:ignore|expect-error|nocheck|check)|oxlint-disable/i.test(text);
 }
 
 function blockPositions(program: Program, comments: Comment[], source: string) {
   const docs = new Set<number>();
   const directives = new Set<number>();
-  const lists = new Set(["body", "params", "members", "properties", "elements", "elementTypes", "consequent", "types"]);
+  const lists = new Set(["body", "params", "members", "properties", "elements", "elementTypes", "consequent"]);
 
   function visit(node: Node, inJsx = false) {
     const jsx = inJsx || node.type === "JSXElement" || node.type === "JSXFragment";
@@ -36,9 +36,11 @@ function blockPositions(program: Program, comments: Comment[], source: string) {
         if (children) visit(children, jsx);
         continue;
       }
+      const list = lists.has(key) || node.type === "TSUnionType" || node.type === "TSIntersectionType";
       for (const child of children) {
         if (!child) continue;
-        if (!jsx && lists.has(key) && (key !== "params" || child.start > node.start)) docs.add(child.start);
+        const inlineParameter = key === "params" && (child.start === node.start || node.type === "TSTypeParameterInstantiation");
+        if (!jsx && list && !inlineParameter) docs.add(child.start);
         visit(child, jsx);
       }
     }

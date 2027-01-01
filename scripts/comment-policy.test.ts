@@ -19,10 +19,11 @@ test("documentation precedes code outside JSX", () => {
   expect(check("interface Options {\n/** Display name */\nname: string\n}")).toEqual([]);
   for (const raw of [
     "/**/", "/**   */", "/************/", "/*** Banner ***/", "/** * * */", "/** TODO: fix */",
-    "/** APP-12 */", "/** (APP-12) */", "/** todo fix this */", "/** APP-12: TODO fix */", "/** @TODO fix */", "/** - TODO: fix */", "/** @ts-ignore */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
+    "/** APP-12 */", "/** (APP-12) */", "/** todo fix this */", "/** APP-12: TODO fix */", "/** @TODO fix */", "/** - TODO: fix */", "/** @ts-ignore */", "/** @ts-ignoreThis */", "/** @ts-expect-errorToo */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
     "/** oxlint-disable-next-line react/purity */", "/* prose */", "// TODO", "// foo()", "// APP-12",
   ]) expect(check(raw + "\nlet x = 1")).toHaveLength(1);
   for (const source of [
+    "type T = `x${\n/** inline */\nstring}`", "type T = Array<\n/** inline */\nstring>",
     "const y = a\n/** inline */\n()", "const y = `x${\n/** inline */\na}`",
     "const y = !\n/** inline */\nb", "const y = (\n/** inline */\nb)", "export const y = await\n/** inline */\nb",
     "const y = a +\n/** inline */\nb", "const y = a\n/** inline */\n.b",
