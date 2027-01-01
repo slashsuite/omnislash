@@ -9,13 +9,15 @@ function check(source: string, path = "example.ts") {
 }
 
 test("documentation precedes code outside JSX", () => {
-  for (const text of ["Todo list shown in the sidebar.", "Summary with TODO later", "See APP-12 for details", "\n * @returns A value\n ", "概要"]) {
+  for (const text of ["UTF-8", "Todo list shown in the sidebar.", "Summary with TODO later", "See APP-12 for details", "\n * @returns A value\n ", "概要"]) {
     expect(check("/** " + text + " */\nfunction f() {}")).toEqual([]);
   }
+  expect(check("function f(\n/** Input file */\npath: string) {}")).toEqual([]);
+  expect(check("type A =\n/** First */\n| 'a'\n/** Second */\n| 'b'")).toEqual([]);
   expect(check("interface Options {\n/** Display name */\nname: string\n}")).toEqual([]);
   for (const raw of [
     "/**/", "/**   */", "/************/", "/*** Banner ***/", "/** * * */", "/** TODO: fix */",
-    "/** APP-12 */", "/** (APP-12) */", "/** @ts-ignore */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
+    "/** APP-12 */", "/** (APP-12) */", "/** todo fix this */", "/** @TODO fix */", "/** - TODO: fix */", "/** @ts-ignore */", "/** @ts-expect-error invalid */", "/**\n * oxlint-disable\n */",
     "/** oxlint-disable-next-line react/purity */", "/* prose */", "// TODO", "// foo()", "// APP-12",
   ]) expect(check(raw + "\nlet x = 1")).toHaveLength(1);
   for (const source of [
@@ -34,7 +36,8 @@ test("only a single HTTPS issue link survives", () => {
     link.replace("https", "http"), link.replace("github.com", "github.com.example"),
     link.replace("github", "user@github"), git + "issues/0", git + "issues/-1", git + "pull/1",
     link.replace("team", "---"), git + "docs", git + "?next=/issues/1", "see " + link, link + " text", link + "?x",
-    "https://gitlab.com/a/-/issues/1", "https://gitlab.com/a/b/issues/1",
+    "https://gitlab.com/---/project/-/issues/1", "https://gitlab.com/a/-/-/issues/1",
+    "https://gitlab.com/a/b/-/merge_requests/1/-/issues/2", "https://gitlab.com/a/-/issues/1", "https://gitlab.com/a/b/issues/1",
   ]) expect(check("// " + url)).toHaveLength(1);
 });
 

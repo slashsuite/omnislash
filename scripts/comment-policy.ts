@@ -3,16 +3,20 @@ import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
 import { textRefs } from "./check-refs.ts";
 
 const extension = /\.(?:[jt]sx?|[mc][jt]s)$/i;
-const issue = /^https:\/\/(?:github\.com\/(?=[\w-]{1,39}\/)[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*\/[\w.-]+\/issues|gitlab\.com\/(?:[\w.-]+\/){2,}-\/issues)\/[1-9]\d*$/;
+const github = /^https:\/\/github\.com\/(?=[\w-]{1,39}\/)[A-Za-z\d]+(?:-[A-Za-z\d]+)*\/[\w.-]+\/issues\/[1-9]\d*$/;
+const gitlab = /^https:\/\/gitlab\.com\/(?:[a-zA-Z0-9_][\w.-]*\/){2,}-\/issues\/[1-9]\d*$/;
 const accessibility = "/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */";
 const newline = /\r\n|[\r\n\u2028\u2029]/;
 
 function documentation(raw: string) {
   if (!raw.startsWith("/**") || raw.startsWith("/***")) return false;
   const text = raw.slice(3, -2).split(newline).map(line => line.trim().replace(/^\*\s?/, "")).join("\n").trim();
-  return /\p{L}/u.test(text.replace(/\b(?:[a-z]+-\d+|ob \d+)\b/gi, ""))
-    && !/^(?:TODO\b|@todo\b)/.test(text)
-    && !/^@?todo(?:\s*:|\s*$)/i.test(text)
+  const words = text.replace(/\b(?:[a-z]+-\d+|ob \d+)\b/gi, token =>
+    textRefs(token).length || /^(?:APP|XX)-/.test(token) ? "" : token);
+  const beginning = text.replace(/^[^\p{L}@]+/u, "");
+  return /\p{L}/u.test(words)
+    && !/^(?:@todo\b|todo(?:\s*:|\s*$))/i.test(beginning)
+    && !/^(?:TODO|todo)\b/.test(beginning)
     && !/@ts-(?:ignore|expect-error|nocheck|check)\b|oxlint-disable/i.test(text);
 }
 
@@ -26,6 +30,13 @@ function blockPositions(program: Program, comments: Comment[], source: string) {
   new Visitor({
     Program: node => members(node.body),
     BlockStatement: node => members(node.body),
+    FunctionDeclaration: node => members(node.params),
+    FunctionExpression: node => members(node.params),
+    ArrowFunctionExpression: node => members(node.params),
+    TSFunctionType: node => members(node.params),
+    TSMethodSignature: node => members(node.params),
+    TSUnionType: node => members(node.types),
+    TSIntersectionType: node => members(node.types),
     ClassBody: node => members(node.body),
     StaticBlock: node => members(node.body),
     SwitchCase: node => members(node.consequent),
@@ -46,7 +57,10 @@ function blockPositions(program: Program, comments: Comment[], source: string) {
   for (let i = comments.length - 1; i >= 0; i--) {
     const { start, end } = comments[i]!;
     const next = source.length - source.slice(end).trimStart().length;
-    if (starts.has(next)) starts.add(start);
+    const member = source[next] === "|" || source[next] === "&"
+      ? source.length - source.slice(next + 1).trimStart().length
+      : next;
+    if (starts.has(next) || starts.has(member)) starts.add(start);
   }
   return { docs: starts, directives };
 }
@@ -89,7 +103,7 @@ export function checkComments(path: string, source: string): Finding[] {
       previous = end;
       const raw = source.slice(start, end);
       const url = value.trim();
-      if (issue.test(url) && !/\/\.{1,2}\//.test(url)) continue;
+      if ((github.test(url) || gitlab.test(url)) && !/\/\.{1,2}\//.test(url)) continue;
       const prefix = source.slice(lineStart(start), start);
       if (raw !== "// @vitest-environment happy-dom" && /@(?:vitest|jest)-environment\b/.test(raw)) {
         report(start, end, "invalid test environment directive");
