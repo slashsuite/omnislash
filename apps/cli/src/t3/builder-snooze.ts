@@ -120,7 +120,7 @@ async function activity(client: External, head: Header, now: number, signal: Abo
 }
 
 type Inspect = (head: Header, ancestor: boolean) => string | null;
-async function observe(client: External, id: string, clock: () => number, inspect: Inspect, signal: AbortSignal, sawHeader?: (h: Header) => void): Promise<Observation> {
+async function observe(client: External, id: string, clock: () => number, inspect: Inspect, signal: AbortSignal, sawHeader?: (h: Header, run: string | null) => void): Promise<Observation> {
   const now = clock();
   const seen = new Set<string>();
   const digest = createHash("sha256");
@@ -137,15 +137,16 @@ async function observe(client: External, id: string, clock: () => number, inspec
     const h: Header = read.thread;
     const validate = (h: Header, recentRuns: T3ThreadRead["recentRuns"]) => {
       requireSafe(h.threadId === current && validId(h.title) && (h.parentThreadId === null || validId(h.parentThreadId)), "unknown thread or parent");
-      if (current === id) sawHeader?.(h);
+      const matchesRun = validId(h.latestRunId) && Array.isArray(recentRuns) && recentRuns.length === 1
+        && recentRuns[0]?.runId === h.latestRunId && recentRuns[0].status === "completed";
+      if (current === id) sawHeader?.(h, matchesRun ? h.latestRunId : null);
       const identity = inspect(h, current !== id);
       requireSafe(identity, "protected thread, ancestor or conflicting ownership");
       requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false
         && ((h.settled === false && openSummary(h)) || (current !== id && h.settled === true && (!("archivedAt" in h) || h.archivedAt === null)))
         && (h.pinned == null || h.pinned === false) && writableThread(h)
         && h.lastErrorClass == null && h.lastErrorCode == null && h.usageLimitResetAt == null
-        && validId(h.latestRunId) && Array.isArray(recentRuns) && recentRuns.length === 1
-        && recentRuns[0]?.runId === h.latestRunId && recentRuns[0].status === "completed", "not a verified completed run");
+        && matchesRun, "not a verified completed run");
       requireSafe(h.pendingRequestCount === 0 && (h.pendingBackgroundTasks == null || empty(h.pendingBackgroundTasks))
         && (h.pendingQuestionRequestIds == null || empty(h.pendingQuestionRequestIds))
         && (h.blockedOnThreadWait == null || h.blockedOnThreadWait === false), "pending work or wait");
@@ -306,19 +307,16 @@ export async function snoozeBuilder(opts: {
     const manual: Receipt[] = [];
     if (manualUntil !== null) manual.push(suppressed(validId(listedRun) ? listedRun : null, manualUntil));
     const unresolved = history.find(r => r.run === null);
-    let observedRun: string | null = null;
     let override = false;
     let gone = false;
-    const sawHeader = (h: Header) => {
+    const sawHeader = (h: Header, run: string | null) => {
       gone = h.settled === true || h.archived === true;
-      const run = h.latestRunId;
-      if (validId(run)) observedRun ??= run;
       const until = typeof h.snoozedUntil === "string" ? Date.parse(h.snoozedUntil) : NaN;
       // A listed deadline can be stale by the time we acquire the lock. An
       // unchanged interval can also outlive its run. Neither is evidence of a
       // manual snooze on the next run. Only a confirmed same-run receipt can renew.
       const observed = h.snoozed === true ? lowerBound(until) : null;
-      if (observed !== null && observed !== previous?.deadline) manual.push(suppressed(validId(run) ? run : null, observed));
+      if (observed !== null && observed !== previous?.deadline) manual.push(suppressed(run, observed));
       if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
         || (h.snoozed === false && now() < previous.deadline))) override = true;
     };
@@ -329,7 +327,7 @@ export async function snoozeBuilder(opts: {
         existing.deadline = Math.max(existing.deadline, entry.deadline);
       } else history.push(entry);
     };
-    const suppressManual = () => {
+    const suppressManual = (observedRun?: string) => {
       if (unresolved && observedRun) {
         history.splice(history.indexOf(unresolved), 1);
         manual.push(unresolved);
@@ -362,7 +360,7 @@ export async function snoozeBuilder(opts: {
     try { first = await pass(false); } catch (err) {
       return unavailable(err);
     }
-    if (unresolved || manual.length) return suppressManual();
+    if (unresolved || manual.length) return suppressManual(first.run);
     const same = previous?.run === first.run;
     if (!same && history.some(r => r.run === first.run)) return kept("previously attempted run");
     if (same && (previous.state === "reserved" || previous.state === "suppressed")) return kept("unconfirmed or suppressed run");
@@ -385,7 +383,7 @@ export async function snoozeBuilder(opts: {
       return unavailable(err);
     }
     const at = now();
-    if (unresolved || manual.length) return suppressManual();
+    if (unresolved || manual.length) return suppressManual(fresh.run);
     if (fresh.run !== first.run || fresh.fingerprint !== first.fingerprint) return stop("changed during checks");
     if (renewal && previous && !override && at >= previous.deadline) {
       return fresh.until === null ? expired(previous) : kept("expired during checks");
@@ -408,15 +406,14 @@ export async function snoozeBuilder(opts: {
       await bounded(async signal => {
         const response = await client.callTool<{ sequence: number }>("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil }, signal);
         requireSafe(Number.isSafeInteger(response.sequence), "missing confirmation");
-        const check = await observe(client, id, now, verify, signal, h => {
+        const check = await observe(client, id, now, verify, signal, (h, run) => {
           if (h.snoozed !== true) return;
           const observed = lowerBound(typeof h.snoozedUntil === "string" ? Date.parse(h.snoozedUntil) : NaN);
           if (observed === deadline) return;
           conflictingDeadline = true;
           receipt.deadline = Math.max(receipt.deadline, observed);
-          const run = h.latestRunId;
           if (run !== receipt.run) {
-            recordManual(suppressed(validId(run) ? run : null, observed));
+            recordManual(suppressed(run, observed));
           }
         });
         requireSafe(check.until === deadline && check.run === first.run && check.fingerprint === first.fingerprint, "conflicting readback");

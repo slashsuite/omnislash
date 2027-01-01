@@ -785,6 +785,10 @@ test.each([false, true])("listed manual snooze without run survives wake, header
   };
   if (unavailable) override = name => { if (name === "t3_thread_read") throw Error("unavailable"); };
   expect((await sweep()).kept).toBe(1);
+  if (unavailable) {
+    override = name => name === "t3_thread_read" ? { thread: { ...head, latestRunId: "stale" }, recentRuns: [{ runId: "run", status: "completed" }] } : undefined;
+    expect((await sweep(1800)).kept).toBe(1);
+  }
   override = () => undefined;
   expect((await sweep(8000)).kept).toBe(1);
   expect(writes).toHaveLength(0);
