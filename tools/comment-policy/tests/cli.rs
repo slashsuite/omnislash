@@ -224,6 +224,21 @@ fn unsafe_fixes_leave_the_file_alone_and_continue() {
         ),
         ("lint.js", "/* eslint-disable */", "cannot safely remove"),
         ("disable.js", "// oxlint-disable", "cannot safely remove"),
+        (
+            "vite.ts",
+            "export const load = (url) => import(/* @vite-ignore */ url);",
+            "cannot safely remove",
+        ),
+        (
+            "block.ts",
+            concat!("const id = 'O", "B-1'; /* refs-allowed */"),
+            "cannot safely remove",
+        ),
+        (
+            "line.ts",
+            concat!("const id = 'O", "B-1'; //refs-allowed"),
+            "cannot safely remove",
+        ),
         ("pure.js", "/* @__PURE__ */ foo();", "cannot safely remove"),
         (
             "marker.ts",
@@ -281,6 +296,14 @@ fn fix_refuses_excessive_depth_and_continues() {
         100_000
     };
     let cases = [
+        format!(
+            "/** Docs */\nconst x = <a{} />; // hidden",
+            ".a".repeat(depth)
+        ),
+        format!(
+            "/** Docs */\ntype T = import('x'){}; // hidden",
+            ".a".repeat(depth)
+        ),
         format!("/** Docs */\ntype T = a{}; // hidden", ".a".repeat(depth)),
         format!("const x = {}1; // hidden", "1+".repeat(100_000)),
         format!(
@@ -289,11 +312,11 @@ fn fix_refuses_excessive_depth_and_continues() {
         ),
     ];
     for source in cases {
-        fs::write(dir.join("deep.ts"), &source).unwrap();
+        fs::write(dir.join("deep.tsx"), &source).unwrap();
         fs::write(dir.join("next.js"), "// hidden").unwrap();
-        let error = failed(run(dir, &["--fix", "deep.ts", "next.js"]));
-        assert_eq!(error, "deep.ts:1:1: cannot verify a safe fix\n");
-        assert_eq!(fs::read_to_string(dir.join("deep.ts")).unwrap(), source);
+        let error = failed(run(dir, &["--fix", "deep.tsx", "next.js"]));
+        assert_eq!(error, "deep.tsx:1:1: cannot verify a safe fix\n");
+        assert_eq!(fs::read_to_string(dir.join("deep.tsx")).unwrap(), source);
         assert!(fs::read(dir.join("next.js")).unwrap().is_empty());
     }
 }

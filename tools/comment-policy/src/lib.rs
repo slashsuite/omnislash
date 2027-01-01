@@ -1,7 +1,10 @@
 use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind, AstType, Comment, CommentContent,
-    ast::{Expression, FormalParameters, Program, TSType, TSTypeName},
+    ast::{
+        Expression, FormalParameters, JSXMemberExpression, Program, TSImportTypeQualifier, TSType,
+        TSTypeName,
+    },
 };
 use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16, walk};
 use oxc_parser::{Parser, ParserReturn};
@@ -248,6 +251,8 @@ impl<'a> Visit<'a> for Positions<'a> {
 
     // Qualified names contain only identifiers and cannot own documentation or JSX.
     fn visit_ts_type_name(&mut self, _: &TSTypeName<'a>) {}
+    fn visit_ts_import_type_qualifier(&mut self, _: &TSImportTypeQualifier<'a>) {}
+    fn visit_jsx_member_expression(&mut self, _: &JSXMemberExpression<'a>) {}
 
     fn enter_node(&mut self, node: AstKind<'a>) {
         use AstType::*;
@@ -501,7 +506,7 @@ fn plan_fix(path: &Path, source: &str) -> Result<Option<String>, Vec<Finding>> {
 }
 
 static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)eslint-disable|@jsx\w*\b|@(?:jest|vitest)-environment\b|[#@]\s*source(?:Mapping)?URL=|^///\s*<reference\b").unwrap()
+    Regex::new(r"(?i)refs-allowed|eslint-disable|@jsx\w*\b|@(?:jest|vitest)-environment\b|[#@]\s*source(?:Mapping)?URL=|^///\s*<reference\b").unwrap()
 });
 
 // Oxc's structural equality recurses through expressions and types.
@@ -512,6 +517,18 @@ fn equivalent(before: &Program<'_>, after: &Program<'_>) -> bool {
         exceeded: bool,
     }
 
+    macro_rules! bounded {
+        ($visit:ident, $ty:ident, $walk:ident) => {
+            fn $visit(&mut self, node: &$ty<'a>) {
+                if self.depth >= 128 {
+                    self.exceeded = true;
+                } else {
+                    walk::$walk(self, node);
+                }
+            }
+        };
+    }
+
     impl<'a> Visit<'a> for Depth {
         fn enter_node(&mut self, _: AstKind<'a>) {
             self.depth += 1;
@@ -519,27 +536,19 @@ fn equivalent(before: &Program<'_>, after: &Program<'_>) -> bool {
         fn leave_node(&mut self, _: AstKind<'a>) {
             self.depth -= 1;
         }
-        fn visit_expression(&mut self, expr: &Expression<'a>) {
-            if self.depth >= 128 {
-                self.exceeded = true;
-            } else {
-                walk::walk_expression(self, expr);
-            }
-        }
-        fn visit_ts_type_name(&mut self, name: &TSTypeName<'a>) {
-            if self.depth >= 128 {
-                self.exceeded = true;
-            } else {
-                walk::walk_ts_type_name(self, name);
-            }
-        }
-        fn visit_ts_type(&mut self, ty: &TSType<'a>) {
-            if self.depth >= 128 {
-                self.exceeded = true;
-            } else {
-                walk::walk_ts_type(self, ty);
-            }
-        }
+        bounded!(visit_expression, Expression, walk_expression);
+        bounded!(visit_ts_type, TSType, walk_ts_type);
+        bounded!(visit_ts_type_name, TSTypeName, walk_ts_type_name);
+        bounded!(
+            visit_ts_import_type_qualifier,
+            TSImportTypeQualifier,
+            walk_ts_import_type_qualifier
+        );
+        bounded!(
+            visit_jsx_member_expression,
+            JSXMemberExpression,
+            walk_jsx_member_expression
+        );
     }
     let mut visitor = Depth::default();
     visitor.visit_program(before);
