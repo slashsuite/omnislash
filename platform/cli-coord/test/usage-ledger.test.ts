@@ -134,3 +134,19 @@ test("refuses an unknown schema version without changing it", () => {
   expect(() => usageLedger(db)).toThrow("Unsupported");
   expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 2 });
 });
+
+test("preserves safe integer checkpoints, cursors and payloads at the upper bound", () => {
+  using db = new Database();
+  const ledger = usageLedger(db);
+  const max = Number.MAX_SAFE_INTEGER;
+  // Seed the predecessor directly to avoid appending trillions of batches.
+  db.run("INSERT INTO usage_batches VALUES (?, ?, ?)", [
+    JSON.stringify(["air", "local"]), BigInt(max - 1), JSON.stringify({ ...first, sequence: max - 1 }),
+  ]);
+  const final = { ...first, sequence: max, capturedAtMs: max, observations: [{ ...event, cachedInputTokens: max }] };
+  ledger.append(final);
+  ledger.append(final);
+  expect(ledger.lastSequence("air", "local")).toBe(max);
+  expect(ledger.page("air", "local", max - 1, 1)).toEqual([final]);
+  expect(ledger.page("air", "local", max, 1)).toEqual([]);
+});

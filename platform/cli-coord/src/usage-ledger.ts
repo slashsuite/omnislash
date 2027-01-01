@@ -1,3 +1,6 @@
+import { and, eq, gt, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { Database } from "bun:sqlite";
 import { reduceUsageRequests } from "./usage-requests";
 
@@ -86,7 +89,11 @@ function encode(input: UsageBatch) {
   }
 }
 
-type Stored = { payload: string };
+const batches = sqliteTable("usage_batches", {
+  stream: text("stream").notNull(),
+  sequence: integer("sequence").notNull(),
+  payload: text("payload").notNull(),
+});
 
 /** The caller owns a dedicated SQLite database and supplies screened metadata only. */
 export function usageLedger(db: Database) {
@@ -100,25 +107,26 @@ export function usageLedger(db: Database) {
     }
   }).immediate();
 
+  const orm = drizzle(db);
+  const payloadOnly = { payload: batches.payload };
+
   // Cast on read to preserve safe integers even on connections with 32-bit integer results.
   function last(key: string) {
-    const row = db.query<{ last: string | null }, [string]>(
-      "SELECT CAST(MAX(sequence) AS TEXT) AS last FROM usage_batches WHERE stream = ?",
-    ).get(key)!;
+    const row = orm.select({ last: sql<string | null>`cast(max(${batches.sequence}) as text)` })
+      .from(batches).where(eq(batches.stream, key)).get()!;
     return Number(row.last);
   }
 
   const commit = db.transaction(({ key, sequence, payload }: ReturnType<typeof encode>) => {
     const checkpoint = last(key);
     if (sequence <= checkpoint) {
-      const previous = db.query<Stored, [string, bigint]>(
-        "SELECT payload FROM usage_batches WHERE stream = ? AND sequence = ?",
-      ).get(key, BigInt(sequence));
+      const previous = orm.select(payloadOnly).from(batches)
+        .where(and(eq(batches.stream, key), eq(batches.sequence, sequence))).get();
       if (previous?.payload !== payload) throw new Error("Changed usage batch replay");
       return;
     }
     if (sequence !== checkpoint + 1) throw new Error("Usage batch sequence gap");
-    db.run("INSERT INTO usage_batches (stream, sequence, payload) VALUES (?, ?, ?)", [key, BigInt(sequence), payload]);
+    orm.insert(batches).values({ stream: key, sequence, payload }).run();
   });
 
   return {
@@ -130,14 +138,14 @@ export function usageLedger(db: Database) {
     },
     page(machineId: string, producerId: string, after: number, limit: number): UsageBatch[] {
       check(Number.isSafeInteger(after) && after >= 0 && Number.isInteger(limit) && limit >= 1 && limit <= 100);
-      return db.query<Stored, [string, bigint, number]>(
-        "SELECT payload FROM usage_batches WHERE stream = ? AND sequence > ? ORDER BY sequence LIMIT ?",
-      ).all(stream(machineId, producerId), BigInt(after), limit).map(row => JSON.parse(row.payload));
+      return orm.select(payloadOnly).from(batches)
+        .where(and(eq(batches.stream, stream(machineId, producerId)), gt(batches.sequence, after)))
+        .orderBy(batches.sequence).limit(limit).all().map(row => JSON.parse(row.payload));
     },
     reconcile() {
       const keyed: UsageObservation[] = [];
       const unresolved: Unresolved[] = [];
-      for (const row of db.query<Stored, []>("SELECT payload FROM usage_batches ORDER BY stream, sequence").iterate()) {
+      for (const row of orm.select(payloadOnly).from(batches).orderBy(batches.stream, batches.sequence).all()) {
         const { observations, ...batch }: UsageBatch = JSON.parse(row.payload);
         observations.forEach((observation, index) => {
           if (observation.responseId === null) unresolved.push({ ...batch, index, observation });
