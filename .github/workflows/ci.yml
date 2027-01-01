@@ -16,6 +16,11 @@ permissions:
 
 jobs:
   gate:
+    # Moon's shared remote cache (.moon/workspace.yml). MOON_CACHE_READ_TOKEN is a repository secret and the
+    # cache refuses its uploads. MOON_CACHE_WRITE_TOKEN lives only in the `moon-cache-write` environment, which
+    # only `main` may use, so a pull request cannot write the cache. Never make it a repository secret. A pull
+    # request from a fork or Dependabot gets no token: moon warns about a 401 and runs cold.
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'moon-cache-write' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -27,21 +32,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      # Moon 2.6 restores tasks from output archives alone. Compute the prefix
-      # before install or restore, while only tracked configuration is present.
-      - id: moon
-        run: echo "prefix=moon-v2-${{ runner.os }}-${{ runner.arch }}-$ImageOS-$ImageVersion-${{ hashFiles('.bun-version', 'bun.lock', '.moon/**/*.yml', '**/moon.yml', '.github/workflows/ci.yml') }}-" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v6
-        id: restore
-        with:
-          path: .moon/cache/outputs
-          key: ${{ steps.moon.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.moon.outputs.prefix }}
       - run: bun install --frozen-lockfile
       # Run the same gate.json steps as the local gate. Dependency reporting runs in audit.yml.
       - run: bun apps/cli/src/index.ts gate run
         env:
-          BUILD_COMMIT: ${{ github.sha }}
+          MOON_REMOTE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.MOON_CACHE_WRITE_TOKEN || secrets.MOON_CACHE_READ_TOKEN }}
           OB_GATE_AFFECTED: ${{ github.event_name == 'pull_request' && '1' || '' }}
           MOON_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
       # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
@@ -57,11 +52,6 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: bun scripts/check-refs.ts --body
-      - uses: actions/cache/save@v6
-        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
-        with:
-          path: .moon/cache/outputs
-          key: ${{ steps.restore.outputs.cache-primary-key }}
 
   # Check the models on PRs that change the state machine or this workflow.
   # Always run on pushes to main, the daily schedule and manual dispatches.

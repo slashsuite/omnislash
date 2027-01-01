@@ -42,7 +42,7 @@ describe("gate.json", () => {
   });
 
   type Step = { env?: Record<string, string>; with?: Record<string, string>; uses?: string; run?: string; name?: string; if?: string; "continue-on-error"?: boolean };
-  type Job = { steps: Step[]; if?: string; "continue-on-error"?: boolean };
+  type Job = { environment?: string; steps: Step[]; if?: string; "continue-on-error"?: boolean };
   function workflow(file: string) {
     return Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as {
       on: Record<string, unknown>;
@@ -59,13 +59,12 @@ describe("gate.json", () => {
   const gateCommand = "bun apps/cli/src/index.ts gate run";
   const auditCommand = "bun run audit";
 
-  test("CI runs the local gate after cache setup and install", () => {
+  test("CI runs the local gate after install", () => {
     const steps = parseGateFile(local);
     expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows", "refs", "knip"]);
     expect(steps.some((s) => /\baudit\b/.test(s.run))).toBe(false);
     expect(gate.if).toBeUndefined();
     expect(gate.steps.flatMap((s) => s.run ?? [])).toEqual([
-      "echo \"prefix=moon-v2-${{ runner.os }}-${{ runner.arch }}-$ImageOS-$ImageVersion-${{ hashFiles('.bun-version', 'bun.lock', '.moon/**/*.yml', '**/moon.yml', '.github/workflows/ci.yml') }}-\" >> \"$GITHUB_OUTPUT\"",
       "bun install --frozen-lockfile",
       gateCommand,
       'bun scripts/check-refs.ts --title "$PR_TITLE"',
@@ -74,24 +73,15 @@ describe("gate.json", () => {
     expect(gate.steps.find((s) => s.run === gateCommand)?.if).toBeUndefined();
   });
 
-  test("only pull requests select affected tasks and only successful full runs publish Moon results", () => {
+  test("only pull requests select affected tasks and only a push to main can write the remote cache", () => {
     expect(gate.steps.find(s => s.run === gateCommand)?.env).toEqual({
-      BUILD_COMMIT: "${{ github.sha }}",
+      MOON_REMOTE_TOKEN: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.MOON_CACHE_WRITE_TOKEN || secrets.MOON_CACHE_READ_TOKEN }}",
       OB_GATE_AFFECTED: "${{ github.event_name == 'pull_request' && '1' || '' }}",
       MOON_BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}",
     });
     expect(gate.steps[1]?.uses).toBe("oven-sh/setup-bun@v2");
-    const restore = gate.steps.find(s => s.uses === "actions/cache/restore@v6")!;
-    expect(restore.if).toBeUndefined();
-    expect(restore.with).toEqual({
-      path: ".moon/cache/outputs",
-      key: "${{ steps.moon.outputs.prefix }}${{ github.sha }}",
-      "restore-keys": "${{ steps.moon.outputs.prefix }}",
-    });
-    const save = gate.steps.at(-1)!;
-    expect(save.uses).toBe("actions/cache/save@v6");
-    expect(save.if).toBe("success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'");
-    expect(save.with).toEqual({ path: ".moon/cache/outputs", key: "${{ steps.restore.outputs.cache-primary-key }}" });
+    expect(gate.environment).toBe("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'moon-cache-write' || '' }}");
+    expect(gate.steps.filter(s => JSON.stringify(s).includes("MOON_CACHE_")).map(s => s.run)).toEqual([gateCommand]);
   });
 
   test("the gate shell leaves all targets before the optional affected flag", () => {

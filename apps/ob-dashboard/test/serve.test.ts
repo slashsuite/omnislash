@@ -74,8 +74,8 @@ describe("the built OB dashboard (OB-2205)", () => {
   });
 
   // OB-2261: the deploy reads this to prove what it restarted is what serves. Nothing of it renders. With
-  // BUILD_COMMIT set (CI, the deploy) the build carries exactly that; a local build without it names a SHA
-  // (a moon cache hit may replay an older one, which is why this is not compared to HEAD).
+  // BUILD_COMMIT set (the moon test task, the deploy) the build carries exactly that; a build without it
+  // names a SHA, which may be older than HEAD.
   test("names its build commit in a head meta that nothing renders", async () => {
     const html = await (await fetch(`${base}/`)).text();
     const head = html.slice(0, html.indexOf("</head>"));
