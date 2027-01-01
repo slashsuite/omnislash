@@ -141,35 +141,56 @@ for (const relative of reviewedModules) {
   });
 }
 
-test("invalid arguments and existing or linked destinations leave sentinels intact", () => {
-  const { stage, parent, dest } = fixture();
-  const sentinel = join(parent, "sentinel");
-  writeFileSync(sentinel, "keep");
-  const link = join(parent, "link");
-  symlinkSync(parent, link);
-  const shared = join(parent, "shared");
-  mkdirSync(shared);
-  chmodSync(shared, 0o755);
-  for (const args of [
-    [], [""], ["/"], ["relative"], [dest, "extra"], [parent + "/./new bundle"],
-    [shared + "/../new bundle"], [join(shared, "new")], [join(dest, "missing")],
-    [sentinel], [join(sentinel, "new")], [link], [join(link, "new bundle")],
-  ]) {
-    expect(stage(args)).not.toBe(0);
-    expect(existsSync(dest)).toBe(false);
-  }
-  symlinkSync(sentinel, dest);
-  expect(stage([dest])).not.toBe(0);
-  expect(lstatSync(dest).isSymbolicLink()).toBe(true);
-  unlinkSync(dest);
-  mkdirSync(dest);
-  writeFileSync(join(dest, "SHA256SUMS"), "existing");
-  expect(stage([dest])).not.toBe(0);
-  expect(readdirSync(dest)).toEqual(["SHA256SUMS"]);
-  expect(readFileSync(join(dest, "SHA256SUMS"), "utf8")).toBe("existing");
-  expect(readFileSync(sentinel, "utf8")).toBe("keep");
-  expect(readdirSync(shared)).toEqual([]);
-});
+type RefusalPaths = { parent: string; dest: string; shared: string; sentinel: string; link: string };
+const refusals: [string, (paths: RefusalPaths) => string[], ("linked" | "existing")?][] = [
+  ["no arguments", () => []],
+  ["an empty path", () => [""]],
+  ["the filesystem root", () => ["/"]],
+  ["a relative path", () => ["relative"]],
+  ["an extra argument", ({ dest }) => [dest, "extra"]],
+  ["a dot component", ({ parent }) => [parent + "/./new bundle"]],
+  ["a parent component", ({ shared }) => [shared + "/../new bundle"]],
+  ["a shared parent", ({ shared }) => [join(shared, "new")]],
+  ["a missing parent", ({ dest }) => [join(dest, "missing")]],
+  ["a regular file", ({ sentinel }) => [sentinel]],
+  ["a regular file as parent", ({ sentinel }) => [join(sentinel, "new")]],
+  ["a link to the parent directory", ({ link }) => [link]],
+  ["a linked parent", ({ link }) => [join(link, "new bundle")]],
+  ["a destination linked to a file", ({ dest }) => [dest], "linked"],
+  ["an existing bundle", ({ dest }) => [dest], "existing"],
+];
+
+for (const [name, args, destination] of refusals) {
+  test(`staging refuses ${name} and leaves sentinels intact`, () => {
+    const { stage, parent, dest } = fixture();
+    const sentinel = join(parent, "sentinel");
+    writeFileSync(sentinel, "keep");
+    const link = join(parent, "link");
+    symlinkSync(parent, link);
+    const shared = join(parent, "shared");
+    mkdirSync(shared);
+    chmodSync(shared, 0o755);
+    if (destination === "linked") {
+      symlinkSync(sentinel, dest);
+    } else if (destination === "existing") {
+      mkdirSync(dest);
+      writeFileSync(join(dest, "SHA256SUMS"), "existing");
+    }
+
+    // spawnSync throws on launch failure and returns a null exit code on signal.
+    expect(stage(args({ parent, dest, shared, sentinel, link }))).toBe(1);
+    if (destination === "linked") {
+      expect(lstatSync(dest).isSymbolicLink()).toBe(true);
+    } else if (destination === "existing") {
+      expect(readdirSync(dest)).toEqual(["SHA256SUMS"]);
+      expect(readFileSync(join(dest, "SHA256SUMS"), "utf8")).toBe("existing");
+    } else {
+      expect(existsSync(dest)).toBe(false);
+    }
+    expect(readFileSync(sentinel, "utf8")).toBe("keep");
+    expect(readdirSync(shared)).toEqual([]);
+  });
+}
 
 test("missing, nonregular and linked sources fail before staging", () => {
   const { source, dest, stage } = fixture();
