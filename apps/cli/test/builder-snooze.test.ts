@@ -852,3 +852,30 @@ test("hidden manual override survives missing parent", async () => {
   await sweep(8000);
   expect(writes).toHaveLength(1);
 });
+
+test("early wake survives failed listing pagination", async () => {
+  await sweep();
+  wake();
+  const list = fake.seam.list;
+  fake.seam.list = async args => {
+    if (args.cursor !== undefined) throw Error("listing unavailable");
+    return { ...await list(args), nextCursor: 1, total: 2 };
+  };
+  await expect(sweep(1800)).rejects.toThrow("listing unavailable");
+  fake.seam.list = list;
+  await sweep(3600);
+  await sweep(5400);
+  expect(writes).toHaveLength(1);
+});
+
+test("duplicate listing indicates pinned builder", async () => {
+  const list = fake.seam.list;
+  fake.seam.list = async args => {
+    const page = structuredClone(await list(args));
+    if (args.cursor === undefined) return { ...page, nextCursor: 1 };
+    Object.assign(page.threads[0]!, { pinned: true });
+    return page;
+  };
+  await sweep();
+  expect(writes).toHaveLength(0);
+});

@@ -183,7 +183,6 @@ function inspector(rows: SweepRows, listed: Judged, protectedIds: Set<string>, v
       if (h.settled && verdict?.kind !== "settle") return null;
       return byRow || byPath || protectedIds.has(h.threadId) || verdict?.kind === "kept" || verdict?.kind === "failed" ? null : h.threadId;
     }
-    if (listed.pinned) return null;
     if (byRow?.rule === "role" || titledRole(listed.title) || (listed.parentThreadId && listed.parentThreadId !== h.parentThreadId)) return null;
     const mine = rows.spinoffs.filter(s => s.t3_thread_id === h.threadId);
     const s = mine[0];
@@ -319,7 +318,7 @@ function minutesAgo(nowMs: number, at: number): string {
 type Verdict = { kind: "kept"; keep: Keep } | { kind: "settle"; why: string } | { kind: "failed"; reason: string } | { kind: "gone" };
 
 /** What judge needs of a thread: a listed one, or an ancestor read only by its id. */
-type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & { pinned?: boolean | null; parentThreadId?: string | null; updatedAt?: string };
+type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & { parentThreadId?: string | null; updatedAt?: string };
 
 /**
  * Every keep rule for one thread, reading T3 only as far as it must. Records the thread's parent in `parents` once
@@ -409,6 +408,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   const cutoff = nowMs - SETTLE_SWEEP_QUIET_MS;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
   const store = seam.external ? await receiptStore(seam.external, opts.receiptRoot).catch(() => null) : null;
+  const isBuilder = (id: string) => store?.tracked.has(id) || rows.spinoffs.some(s => s.t3_thread_id === id);
   // Keep every observation even when a moving list repeats a thread.
   const listings = new Map<string, Parameters<typeof snoozeBuilder>[0]["listings"]>();
   const threads: (Judged & { project: string })[] = await listPages(seam, projects, { settled: false }, page => {
@@ -416,13 +416,20 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     for (const t of page) {
       if (t.settled === true) continue;
       const evidence = listings.get(t.threadId) ?? [];
-      evidence.push({ at, thread: t });
+      evidence.push({ at, thread: { ...t } });
       listings.set(t.threadId, evidence);
     }
+  }).catch(async error => {
+    if (store && !dryRun) {
+      for (const [id, evidence] of listings) {
+        if (!isBuilder(id)) continue;
+        await snoozeBuilder({ store, id, listings: evidence, dryRun, now: () => opts.nowMs ?? Date.now(), evidenceOnly: true });
+      }
+    }
+    throw error;
   });
   const protectedIds = new Set<string>();
   const listedIds = new Set(threads.map(t => t.threadId));
-  const isBuilder = (id: string) => store?.tracked.has(id) || rows.spinoffs.some(s => s.t3_thread_id === id);
   if (seam.external) {
     for (const s of rows.spinoffs) {
       if (s.t3_thread_id && (retained(s, rows) || store?.damaged(s.t3_thread_id))) protectedIds.add(s.t3_thread_id);

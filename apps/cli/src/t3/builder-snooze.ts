@@ -274,13 +274,15 @@ export async function receiptStore(client: External, root = join(process.env.HOM
 export async function snoozeBuilder(opts: {
   store: Awaited<ReturnType<typeof receiptStore>>;
   id: string;
-  listings: { at: number; thread: T3ThreadSummary }[];
+  listings: { at: number; thread: T3ThreadSummary & Partial<Header> }[];
   dryRun: boolean;
   now: () => number;
+} & ({ evidenceOnly: true } | {
+  evidenceOnly?: false;
   inspect: Inspect;
   refresh: () => Promise<Inspect>;
   timeoutMs?: number;
-}): Promise<Result | "gone"> {
+})): Promise<Result | "gone"> {
   const { id, dryRun, now, store: { client, environment, dir } } = opts;
   const path = join(dir, hash(id) + ".json");
   const lock = path + ".lock";
@@ -383,7 +385,13 @@ export async function snoozeBuilder(opts: {
       if (err instanceof Blocked || override) return stop(err instanceof Blocked ? err.message : "snooze changed");
       return kept(err instanceof Timeout ? err.message : "snooze checks unavailable");
     };
-    if (!opts.store.supported) return manual.length ? suppressManual() : kept("snooze capability unavailable");
+    if (opts.evidenceOnly || !opts.store.supported) return manual.length ? suppressManual() : kept("snooze capability unavailable");
+    if (opts.listings.some(({ thread }) => (thread.pinned != null && thread.pinned !== false)
+      || thread.lastErrorClass != null || thread.lastErrorCode != null || thread.usageLimitResetAt != null
+      || !writableThread(thread) || thread.archived === true || ("archivedAt" in thread && thread.archivedAt != null)
+      || ("settledAt" in thread && thread.settledAt != null))) {
+      return manual.length ? suppressManual() : stop("protected listing");
+    }
     let verify = opts.inspect;
     const pass = (fresh: boolean) => bounded(async signal => {
       const inspect = fresh ? await opts.refresh() : opts.inspect;
