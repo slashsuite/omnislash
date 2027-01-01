@@ -743,3 +743,14 @@ test("unsafe receipt directory protects active snooze", async () => {
   expect(head.snoozed).toBeTrue();
   expect((await sweep(1800)).settled).toBe(0);
 });
+
+test("synchronous refresh exhausting the pass budget prevents writes", async () => {
+  refresh = async () => {
+    Bun.sleepSync(100);
+    return structuredClone(rows);
+  };
+  const result = await sweep(0, false, 50);
+  expect(writes).toHaveLength(0);
+  expect(result.kept).toBe(1);
+  expect(result.failed).toBe(0);
+});

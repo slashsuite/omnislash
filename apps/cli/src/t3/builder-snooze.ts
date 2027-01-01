@@ -47,15 +47,23 @@ function requireSafe(ok: unknown, reason: string): asserts ok {
 // Bound the entire pass, including a stalled response body or a store refresh that ignores abort.
 // The losing promise only reads. It can never resume into a write after the timeout.
 async function bounded<T>(read: (signal: AbortSignal) => Promise<T>, ms = 10_000): Promise<T> {
+  const deadline = performance.now() + ms;
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([read(controller.signal), new Promise<never>((_, reject) => {
+    const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         reject(new Timeout("snooze check timed out"));
         controller.abort();
       }, ms);
-    })]);
+    });
+    const result = await Promise.race([timeout, read(controller.signal)]);
+    // Synchronous work can block the timer until after the promise resolves.
+    if (performance.now() >= deadline) {
+      controller.abort();
+      throw new Timeout("snooze check timed out");
+    }
+    return result;
   } finally {
     clearTimeout(timer);
   }
