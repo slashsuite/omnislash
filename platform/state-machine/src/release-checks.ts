@@ -27,6 +27,7 @@ export type ReleaseFacts = {
   sponsorAssignedByCeo: boolean;
   sensitiveDataPassed: boolean;
   overlapOn?: string;
+  discoveryAllowed?: boolean;
   discoveryBudgetRecorded: boolean;
   popia: { key: string; discovery: boolean; ioDecision?: "cleared" | "not_applicable" }[];
   processValidated: boolean;
@@ -100,7 +101,9 @@ export function intakeChecks(f: ReleaseFacts): Check[] {
     check(
       "discovery",
       "Discovery POPIA",
-      discovery.length ? popiaGaps(discovery) : ["PM must mark the POPIA items that discovery needs"],
+      f.discoveryAllowed === undefined
+        ? discovery.length ? popiaGaps(discovery) : ["PM must mark the POPIA items that discovery needs"]
+        : need(f.discoveryAllowed, "Current discovery approval required"),
     ),
   ];
 }
