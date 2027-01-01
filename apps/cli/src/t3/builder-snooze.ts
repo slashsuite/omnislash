@@ -187,6 +187,12 @@ function sync(path: string) {
 }
 
 function save(dir: string, path: string, history: Receipt[]) {
+  // A surviving marked lock with no receipt is evidence of loss, never a new thread.
+  const lock = path + ".lock";
+  if (!lstatSync(lock).size) {
+    writeFileSync(lock, "tracked", { mode: 0o600 });
+    sync(lock);
+  }
   const temp = path + "." + randomUUID();
   writeFileSync(temp, JSON.stringify({ history, checksum: hash(JSON.stringify(history)) }), { mode: 0o600, flag: "wx" });
   sync(temp);
@@ -374,9 +380,6 @@ export async function snoozeBuilder(opts: {
     if (same) history.pop();
     history.push(receipt);
     writing = true;
-    // A surviving marked lock with no receipt is evidence of loss, never a new thread.
-    writeFileSync(lock, "reserved", { mode: 0o600 });
-    sync(lock);
     save(dir, path, history);
     // A longer interval seen on readback is a lower bound for the next run's
     // visibility window, even if a later page fails. Never claim ownership of it.

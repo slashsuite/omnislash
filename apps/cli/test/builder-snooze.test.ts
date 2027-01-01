@@ -640,3 +640,13 @@ test("observed manual deadline change prevents renewal", async () => {
   expect((await sweep(1800)).kept).toBe(1);
   expect(writes).toHaveLength(1);
 });
+
+test("lost manual suppression receipt survives wake", async () => {
+  Object.assign(head, { snoozed: true, snoozedUntil: iso(5000) });
+  expect((await sweep()).kept).toBe(1);
+  const dir = join(root, readdirSync(root)[0]!);
+  rmSync(join(dir, readdirSync(dir).find(f => f.endsWith(".json"))!));
+  wake();
+  expect((await sweep(1800)).kept).toBe(1);
+  expect(writes).toHaveLength(0);
+});
