@@ -101,11 +101,11 @@ function proof(row: Item, entries: Entry[]): Proof | null {
         evidence = parse(patch.evidence);
         if (!Array.isArray(evidence) || !evidence.every(text) ||
           (patch.reason !== null && typeof patch.reason !== "string") ||
-          (patch.applicable === 1 ? !evidence.length : patch.applicable !== 0 || !text(patch.reason))) return null;
+          (patch.applicable === 1 ? !evidence.length : patch.applicable !== 0 || !patch.reason?.trim())) return null;
         record = patch.revision;
         break;
       case "reopen":
-        if (!["pm", "io", "deputy_io"].includes(actor_role) || !text(patch.reopened_reason) ||
+        if (!["pm", "io", "deputy_io"].includes(actor_role) || typeof patch.reopened_reason !== "string" || !patch.reopened_reason.trim() ||
           patch.decision !== null || patch.decided_by !== null || patch.decided_role !== null || patch.decided_at !== null ||
           patch.exception !== 0 || patch.exception_evidence !== "[]" ||
           !exact(patch, ["revision", "decision", "exception", "exception_evidence", "decided_by", "decided_role", "decided_at", "reopened_reason"])) return null;
@@ -130,7 +130,8 @@ function proof(row: Item, entries: Entry[]): Proof | null {
     Object.assign(state, patch);
   }
   if (Object.entries(state).some(([k, v]) => row[k as keyof Item] !== v)) return null;
-  const approved = signed && record > 0 && row.decision !== "adverse" &&
+  // Legacy records used trim(). Only the current approval must satisfy discovery's stricter whitespace check.
+  const approved = signed && record > 0 && row.decision !== "adverse" && (row.applicable === 1 || text(row.reason)) &&
     row.recorded_by?.trim().toLowerCase() !== row.decided_by?.trim().toLowerCase();
   return { mark, record, approved, references: approved ? [...evidence, ...exceptions] : [] };
 }

@@ -98,6 +98,9 @@ export async function discoveryStory(s: Store) {
   const [hold] = await q.select().from(t.heldInput);
   await purgeHold(s, hold!.id, { by: "Officer", session: true, roles: ["io"] });
   await openChecklist(s, target, manager);
+  const unmarked = ids.at(-1)!;
+  await recordItem(s, target, unmarked, { applicable: false, reason: "\u0085" }, manager, 1);
+  await record(unmarked);
   await markDiscovery(s, target, [first], manager);
   const evidence = await createItem(s, { type: "reference", title: "Existing controls" });
   for (const id of ids.slice(0, 9)) {
@@ -134,6 +137,10 @@ export async function discoveryStory(s: Store) {
   await reopen(first);
   await recordItem(s, target, first, { applicable: true, evidence: [evidence] }, manager, await revision(first));
   await signItem(s, target, first, { decision: "cleared" }, officer, await revision(first));
+  await check(false);
+  await reopen(second);
+  await recordItem(s, target, second, { applicable: false, reason: "\u0085" }, manager, await revision(second));
+  await sign(second);
   await check(false);
   await review(second);
   await check(true);
@@ -222,4 +229,9 @@ export async function discoveryStory(s: Store) {
   expect(await q.select().from(t.intakeDecision).orderBy(t.intakeDecision.revision)).toEqual(signatures);
   expect((await q.select().from(t.initiativeRelease).where(eq(t.initiativeRelease.id, releaseId)))[0]?.stage).toBe(2);
   expect((await checklist(s, unrelated)).get(first)?.revision).toBe(2);
+  const pending = await prepare(no);
+  await q.insert(t.packageSnapshot).values({ id: "snapshot", release_id: releaseId, n: 1, doc_item_id: item,
+    doc_version: 1, frozen_by: manager.email, person_id: pm.personId, frozen_at: at });
+  await expect(saveDiscovery(s, directory, pm, pending)).rejects.toThrow("frozen");
+  expect((await history()).version).toBe(pending.version);
 }

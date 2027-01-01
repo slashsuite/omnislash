@@ -8,6 +8,7 @@ import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { checklist } from "./popia.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
+import { scopingEdit } from "./scoping-guard.ts";
 import { lockStaff, mayDecide, ownsWrite, resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Target = { initiative: string; release: string; workspace: "live" | "test" };
@@ -41,6 +42,7 @@ async function context(s: Store, directory: StaffDirectory, personId: number, ta
     const [signed] = await q.select().from(decision).where(and(eq(decision.release_id, releaseId), eq(decision.revision, revision)));
     if (state !== "active" || (stage !== 1 && stage !== 2) || (signed && (stage === 1 || signed.outcome !== "start_discovery")))
       throw new UsageError("Active Intake or Discovery required");
+    if ((await scopingEdit(s, releaseId)).frozen) throw new UsageError("Release frozen");
     if (await hasOpenHold(s, "intake:" + releaseId)) throw new UsageError("Resolve the Intake hold first");
   }
   const rows = await checklist(s, target, true);
