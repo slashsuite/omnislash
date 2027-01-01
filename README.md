@@ -10,7 +10,9 @@ Alpha. Anything may change or break, and there is no compatibility promise yet.
 
 ## Requirements
 
-- Bun 1.4.5, the version pinned in `.bun-version`.
+- Bun 1.5.0, the version pinned in `.bun-version`. Before installing or updating the
+  [CLI client](ops/client/README.md), make sure `bun --version` on the client machine
+  reports 1.5.0 or newer.
 
 ## Getting started
 

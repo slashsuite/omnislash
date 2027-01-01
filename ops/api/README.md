@@ -1,6 +1,6 @@
 # Standalone HTTPS API
 
-Install Bun and run `bun install --frozen-lockfile` from the checkout root.
+Install Bun 1.5.0 (see `.bun-version`) and run `bun install --frozen-lockfile` from the checkout root.
 Prepare the store separately. Run `bun apps/cli/src/api/serve.ts` with these settings.
 
 | Environment | Value |
@@ -25,4 +25,45 @@ a disposable certificate, starts the entrypoint on loopback with an isolated hom
 checks public pages and bearer access, and exercises startup failures.
 No running database or external service is needed.
 
-To roll back, restore the previous launcher together with its matching site configuration.
+## Disposable local development
+
+For hot reload, run this from a clean checkout without local environment files.
+Use an unused loopback port and stop with Ctrl-C. The subshell removes its
+temporary home, test credentials, pages and SQLite database on exit.
+
+```sh
+(
+  set -eu
+  umask 077
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+    -addext subjectAltName=IP:127.0.0.1 -keyout "$tmp/key" -out "$tmp/cert"
+  openssl rand -hex 32 > "$tmp/token"
+  for page in about privacy terms; do echo "$page" > "$tmp/$page.html"; done
+  env -i PATH="$PATH" HOME="$tmp" OB_API_TOKEN_FILE="$tmp/token" \
+    OMNISLASH_API_BIND=127.0.0.1 OMNISLASH_API_PORT=15050 \
+    OMNISLASH_WEB_TLS_CERT="$tmp/cert" OMNISLASH_WEB_TLS_KEY="$tmp/key" \
+    OMNISLASH_CONSENT_DIR="$tmp" OMNISLASH_STORE=sqlite \
+    OMNISLASH_DB="$tmp/test.db" OMNISLASH_DB_CREATE=1 \
+    bun --hot apps/cli/src/api/serve.ts
+)
+```
+
+Bun 1.5 defaults to production serving. Setting `NODE_ENV=development` alone
+does not enable hot reload. Keep the service, built dashboard and tests on
+their ordinary commands. The dashboard uses Vite for development.
+
+## Deployment and recovery
+
+Keep automatic dispatch disabled through the merge. Before deployment,
+operators must clear the rollout hold, verify Bun 1.5.0 or newer on the
+deployment and service paths, and agree on a manual recovery plan.
+
+Changing `.bun-version` makes the previous revision ineligible for automatic
+rollback under `compatible()`. Never bypass that check. Follow the
+[deployment procedure](../deploy/README.md) with automation stopped. Inspect
+both services and the actual served revision, then deploy a reviewed revert
+on main with its matching runtime, launcher and site configuration. Verify
+the served revision before trusting the marker. A checkout revert does not
+restore the database. Review any database recovery separately.
