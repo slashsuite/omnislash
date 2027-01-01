@@ -1,5 +1,5 @@
 use oxc_allocator::Allocator;
-use oxc_ast::{AstKind, AstType, Comment, CommentKind, ast::TSType};
+use oxc_ast::{AstKind, AstType, Comment, ast::TSType};
 use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
@@ -163,30 +163,32 @@ impl<'a> Visit<'a> for Owners {
         }
         let parent = self.ancestors.last();
         if self.inline_depth == 0 {
-            if matches!(
-                parent,
-                Some(
-                    Program
-                        | BlockStatement
-                        | FunctionBody
-                        | StaticBlock
-                        | ClassBody
-                        | TSInterfaceBody
-                        | TSTypeLiteral
-                        | TSModuleBlock
-                        | TSEnumBody
-                        | ObjectExpression
-                        | ObjectPattern
-                        | ArrayExpression
-                        | ArrayPattern
-                        | ArrayAssignmentTarget
-                        | ObjectAssignmentTarget
-                        | TSTupleType
-                        | TSUnionType
-                        | TSIntersectionType
-                        | TSTypeParameterDeclaration
+            if kind != Elision
+                && matches!(
+                    parent,
+                    Some(
+                        Program
+                            | BlockStatement
+                            | FunctionBody
+                            | StaticBlock
+                            | ClassBody
+                            | TSInterfaceBody
+                            | TSTypeLiteral
+                            | TSModuleBlock
+                            | TSEnumBody
+                            | ObjectExpression
+                            | ObjectPattern
+                            | ArrayExpression
+                            | ArrayPattern
+                            | ArrayAssignmentTarget
+                            | ObjectAssignmentTarget
+                            | TSTupleType
+                            | TSUnionType
+                            | TSIntersectionType
+                            | TSTypeParameterDeclaration
+                    )
                 )
-            ) || kind == TSThisParameter
+                || kind == TSThisParameter
             {
                 self.docs.insert(node.span().start);
             }
@@ -230,24 +232,35 @@ impl<'a> Visit<'a> for Owners {
 }
 
 impl Owners {
+    fn link_comments(&mut self, comments: &[Comment], source: &str) {
+        for c in comments.iter().rev() {
+            let next = source[c.span.end as usize..].trim_start_matches(whitespace);
+            let member = next
+                .strip_prefix(['|', '&'])
+                .unwrap_or(next)
+                .trim_start_matches(whitespace);
+            if [next, member]
+                .iter()
+                .any(|tail| self.docs.contains(&((source.len() - tail.len()) as u32)))
+            {
+                self.docs.insert(c.span.start);
+            }
+        }
+    }
+
     fn allows(&self, c: &Comment, raw: &str, source: &str) -> bool {
-        let Some(owner) = c.node_id.get().map(usize::from) else {
-            return false;
-        };
         if raw == A11Y {
-            return self.jsx.contains(&owner)
+            return c
+                .node_id
+                .get()
+                .is_some_and(|id| self.jsx.contains(&usize::from(id)))
                 && source[..c.span.start as usize].ends_with('{')
                 && source[c.span.end as usize..].starts_with('}');
         }
-        if !c.is_jsdoc() || !c.preceded_by_newline() || !c.followed_by_newline() {
-            return false;
-        }
-        let next = c.attached_to as usize;
-        let tail = &source[next..];
-        let member = tail.strip_prefix(['|', '&']).map_or(next, |s| {
-            source.len() - s.trim_start_matches(whitespace).len()
-        });
-        (self.docs.contains(&c.attached_to) || self.docs.contains(&(member as u32)))
+        c.is_jsdoc()
+            && c.preceded_by_newline()
+            && c.followed_by_newline()
+            && self.docs.contains(&c.span.start)
             && documented(c.content_span().source_text(source))
     }
 }
@@ -323,6 +336,7 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
     let mut owners = Owners::default();
     if parsed.program.comments.iter().any(Comment::is_block) {
         owners.visit_program(&parsed.program);
+        owners.link_comments(&parsed.program.comments, source);
     }
     let mut header = true;
     let mut previous = 0;
@@ -335,18 +349,14 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
         if issue(c.content_span().source_text(source)) {
             continue;
         }
-        if matches!(c.kind, CommentKind::HtmlOpen | CommentKind::HtmlClose) {
-            report(c.span, COMMENT);
-            continue;
-        }
         if raw != ENV && ENVIRONMENT.is_match(raw) {
             report(c.span, "invalid test environment directive");
             continue;
         }
-        let allowed = if c.is_line() {
-            directive(raw, prefix, header, path)
-        } else {
+        let allowed = if c.is_block() {
             owners.allows(c, raw, source)
+        } else {
+            directive(raw, prefix, header, path)
         };
         if !allowed {
             report(c.span, COMMENT);

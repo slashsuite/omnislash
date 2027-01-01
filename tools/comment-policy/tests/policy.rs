@@ -347,3 +347,28 @@ fn list_items() {
         0,
     );
 }
+
+#[test]
+fn documentation_chains_and_elisions() {
+    cases(
+        "x.ts",
+        &["type A =\n/** First */\n|\n/** More */\n'a'\n| 'b'\n"],
+        0,
+    );
+    cases("x.ts", &["const a = [\n/** Nothing here */\n, 1]\n"], 1);
+    cases(
+        "x.ts",
+        &[
+            "/** @__NO_SIDE_EFFECTS__ */\nexport function f() {}\n/** @license MIT */\nexport const x = 1\n",
+        ],
+        0,
+    );
+    for marker in ["<!--", "-->"] {
+        let found = check(
+            Path::new("x.cjs"),
+            &format!("{marker} @vitest-environment node"),
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].reason, "invalid test environment directive");
+    }
+}

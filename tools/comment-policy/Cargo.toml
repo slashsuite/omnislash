@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+libc = "=0.2.192"
 oxc_allocator = "=0.164.0"
 oxc_ast = "=0.164.0"
 oxc_ast_visit = { version = "=0.164.0", features = ["serialize"] }

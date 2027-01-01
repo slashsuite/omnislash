@@ -2,8 +2,9 @@ use comment_policy::{UNSUPPORTED, check, supported};
 use std::{
     env,
     ffi::OsStr,
-    fs,
-    os::unix::ffi::OsStrExt,
+    fs::OpenOptions,
+    io::Read,
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
@@ -42,10 +43,17 @@ fn display(path: &Path) -> String {
 }
 
 fn read_source(path: &Path) -> Option<String> {
-    if !path.is_file() {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
         return None;
     }
-    fs::read_to_string(path).ok()
+    let mut source = String::new();
+    file.read_to_string(&mut source).ok()?;
+    Some(source)
 }
 
 fn main() -> ExitCode {
