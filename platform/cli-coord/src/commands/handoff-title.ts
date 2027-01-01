@@ -129,6 +129,7 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
       }
       outcome(run);
       requireProof(run.id === c.run && run.event === "pull_request" && run.run_attempt === 1 && run.head_branch === input.branch);
+      if (later && c !== gate) requireProof(run.html_url === web + "/actions/runs/" + c.run);
       requireProof(run.name === row.workflowName && run.path === ".github/workflows/" + row.workflowName + ".yml");
       sameRepo(run.repository);
       sameRepo(run.head_repository);

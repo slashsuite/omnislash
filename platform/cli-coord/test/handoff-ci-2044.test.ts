@@ -605,7 +605,7 @@ function titleHistory(branch = "feature", later = false) {
     const conclusion = i ? "success" : "cancelled";
     const completed_at = time(20 + i);
     const common = { status: "completed", conclusion, head_sha: HEAD };
-    const workflowRun = { ...common, id, name: workflow, path: ".github/workflows/" + workflow + ".yml",
+    const workflowRun = { ...common, id, html_url: web + "/actions/runs/" + id, name: workflow, path: ".github/workflows/" + workflow + ".yml",
       workflow_id: i === 2 ? 88 : 440512187, event: "pull_request", run_attempt: 1, run_number: i === 3 ? 12 : 10 + i,
       created_at: time(i === 3 ? 22 : 10 + i), head_branch: branch, repository: repo, head_repository: repo,
       check_suite_id: 300 + i, pull_requests: [association] };
@@ -764,6 +764,7 @@ const laterChanges: typeof changes = {
   "false association": f => { f.entries[3]!.check.pull_requests = [{ ...f.pull, number: 432 }]; },
   "wrong app": f => { f.entries[3]!.check.app.id++; },
   "extra job": f => { const { job } = f.entries[3]!; f.responses.set("actions/runs/103/jobs?filter=all&per_page=100", { total_count: 2, jobs: [job, { ...job, id: 204 }] }); },
+  "conflicting run URL": f => { f.entries[3]!.workflowRun.html_url = f.entries[1]!.workflowRun.html_url; },
   "conflicting start": f => { f.entries[3]!.job.started_at = f.rows[3]!.completedAt; },
   "ambiguous status": f => { const rows: unknown[] = f.rows; rows.push({ __typename: "StatusContext", context: "title", state: "SUCCESS" }); },
   "changed pull": f => { f.drift.pull = true; },

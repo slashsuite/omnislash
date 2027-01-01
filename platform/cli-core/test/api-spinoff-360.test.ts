@@ -2029,7 +2029,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       const name = id === 3 ? "gate" : "title";
       const workflow = id === 3 ? "ci" : "pr-title";
       const common = { status: "completed", head_sha: HEAD, conclusion: id === 1 ? "cancelled" : "success" };
-      const run = { ...common, id, name: workflow, path: ".github/workflows/" + workflow + ".yml", workflow_id: id === 3 ? 12 : 440512187,
+      const run = { ...common, id, html_url: web + "/actions/runs/" + id, name: workflow, path: ".github/workflows/" + workflow + ".yml", workflow_id: id === 3 ? 12 : 440512187,
         run_number: id === 4 ? 3 : id, run_attempt: 1, head_branch: pull.head.ref, repository: repo, head_repository: repo, pull_requests: [pull],
         event: "pull_request", check_suite_id: id + 20, created_at: id === 4 ? "2026-01-01T00:00:13Z" : `2026-01-01T00:00:0${id}Z` };
       const jobId = id + 10;
