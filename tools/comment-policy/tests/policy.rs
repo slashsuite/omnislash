@@ -461,7 +461,7 @@ fn fixes_only_rejected_comments_and_keeps_line_terminators() {
 
 #[test]
 fn fixes_byte_ranges_without_merging_tokens() {
-    let source = "#!/usr/bin/env bun\r\nconst s='😀//'; const t=`/* text */`; const re=/\\/\\//; // hidden\r\nlet/**/x=1+/* gap */+2;/*a*//*b*/\r\nconst el=<div>{/* ordinary */}</div>;";
+    let source = "#!/usr/bin/env bun\r\nconst s='😀//'; const t=`/* text */`; const re=/\\/\\//; // mentions refs-allowed in prose\r\nlet/**/x=1+/* gap */+2;/*a*//*b*/\r\nconst el=<div>{/* ordinary */}</div>;";
     let fixed = comment_policy::fix(Path::new("sample.tsx"), source)
         .unwrap()
         .unwrap();

@@ -506,7 +506,7 @@ fn plan_fix(path: &Path, source: &str) -> Result<Option<String>, Vec<Finding>> {
 }
 
 static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)refs-allowed|eslint-disable|@jsx\w*\b|@(?:jest|vitest)-environment\b|[#@]\s*source(?:Mapping)?URL=|^///\s*<reference\b").unwrap()
+    Regex::new(r"(?m:(?://|#|<!--|/\*)\s*refs-allowed\s*(?:-->|\*/)?\s*$)|(?i)eslint-disable|@jsx\w*\b|@(?:jest|vitest)-environment\b|[#@]\s*source(?:Mapping)?URL=|^///\s*<reference\b").unwrap()
 });
 
 // Oxc's structural equality recurses through expressions and types.
