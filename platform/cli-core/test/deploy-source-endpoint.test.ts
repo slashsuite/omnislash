@@ -125,7 +125,8 @@ for role in ("listener", "recorder", "wrong", "failure", "late", "drift", "befor
         with patch.object(endpoint, "authenticate", authenticate), patch.object(manager, "monotonic", time.monotonic):
             options = dict(ready=ready, handle=handle, deadline=deadline)
             if role == "wrong":
-                reject(ValueError, **options, reader=303)
+                wrong = 303 if local != 303 else 404
+                reject(ValueError, **options, reader=wrong)
             elif role in ("listener", "recorder"):
                 run(**options)
             else:
