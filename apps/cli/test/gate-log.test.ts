@@ -207,6 +207,21 @@ const frame = (fields = {}) => "pg-stall " + JSON.stringify({ ...sample, ...fiel
 const supervise = `
 import ctypes, json, os, signal, subprocess, sys, time
 from pathlib import Path
+
+def stall_failure(raw, live):
+    count = len(raw) if len(raw) <= 99 else "99+"
+    first = raw[0] if raw and isinstance(raw[0], dict) else {}
+    phase = "missing"
+    if "phase" in first:
+        phase = "document" if first["phase"] == "document" else "other"
+    elapsed = first.get("at")
+    if type(elapsed) is not int:
+        elapsed = "unknown"
+    elif not 0 <= elapsed <= 60_000:
+        elapsed = "out-of-range"
+    return (f"pg-stall count={count} phase={phase} elapsed_ms={elapsed} "
+            f"progress_live={'pg-progress-live ' in live} stall_live={'pg-stall-live ' in live}")
+
 assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0 # PR_SET_CHILD_SUBREAPER
 out = Path(os.environ["OUT"])
 err = out / "stderr"
@@ -243,7 +258,7 @@ try:
         assert "canary" not in live and "canary" not in summary.read_text()
         if phase == "test":
             raw = [json.loads(line[9:]) for line in summary.read_text().splitlines() if line.startswith("pg-stall ")]
-            assert len(raw) == 1 and raw[0]["phase"] == "document" and raw[0]["at"] >= 3000
+            assert len(raw) == 1 and raw[0]["phase"] == "document" and raw[0]["at"] >= 3000, stall_failure(raw, live)
             samples = [json.loads(line.removeprefix("pg-stall-live ")) for line in live.splitlines() if line.startswith("pg-stall-live ")]
             assert samples == [{k:raw[0][k] for k in sys.argv[4].split()}]
             assert "pg-progress observer ready" in summary.read_text()
