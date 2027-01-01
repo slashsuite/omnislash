@@ -627,3 +627,16 @@ test("listed wake survives capability outage", async () => {
   await sweep(5400);
   expect(writes).toHaveLength(1);
 });
+
+test("observed manual deadline change prevents renewal", async () => {
+  await sweep();
+  head.snoozedUntil = iso(5000);
+  const list = fake.seam.list;
+  fake.seam.list = async o => {
+    const result = structuredClone(await list(o));
+    head.snoozedUntil = iso(2100);
+    return result;
+  };
+  expect((await sweep(1800)).kept).toBe(1);
+  expect(writes).toHaveLength(1);
+});

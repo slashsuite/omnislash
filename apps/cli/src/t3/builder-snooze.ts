@@ -280,7 +280,8 @@ export async function snoozeBuilder(opts: {
     if (listedAwakeAt !== null && previous?.state === "confirmed" && beforeList?.state === "confirmed"
       && listedRun === previous.run && beforeList.run === previous.run && beforeList.deadline === previous.deadline
       && listedAwakeAt < previous.deadline) return stop("early wake");
-    let listed = validId(listedRun) && listedUntil !== null && listedUntil !== previous?.deadline
+    const listed = validId(listedRun) && listedUntil !== null
+      && listedUntil !== beforeList?.deadline && listedUntil !== previous?.deadline
       ? suppressed(listedRun, lowerBound(listedUntil)) : undefined;
     const manual: Receipt[] = [];
     let override = false;
@@ -294,7 +295,6 @@ export async function snoozeBuilder(opts: {
       // unchanged interval can also outlive its run. Neither is evidence of a
       // manual snooze on the next run. Only a confirmed same-run receipt can renew.
       const observed = h.snoozed === true ? lowerBound(until) : null;
-      if (observed !== null && observed === previous?.deadline) listed = undefined;
       if (observed !== null && observed !== previous?.deadline) manual.push(suppressed(run, observed));
       if (previous && (previous.run !== run || (h.snoozed && previous.deadline !== until)
         || (h.snoozed === false && now() < previous.deadline))) override = true;
