@@ -23,6 +23,9 @@ test("documentation precedes code outside JSX", () => {
     "/** oxlint-disable-next-line react/purity */", "/* prose */", "// TODO", "// foo()", "// APP-12",
   ]) expect(check(raw + "\nlet x = 1")).toHaveLength(1);
   for (const source of [
+    "const y = !\n/** inline */\nb", "const y = (\n/** inline */\nb)", "export const y = await\n/** inline */\nb",
+    "const y = a +\n/** inline */\nb", "const y = a\n/** inline */\n.b",
+    "const y = a &&\n/** inline */\nb", "const y = a ? b :\n/** inline */\nc",
     "f(); /** trailing */\ng()", "f(/** inline */ 1)", "f(\n/** inline */\n1)", "f(\n/** inline */\nx => x)", "new C(\n/** inline */\nx)", "const x = <div>{...\n/** inside */\nitems}</div>", "const x = <div>{\n/** inside */\nx}</div>",
     "const x = <div>{/* prose */}</div>", "f();\n/** dangling */", "const x = <div\n/** attr */\nid='x' />",
   ]) expect(check(source, "x.tsx")).toHaveLength(1);

@@ -23,16 +23,39 @@ function documentation(raw: string) {
 function blockPositions(program: Program, comments: Comment[], source: string) {
   const argumentsAt = new Set<number>();
   const directives = new Set<number>();
-  const jsx: { start: number; end: number }[] = [];
+  const excluded: { start: number; end: number }[] = [];
   function excludeArguments(node: { arguments: { start: number }[] }) {
     for (const argument of node.arguments) argumentsAt.add(argument.start);
   }
+  function between(left: { end: number }, right: { start: number }) {
+    excluded.push({ start: left.end, end: right.start });
+  }
+  function operand(node: { start: number; argument: { start: number } }) {
+    excluded.push({ start: node.start, end: node.argument.start });
+  }
   new Visitor({
+    UnaryExpression: operand,
+    AwaitExpression: operand,
+    SpreadElement: operand,
+    ParenthesizedExpression(node) {
+      excluded.push({ start: node.start, end: node.expression.start });
+    },
+    BinaryExpression: node => between(node.left, node.right),
+    LogicalExpression: node => between(node.left, node.right),
+    AssignmentExpression: node => between(node.left, node.right),
+    MemberExpression: node => between(node.object, node.property),
+    ConditionalExpression(node) {
+      between(node.test, node.consequent);
+      between(node.consequent, node.alternate);
+    },
+    VariableDeclarator(node) {
+      if (node.init) between(node.id, node.init);
+    },
     CallExpression: excludeArguments,
     NewExpression: excludeArguments,
     ImportExpression(node) { argumentsAt.add(node.source.start); },
-    JSXElement(node) { jsx.push(node); },
-    JSXFragment(node) { jsx.push(node); },
+    JSXElement(node) { excluded.push(node); },
+    JSXFragment(node) { excluded.push(node); },
     JSXExpressionContainer({ start, end }) {
       if (source.slice(start + 1, end - 1) === accessibility) directives.add(start + 1);
     },
@@ -46,7 +69,7 @@ function blockPositions(program: Program, comments: Comment[], source: string) {
     if (token !== comments[i + 1]?.start) next = token;
     if (type !== "Block" || next === source.length || argumentsAt.has(next)) continue;
     if (")]},;".includes(source[next]!)) continue;
-    if (!jsx.some(node => node.start < start && end < node.end)) docs.add(start);
+    if (!excluded.some(node => node.start <= start && end <= node.end)) docs.add(start);
   }
   return { docs, directives };
 }
