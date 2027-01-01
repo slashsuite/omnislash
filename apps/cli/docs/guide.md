@@ -208,10 +208,16 @@ A tick discards a task that no longer qualifies, even during a hold. Reopening e
 
 Old retry records no longer start runs. If an older client lost the launch response, check the pending run with `ob role tick --team <team>`. The client looks for the original request ID in the temporary thread title and keeps the marker until it verifies the thread or confirms absence. Absence requires two misses at least ten minutes apart and a complete project listing that rules out a renamed thread. Never clear an uncertain launch to force a retry.
 
+**Completed builds.** The existing half-hour sweep can snooze a completed builder retained by its own row or leases for 35 minutes. It keeps the thread open for continuation and leaves watches, queues and leases alone. Use `ob t3 settle-sweep --dry-run` to see proposed changes. The client checks ownership, ancestors, watches (including closed pull requests), pending work, the queue and activity twice, refreshing local or API rows before sending. Missing proof, a human message within 30 minutes, an undated human message, over 2,000 items, more than 20 activity pages or a ten-second read budget exhausted in either pass keeps the thread visible or lets its existing snooze expire.
+
+Private local receipts under `~/.local/state/omnislash/builder-snooze` store identifiers, state, times and fingerprints only. Only a confirmed interval with matching readback and unchanged activity can renew during its final ten minutes. A missed renewal expires naturally. The first unchanged observation after expiry starts at least 25 visible minutes. An observed early wake or changed deadline suppresses that run. A new run waits at least 35 minutes past the previous deadline. An uncertain write is never retried for that run. Failed writes or verification exit 1.
+
+Normal input wakes a thread. T3 offers no atomic condition on the write or general delivery counter. An operator change or delivery can race the final check, and notifications or delegated results can stay hidden until expiry. A manual wake during a missed sweep can look like natural expiry.
+
 `ob daemon install` writes **GUI-local jobs only** (457/664). Since OS-288 that is two jobs:
 `role-tick` (`ob role tick` every 900s), which runs on the client because a pass may open a role
 run and runs open on the caller's own T3, and `settle-sweep` (`ob t3 settle-sweep` every 1800s),
-which settles finished threads on that same T3. Since ob 1589 `ob spinoff <ref>` launches its T3 thread
+which settles idle threads and temporarily hides verified completed builds on that same T3. Since ob 1589 `ob spinoff <ref>` launches its T3 thread
 immediately, so the 45s `spinoff-drain` poll is retired. `ob daemon install` and `ob daemon uninstall`
 both **remove** a leftover drain unit
 (`com.omnislash.spinoff-drain` on macOS, `omnislash-spinoff-drain.{service,timer}` under

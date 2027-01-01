@@ -488,3 +488,34 @@ test("the grouping deadline cancels an in-flight HTTP request", async () => {
   await expect(client.group("one", { id: "managed", name: "Team" }, controller.signal)).rejects.toThrow("deadline");
   expect(cancelled).toBe(true);
 });
+
+test("external sweep requires the nullable blocker schema, PR list and absolute snooze capability", async () => {
+  const array = { anyOf: [{ type: "array" }, { type: "null" }] };
+  const properties = { pendingBackgroundTasks: array, pendingQuestionRequestIds: array, blockedOnThreadWait: { anyOf: [{ type: "boolean" }] }, snoozed: {}, snoozedUntil: {} };
+  const tools = [
+    { name: "t3_environment_read" }, { name: "t3_queue" }, { name: "list_thread_pull_requests" },
+    { name: "t3_thread_organize", inputSchema: { properties: { action: { enum: ["snooze"] }, snoozedUntil: { type: "string" } } } },
+    { name: "t3_thread_read", outputSchema: { properties: { thread: { properties } } } },
+  ];
+  let omitted = "";
+  const fetchImpl = stubFetch({
+    "/mcp": init => {
+      const body = JSON.parse(String(init?.body));
+      if (body.method === "initialize") return json({ result: { serverInfo: {} } });
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (body.method === "tools/list") return json({ result: { tools: tools.filter(t => t.name !== omitted) } });
+      expect(body.params).toEqual({ name: "t3_environment_read", arguments: {} });
+      return json({ result: { structuredContent: { environmentId: "example" } } });
+    },
+  });
+  const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
+  const check = () => client.sweepEnvironment(new AbortController().signal);
+  expect(await check()).toBe("example");
+  for (const tool of tools) {
+    omitted = tool.name;
+    await expect(check()).rejects.toThrow("unsupported");
+  }
+  omitted = "";
+  Reflect.deleteProperty(properties, "blockedOnThreadWait");
+  await expect(check()).rejects.toThrow("unsupported");
+});

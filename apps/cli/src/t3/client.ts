@@ -663,6 +663,7 @@ export interface T3ThreadRun {
 }
 
 interface T3Tool {
+  outputSchema?: { properties?: { thread?: { properties?: Record<string, { anyOf?: { type?: string }[] }> } } };
   name: string;
   description?: string;
   inputSchema?: { properties?: Record<string, unknown> };
@@ -1106,6 +1107,26 @@ export class T3Client {
   }
 
   // ── read surface ─────────────────────────────────────────────────────────
+
+  /** Only the external OAuth session has no caller whose child result a read can acknowledge. */
+  async sweepEnvironment(signal: AbortSignal): Promise<string> {
+    const tools = await this.tools(signal);
+    const tool = (name: string) => tools.find(t => t.name === name);
+    const read = tool("t3_thread_read");
+    const fields = read?.outputSchema?.properties?.thread?.properties;
+    const organize = tool("t3_thread_organize")?.inputSchema?.properties;
+    const supports = (key: string, type: string) => fields?.[key]?.anyOf?.some(s => s.type === type);
+    if (!tool("list_thread_pull_requests") || !tool("t3_queue") || !tool("t3_environment_read")
+      || !supports("pendingBackgroundTasks", "array") || !supports("pendingQuestionRequestIds", "array")
+      || !supports("blockedOnThreadWait", "boolean") || !fields?.snoozed || !fields.snoozedUntil
+      || (organize?.snoozedUntil as { type?: string })?.type !== "string"
+      || !(organize?.action as { enum?: string[] })?.enum?.includes("snooze")) {
+      throw new T3Error("protocol", "unsupported sweep tools");
+    }
+    const { environmentId } = await this.callTool<T3Environment>("t3_environment_read", {}, signal);
+    if (typeof environmentId !== "string" || !environmentId.trim()) throw new T3Error("protocol", "missing environment");
+    return environmentId;
+  }
 
   environment(): Promise<T3Environment> {
     return this.callTool<T3Environment>("t3_environment_read");

@@ -1778,9 +1778,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: ["Refused (exit 2) while good night is off: run ob night start first. A re-run delivers once per thread."],
       },
       "settle-sweep": {
-        summary: "Settle every unsettled T3 thread whose work is over, in every T3 project",
+        summary: "Settle idle threads and snooze verified completed builders for 35 minutes",
         usage: ["t3 settle-sweep [--dry-run]"],
-        flags: [{ flag: "--dry-run", description: "List what would be settled and what is kept, settle nothing" }],
+        flags: [{ flag: "--dry-run", description: "Show proposed settlements, snoozes and keeps without writing" }],
         examples: ["t3 settle-sweep --dry-run", "t3 settle-sweep"],
       },
       status: {

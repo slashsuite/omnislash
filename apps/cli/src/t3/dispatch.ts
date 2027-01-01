@@ -86,6 +86,7 @@ export const T3_AGENT_TTL_S = 900;
 // ---------------------------------------------------------------------------
 
 export interface T3Seam {
+  external?: Pick<T3Client, "sweepEnvironment" | "callTool">;
   projects(): Promise<T3Project[]>;
   /** A project's scheduled tasks (`list_scheduled_tasks`); absent on a T3 without the tool. */
   scheduledTasks?(projectId: string): Promise<T3ScheduledTask[]>;
@@ -149,6 +150,7 @@ export async function readThreadHeader(seam: Pick<T3Seam, "read">, threadId: str
 export async function connectedT3Seam(signal?: AbortSignal): Promise<T3Seam> {
   const client = await T3Client.connected({}, signal);
   return {
+    external: client,
     projects: () => client.projects(),
     scheduledTasks: (projectId) => client.scheduledTasks(projectId),
     capabilities: (search) => client.capabilities(search),

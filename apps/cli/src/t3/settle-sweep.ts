@@ -1,11 +1,14 @@
-import { isT3ThreadStatus, T3_LIVE_STATUSES, T3Error, type T3Project, type T3Thread, type T3ThreadRead, type T3ThreadSummary } from "./client.ts";
+import { readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { receiptStore, snoozeBuilder } from "./builder-snooze.ts";
+import { t3BaseUrl, isT3ThreadStatus, T3_LIVE_STATUSES, T3Error, type T3Project, type T3Thread, type T3ThreadRead, type T3ThreadSummary } from "./client.ts";
 import { canonicalPath, readThreadHeader, type T3Seam } from "./dispatch.ts";
 import { UsageError } from "../errors.ts";
 import type { T3AgentRow, T3SpinoffRow } from "./read.ts";
 import { teamRoleOf } from "../team.ts";
 import { IN_FLIGHT, spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { ticketLeaseKey } from "../../../../platform/cli-coord/src/lease.ts";
-import { legRef, refKey } from "../../../../platform/cli-coord/src/clean-repo.ts";
+import { isObRepo, legRef, refKey } from "../../../../platform/cli-coord/src/clean-repo.ts";
 
 // -----------------------------------------------------------------------------
 // `ob t3 settle-sweep [--dry-run]` (OS-288): settle every unsettled T3 thread whose work is over, in every T3
@@ -37,13 +40,14 @@ const PAGE = 100;
 
 type SweepRule = "role" | "row" | "lease" | "run" | "pending" | "queue" | "recent" | "parent";
 
-type SweepAction = "settled" | "would-settle" | "kept" | "failed";
+type SweepAction = "would-snooze" | "snoozed" | "renewed" | "settled" | "would-settle" | "kept" | "failed";
 
 interface SweepRow {
   threadId: string;
   title: string;
   project: string;
   action: SweepAction;
+  snoozedUntil?: string;
   /** The rule that kept the thread; null when it was settled (or would be), or failed. */
   rule: SweepRule | null;
   /** Why it was settled or kept, or how it failed. */
@@ -56,6 +60,9 @@ export interface SweepReport {
   rows: SweepRow[];
   settled: number;
   wouldSettle: number;
+  wouldSnooze: number;
+  snoozed: number;
+  renewed: number;
   kept: number;
   failed: number;
 }
@@ -69,7 +76,8 @@ interface SweepLease {
 
 /** The ob rows the keep rules read. */
 export interface SweepRows {
-  spinoffs: T3SpinoffRow[];
+  // t3_run_id on both callers is the launch stamp, not the current continuation.
+  spinoffs: (T3SpinoffRow & { repo?: string; launcher?: string | null; t3_host?: string | null })[];
   agents: T3AgentRow[];
   leases: SweepLease[];
   /** The thread ids of every open `role_run` row, in every team: a role run's thread even when its seat row was not pointed at it. */
@@ -142,6 +150,65 @@ function worktreeRuleFor(worktreePath: string | null | undefined, rows: SweepRow
     return rows.spinoffs.some((r) => (r.agent_id === h || r.branch === h || refKey(legRef(r.ticket_ref, r.trial_leg)) === h) && here(r.worktree));
   });
   return t ? { rule: "lease", reason: `${t.resource} is still leased to ${t.holder} in this worktree` } : null;
+}
+
+// The exception belongs only to this sweep. Neither worktree cleanup nor descendants
+// should ever see a snoozed builder as free.
+function linkedBranch(path: string, branch: string): boolean {
+  const dot = join(path, ".git");
+  const match = /^gitdir: (.+)$/.exec(readFileSync(dot, "utf8").trim());
+  if (!match) return false;
+  const git = realpathSync(resolve(path, match[1]!));
+  return realpathSync(resolve(git, readFileSync(join(git, "gitdir"), "utf8").trim())) === realpathSync(dot)
+    && readFileSync(join(git, "HEAD"), "utf8").trim() === "ref: refs/heads/" + branch;
+}
+
+function retained(s: SweepRows["spinoffs"][number], rows: SweepRows) {
+  if (IN_FLIGHT.has(s.status)) return true;
+  const key = ticketLeaseKey(legRef(s.ticket_ref, s.trial_leg));
+  return rows.leases.some(l => l.resource === key ||
+    (l.resource.startsWith("worktree:") && canonicalPath(l.resource.slice(9)) === canonicalPath(s.worktree)));
+}
+
+function inspector(rows: SweepRows, listed: Judged, protectedIds: Set<string>) {
+  return (h: T3Thread, ancestor: boolean): string | null => {
+    const byRow = rowRuleFor(h.threadId, h.title, rows);
+    const byPath = worktreeRuleFor(h.worktreePath, rows);
+    if (ancestor) return byRow || byPath || protectedIds.has(h.threadId) ? null : h.threadId;
+    if (listed.pinned) return null;
+    if (byRow?.rule === "role" || titledRole(listed.title) || (listed.parentThreadId && listed.parentThreadId !== h.parentThreadId)) return null;
+    const mine = rows.spinoffs.filter(s => s.t3_thread_id === h.threadId);
+    const s = mine[0];
+    if (mine.length !== 1 || !s || !["launched", "ready-for-gate", "merged"].includes(s.status)
+      || !retained(s, rows) || (s.t3_host != null && s.t3_host !== t3BaseUrl()) || (s.launcher != null && s.launcher !== "t3")
+      || !s.ticket_ref || !s.branch || h.branch !== s.branch || !h.worktreePath || !s.worktree) return null;
+    const at = realpathSync(s.worktree);
+    const here = (path: string | null) => !!path && canonicalPath(path) === at;
+    if (!here(h.worktreePath) || !linkedBranch(at, s.branch)) return null;
+    const ref = legRef(s.ticket_ref, s.trial_leg);
+    const key = ticketLeaseKey(ref);
+    const normalized = refKey(ref);
+    const owner = s.repo ? (isObRepo(s.repo) ? s.branch : normalized) : s.agent_id ?? normalized;
+    if (!key || !owner || teamRoleOf(owner) || (s.agent_id && s.agent_id !== owner)
+      || (owner !== normalized && owner !== s.branch)) return null;
+    const aliases = new Set([normalized, s.branch, owner]);
+    if (rows.spinoffs.some(r => r !== s && (here(r.worktree) || r.agent_id === owner
+      || (IN_FLIGHT.has(r.status) && (r.branch === owner || refKey(legRef(r.ticket_ref, r.trial_leg)) === owner))))) return null;
+    const agents = rows.agents.filter(a => aliases.has(a.id) || a.session_id === h.threadId || here(a.worktree));
+    const a = agents[0];
+    if (agents.length !== 1 || !a || a.id !== owner || a.session_id !== h.threadId || a.launcher !== "t3"
+      || !here(a.worktree) || a.branch !== s.branch || !a.ticket || refKey(a.ticket) !== normalized) return null;
+    const seen = new Set<string>();
+    for (const l of rows.leases) {
+      const worktree = l.resource.startsWith("worktree:");
+      if (!worktree && !l.resource.startsWith("ticket:")) continue;
+      const own = worktree ? here(l.resource.slice(9)) : l.resource === key;
+      if (!own && (!l.holder || !aliases.has(l.holder))) continue;
+      if (!own || l.holder !== owner || seen.has(worktree ? "path" : "ticket")) return null;
+      seen.add(worktree ? "path" : "ticket");
+    }
+    return JSON.stringify([s.id, owner, at, s.branch, ref, h.projectId]);
+  };
 }
 
 /** The keep rule a thread's own header gives: a live run in any state, a pending request. Pure. */
@@ -239,7 +306,7 @@ function minutesAgo(nowMs: number, at: number): string {
 type Verdict = { kind: "kept"; keep: Keep } | { kind: "settle"; why: string } | { kind: "failed"; reason: string } | { kind: "gone" };
 
 /** What judge needs of a thread: a listed one, or an ancestor read only by its id. */
-type Judged = Pick<Listed, "threadId" | "title"> & { parentThreadId?: string | null; updatedAt?: string };
+type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & { pinned?: boolean | null; parentThreadId?: string | null; updatedAt?: string };
 
 /**
  * Every keep rule for one thread, reading T3 only as far as it must. Records the thread's parent in `parents` once
@@ -321,20 +388,35 @@ async function ancestorKeep(
  * sweep goes on. A settle is asked once and never waits out a run: T3 refuses to settle a thread with a live run,
  * so a run that started after the checks keeps the thread, which is re-read to say why.
  */
-export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; dryRun?: boolean; nowMs?: number }): Promise<SweepReport> {
+export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh?: () => Promise<SweepRows>; dryRun?: boolean; nowMs?: number; receiptRoot?: string; timeoutMs?: number }): Promise<SweepReport> {
   const { seam, rows } = opts;
   const dryRun = opts.dryRun === true;
   const nowMs = opts.nowMs ?? Date.now();
   const cutoff = nowMs - SETTLE_SWEEP_QUIET_MS;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
-  const threads = await listThreads(seam, projects, { settled: false });
+  const threads: (Judged & { project: string })[] = await listThreads(seam, projects, { settled: false });
+  const store = seam.external ? await receiptStore(seam.external, opts.receiptRoot).catch(() => null) : null;
+  const protectedIds = new Set(store?.tracked);
+  const listedIds = new Set(threads.map(t => t.threadId));
+  for (const id of protectedIds) {
+    if (!listedIds.has(id)) threads.push({ threadId: id, project: "T3", title: "tracked builder" });
+  }
+  if (seam.external) {
+    for (const s of rows.spinoffs) {
+      if (s.t3_thread_id && (retained(s, rows) || !store)) protectedIds.add(s.t3_thread_id);
+    }
+  }
   const verdicts = new Map<string, Verdict>();
   const parents = new Map<string, string | null>();
   for (const t of threads) {
     parents.set(t.threadId, t.parentThreadId ?? null);
-    verdicts.set(t.threadId, await judge(seam, t, rows, nowMs, cutoff, parents));
+    if (protectedIds.has(t.threadId)) {
+      verdicts.set(t.threadId, { kind: "kept", keep: rowRuleFor(t.threadId, t.title, rows) ?? { rule: "row", reason: "protected builder" } });
+    } else verdicts.set(t.threadId, await judge(seam, t, rows, nowMs, cutoff, parents));
   }
-  const judgeOffList = (id: string) => judge(seam, { threadId: id, title: "" }, rows, nowMs, cutoff, parents);
+  const judgeOffList = async (id: string): Promise<Verdict> => protectedIds.has(id)
+    ? { kind: "kept", keep: { rule: "row", reason: "protected builder" } }
+    : judge(seam, { threadId: id, title: "" }, rows, nowMs, cutoff, parents);
   const byAncestor = (id: string) => ancestorKeep(id, verdicts, parents, judgeOffList);
   // Every keep from an ancestor is found against the verdicts as judged, before any is rewritten.
   const inherited = new Map<string, Keep>();
@@ -348,7 +430,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; dryRun?
   // Roots first: a thread is settled only after every ancestor it shares the list with.
   const depth = (id: string) => depthOf(id, parents);
   const order = threads.filter((t) => verdicts.get(t.threadId)!.kind === "settle").sort((x, y) => depth(x.threadId) - depth(y.threadId));
-  const outcome = new Map<string, Pick<SweepRow, "action" | "rule" | "reason"> | "gone">();
+  const outcome = new Map<string, Pick<SweepRow, "action" | "rule" | "reason" | "snoozedUntil"> | "gone">();
   for (const t of order) {
     const v = verdicts.get(t.threadId)!;
     if (v.kind !== "settle") continue;
@@ -368,6 +450,22 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; dryRun?
     else if (done.action === "failed") verdicts.set(t.threadId, { kind: "failed", reason: done.reason });
   }
 
+  for (const t of threads) {
+    if (!protectedIds.has(t.threadId)) continue;
+    const refresh = opts.refresh;
+    if (!store || !refresh) continue;
+    const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds);
+    outcome.set(t.threadId, await snoozeBuilder({
+      store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
+      inspect: (head, ancestor) => {
+        if (!ancestor && t.snoozed && (!head.snoozed || Date.parse(t.snoozedUntil ?? "") !== Date.parse(head.snoozedUntil ?? ""))) return null;
+        return inspect(rows)(head, ancestor);
+      },
+      refresh: async () => inspect(await refresh()),
+      ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
+    }));
+  }
+
   const out: SweepRow[] = [];
   for (const t of threads) {
     const v = verdicts.get(t.threadId)!;
@@ -379,7 +477,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; dryRun?
     else if (v.kind === "failed") out.push({ ...base, action: "failed", rule: null, reason: v.reason });
   }
   const count = (a: SweepAction) => out.filter((r) => r.action === a).length;
-  return { dryRun, at: new Date(nowMs).toISOString(), rows: out, settled: count("settled"), wouldSettle: count("would-settle"), kept: count("kept"), failed: count("failed") };
+  return { dryRun, at: new Date(nowMs).toISOString(), rows: out, settled: count("settled"), wouldSettle: count("would-settle"), wouldSnooze: count("would-snooze"), snoozed: count("snoozed"), renewed: count("renewed"), kept: count("kept"), failed: count("failed") };
 }
 
 /**
@@ -404,19 +502,19 @@ async function settleOnce(seam: T3Seam, threadId: string, why: string): Promise<
   }
 }
 
-const ACTION_WORD: Record<SweepAction, string> = { settled: "settled", "would-settle": "would settle", kept: "kept", failed: "FAILED" };
+const ACTION_WORD: Record<SweepAction, string> = { snoozed: "snoozed", renewed: "renewed", "would-snooze": "would snooze", settled: "settled", "would-settle": "would settle", kept: "kept", failed: "FAILED" };
 
 /** The human report: a summary line, then one line per thread, the ones settled (or to be) first. Pure. */
 export function renderSettleSweep(r: SweepReport): string {
   const head = r.dryRun
     ? `settle-sweep ${r.at} (dry run): ${r.wouldSettle} would settle, ${r.kept} kept, ${r.failed} failed`
     : `settle-sweep ${r.at}: ${r.settled} settled, ${r.kept} kept, ${r.failed} failed`;
-  const order: SweepAction[] = ["settled", "would-settle", "failed", "kept"];
-  const lines = [head];
+  const order: SweepAction[] = ["settled", "would-settle", "snoozed", "renewed", "would-snooze", "failed", "kept"];
+  const lines = [head + (r.dryRun ? `, ${r.wouldSnooze} would snooze` : `, ${r.snoozed} snoozed, ${r.renewed} renewed`)];
   for (const a of order) {
     for (const row of r.rows.filter((x) => x.action === a)) {
       const rule = row.rule ? `[${row.rule}] ` : "";
-      lines.push(`  ${ACTION_WORD[a].padEnd(12)} ${row.project} · ${row.title}  ${row.threadId}  ${rule}${row.reason}`);
+      lines.push(`  ${ACTION_WORD[a].padEnd(12)} ${row.project} · ${row.title}  ${row.threadId}  ${rule}${row.reason}${row.snoozedUntil ? " until " + row.snoozedUntil : ""}`);
     }
   }
   return lines.join("\n");

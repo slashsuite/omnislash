@@ -1,0 +1,307 @@
+import { createHash, randomUUID } from "node:crypto";
+import { chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { acquireFileLock } from "../file-lock.ts";
+import type { T3Seam } from "./dispatch.ts";
+import type { T3Thread, T3ThreadRead } from "./client.ts";
+
+type External = NonNullable<T3Seam["external"]>;
+type Header = T3Thread & {
+  pinned?: boolean;
+  pendingBackgroundTasks?: unknown[];
+  pendingQuestionRequestIds?: string[];
+  blockedOnThreadWait?: boolean;
+  lastErrorClass?: string;
+  lastErrorCode?: string;
+  usageLimitResetAt?: string;
+};
+type Observation = { run: string; fingerprint: string; until: number | null };
+type Receipt = {
+  threadId: string;
+  environment: string;
+  run: string;
+  deadline: number;
+  fingerprint: string;
+  state: "reserved" | "confirmed" | "suppressed" | "expired-visible";
+  visibleSince?: number;
+};
+type Result = {
+  action: "snoozed" | "renewed" | "would-snooze" | "kept" | "failed";
+  reason: string;
+  snoozedUntil?: string;
+  rule: null;
+};
+const minute = 60_000;
+const interval = 35 * minute;
+const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const validId = (s: unknown): s is string => typeof s === "string" && !!s.trim();
+const empty = (v: unknown) => Array.isArray(v) && v.length === 0;
+const kept = (reason: string): Result => ({ action: "kept", reason, rule: null });
+class Blocked extends Error {}
+function requireSafe(ok: unknown, reason: string): asserts ok {
+  if (!ok) throw new Blocked(reason);
+}
+
+// Bound the entire pass, including a stalled response body or a store refresh that ignores abort.
+// The losing promise only reads. It can never resume into a write after the timeout.
+async function bounded<T>(read: (signal: AbortSignal) => Promise<T>, ms = 10_000): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([read(controller.signal), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Blocked("snooze check timed out"));
+        controller.abort();
+      }, ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkInbox(client: External, threadId: string, signal: AbortSignal) {
+  const queue = await client.callTool<{ items: unknown[]; nextCursor: unknown; targetRunId?: string; restartForSkillAttemptId?: string }>(
+    "t3_queue", { action: "list", threadId, limit: 100 }, signal);
+  requireSafe(empty(queue.items) && queue.nextCursor === null && queue.targetRunId === undefined && queue.restartForSkillAttemptId === undefined, "queued work or incomplete queue");
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < 20; page++) {
+    const links: { pullRequests: { watching: boolean }[]; nextCursor: string | null } = await client.callTool(
+      "list_thread_pull_requests", { threadId, ...(cursor ? { cursor } : {}) }, signal);
+    requireSafe(Array.isArray(links.pullRequests) && links.pullRequests.every(pr => pr.watching === false), "watched or unreadable pull request");
+    if (links.nextCursor === null) return;
+    requireSafe(validId(links.nextCursor) && !seen.has(links.nextCursor), "incomplete pull request list");
+    seen.add(links.nextCursor);
+    cursor = links.nextCursor;
+  }
+  throw new Blocked("pull request page limit");
+}
+
+async function activity(client: External, head: Header, now: number, signal: AbortSignal) {
+  let after = -1;
+  let count = 0;
+  const digest = createHash("sha256");
+  for (let page = 0; page < 20; page++) {
+    const r = await client.callTool<T3ThreadRead>("t3_thread_read", {
+      threadId: head.threadId, view: "activity", afterPosition: after, limit: 100, maxCharsPerItem: 1, runLimit: 1,
+    }, signal);
+    requireSafe(r.thread.threadId === head.threadId && r.thread.itemCount === head.itemCount && r.thread.latestRunId === head.latestRunId
+      && Array.isArray(r.items) && r.items.length <= 100 && typeof r.hasMore === "boolean", "incomplete activity");
+    for (const item of r.items) {
+      requireSafe(Number.isSafeInteger(item.position) && item.position > after && validId(item.itemId) && validId(item.type)
+        && (item.status === "completed" || item.status === "cancelled" || item.status === "failed" || item.status === "interrupted"), "unresolved activity");
+      requireSafe(item.createdBy == null || ["user", "system", "agent"].includes(item.createdBy), "unknown author");
+      if (item.type === "user_message") requireSafe(validId(item.createdBy) && item.status === "completed", "unresolved input");
+      if (item.createdBy === "user") requireSafe(Date.parse(item.updatedAt ?? "") < now - 30 * minute, "recent or undated human input");
+      after = item.position;
+      count++;
+      digest.update(JSON.stringify([after, item.itemId, item.runId, item.type, item.status, item.updatedAt]));
+    }
+    requireSafe(r.items.length ? r.nextPosition === after : !r.hasMore && r.nextPosition === null, "invalid activity cursor");
+    if (!r.hasMore) {
+      requireSafe(count === head.itemCount, "incomplete activity count");
+      return digest.digest("hex");
+    }
+  }
+  throw new Blocked("activity page limit");
+}
+
+type Inspect = (head: Header, ancestor: boolean) => string | null;
+async function observe(client: External, id: string, now: number, inspect: Inspect, signal: AbortSignal): Promise<Observation> {
+  const seen = new Set<string>();
+  const digest = createHash("sha256");
+  let current: string | null = id;
+  let run = "";
+  let until: number | null = null;
+  while (current !== null) {
+    requireSafe(!seen.has(current) && seen.size < 20, "uncertain ancestry");
+    seen.add(current);
+    const read: T3ThreadRead = await client.callTool("t3_thread_read", {
+      threadId: current, view: "activity", limit: 1, maxCharsPerItem: 1, runLimit: 1,
+    }, signal);
+    const h: Header = read.thread;
+    requireSafe(h.threadId === current && validId(h.title) && (h.parentThreadId === null || validId(h.parentThreadId)), "unknown thread or parent");
+    const identity = inspect(h, current !== id);
+    requireSafe(identity, "protected thread, ancestor or conflicting ownership");
+    requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false && h.settled === false
+      && (h.pinned == null || h.pinned === false) && h.movedTo == null && (h.readOnly == null || h.readOnly === false)
+      && h.lastErrorClass == null && h.lastErrorCode == null && h.usageLimitResetAt == null
+      && validId(h.latestRunId) && Array.isArray(read.recentRuns) && read.recentRuns.length === 1
+      && read.recentRuns[0]?.runId === h.latestRunId && read.recentRuns[0].status === "completed", "not a verified completed run");
+    requireSafe(h.pendingRequestCount === 0 && (h.pendingBackgroundTasks == null || empty(h.pendingBackgroundTasks))
+      && (h.pendingQuestionRequestIds == null || empty(h.pendingQuestionRequestIds))
+      && (h.blockedOnThreadWait == null || h.blockedOnThreadWait === false), "pending work or wait");
+    requireSafe(Number.isSafeInteger(h.itemCount) && h.itemCount! >= 0 && h.itemCount! <= 2000, "unknown or oversized activity");
+    requireSafe((h.snoozed === false && h.snoozedUntil === null)
+      || (current === id && h.snoozed === true && validId(h.snoozedUntil) && Date.parse(h.snoozedUntil) > now), "uncertain snooze");
+    if (current === id) {
+      run = h.latestRunId;
+      until = h.snoozedUntil ? Date.parse(h.snoozedUntil) : null;
+    }
+    const items = await activity(client, h, now, signal);
+    await checkInbox(client, current, signal);
+    digest.update(JSON.stringify([current, identity, h.latestRunId, h.itemCount, items]));
+    current = h.parentThreadId;
+  }
+  return { run, until, fingerprint: digest.digest("hex") };
+}
+
+function load(path: string, environment: string, id?: string): Receipt[] {
+  const file = lstatSync(path);
+  requireSafe(file.isFile() && !(file.mode & 0o077), "unsafe receipt");
+  const { history, checksum } = JSON.parse(readFileSync(path, "utf8")) as { history: Receipt[]; checksum: string };
+  requireSafe(Array.isArray(history) && history.length && checksum === hash(JSON.stringify(history)), "damaged receipt");
+  const threadId = id ?? history[0]!.threadId;
+  const runs = new Set<string>();
+  for (const r of history) {
+    requireSafe(r.environment === environment && validId(threadId) && r.threadId === threadId && validId(r.run) && !runs.has(r.run)
+      && Number.isSafeInteger(r.deadline) && /^[a-f0-9]{64}$/.test(r.fingerprint)
+      && ["reserved", "confirmed", "expired-visible", "suppressed"].includes(r.state)
+      && (r.state !== "expired-visible" || Number.isSafeInteger(r.visibleSince)), "conflicting receipt");
+    runs.add(r.run);
+  }
+  return history;
+}
+
+function sync(path: string) {
+  const fd = openSync(path, "r");
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+function save(dir: string, path: string, history: Receipt[]) {
+  const temp = path + "." + randomUUID();
+  writeFileSync(temp, JSON.stringify({ history, checksum: hash(JSON.stringify(history)) }), { mode: 0o600, flag: "wx" });
+  sync(temp);
+  renameSync(temp, path);
+  sync(dir);
+}
+
+export async function receiptStore(client: External, root = join(process.env.HOME || homedir(), ".local", "state", "omnislash", "builder-snooze")) {
+  const environment = await bounded(signal => client.sweepEnvironment(signal));
+  const dir = join(root, hash(environment));
+  const tracked = new Set<string>();
+  if (existsSync(dir)) {
+    const st = lstatSync(dir);
+    requireSafe(st.isDirectory() && !(st.mode & 0o077), "unsafe receipt directory");
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".json")) continue;
+      const id = load(join(dir, name), environment)[0]!.threadId;
+      requireSafe(name === hash(id) + ".json", "conflicting receipt name");
+      tracked.add(id);
+    }
+  }
+  return { client, environment, dir, tracked };
+}
+
+export async function snoozeBuilder(opts: {
+  store: Awaited<ReturnType<typeof receiptStore>>;
+  id: string;
+  dryRun: boolean;
+  now: () => number;
+  inspect: Inspect;
+  refresh: () => Promise<Inspect>;
+  timeoutMs?: number;
+}): Promise<Result> {
+  const { id, dryRun, now, store: { client, environment, dir } } = opts;
+  const path = join(dir, hash(id) + ".json");
+  const lock = path + ".lock";
+  let hold;
+  let writing = false;
+  let proposed: string | undefined;
+  try {
+    if (!dryRun) {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      hold = acquireFileLock(lock, "exclusive", { strict: true, waitMs: 0 });
+      requireSafe(hold, "receipt busy");
+      chmodSync(lock, 0o600);
+    }
+    const history = existsSync(path) ? load(path, environment, id) : [];
+    requireSafe(history.length || (!opts.store.tracked.has(id) && (!existsSync(lock) || !lstatSync(lock).size)), "lost receipt");
+    const previous = history.at(-1);
+    const persist = () => {
+      if (dryRun) return;
+      writing = true;
+      save(dir, path, history);
+      writing = false;
+    };
+    const stop = (reason: string) => {
+      if (previous?.state === "confirmed" || previous?.state === "expired-visible") {
+        previous.state = "suppressed";
+        persist();
+      }
+      return kept(reason);
+    };
+    let verify = opts.inspect;
+    const pass = (fresh: boolean) => bounded(async signal => {
+      const inspect = fresh ? await opts.refresh() : opts.inspect;
+      signal.throwIfAborted();
+      verify = inspect;
+      return observe(client, id, now(), inspect, signal);
+    }, opts.timeoutMs);
+    let first: Observation;
+    try { first = await pass(false); } catch (err) {
+      return stop(err instanceof Blocked ? err.message : "snooze checks unavailable");
+    }
+    const same = previous?.run === first.run;
+    if (!same && history.some(r => r.run === first.run)) return kept("previously attempted run");
+    if (same && (previous.state === "reserved" || previous.state === "suppressed")) return kept("unconfirmed or suppressed run");
+    if (same && previous.fingerprint !== first.fingerprint) return stop("activity or ownership changed");
+    if (!same && first.until !== null) {
+      history.push({ environment, threadId: id, run: first.run, deadline: first.until, fingerprint: first.fingerprint, state: "suppressed" });
+      persist();
+      return kept("manual snooze");
+    }
+    const renewal = same && first.until !== null;
+    if (first.until !== null && (!renewal || previous?.deadline !== first.until || previous.state !== "confirmed")) {
+      return stop("manual or unverified snooze");
+    }
+    if (previous && !same && now() < previous.deadline + interval) return stop("new run visibility interval");
+    if (same && !renewal) {
+      if (now() < previous.deadline) return stop("early wake");
+      if (previous.state === "confirmed") {
+        previous.state = "expired-visible";
+        previous.visibleSince = now();
+        persist();
+        return kept("expired, first visible observation");
+      }
+      if (now() < previous.visibleSince! + 25 * minute) return kept("expired, visible interval");
+    }
+    if (renewal && first.until! - now() > 10 * minute) {
+      return { ...kept("outside renewal window"), snoozedUntil: new Date(first.until!).toISOString() };
+    }
+    let fresh: Observation;
+    try { fresh = await pass(true); } catch (err) {
+      return stop(err instanceof Blocked ? err.message : "fresh checks unavailable");
+    }
+    const at = now();
+    if (fresh.run !== first.run || fresh.fingerprint !== first.fingerprint || fresh.until !== first.until
+      || (renewal && (at >= first.until! || first.until! - at > 10 * minute))) return stop("changed during checks");
+    const deadline = at + interval;
+    const snoozedUntil = new Date(deadline).toISOString();
+    const reason = renewal ? "verified renewal" : "verified completed builder";
+    if (dryRun) return { action: "would-snooze", reason, snoozedUntil, rule: null };
+    proposed = snoozedUntil;
+    const receipt: Receipt = { environment, threadId: id, run: first.run, fingerprint: first.fingerprint, deadline, state: "reserved" };
+    if (same) history.pop();
+    history.push(receipt);
+    writing = true;
+    // A surviving marked lock with no receipt is evidence of loss, never a new thread.
+    writeFileSync(lock, "reserved", { mode: 0o600 });
+    sync(lock);
+    save(dir, path, history);
+    await bounded(async signal => {
+      const response = await client.callTool<{ sequence: number }>("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil }, signal);
+      requireSafe(Number.isSafeInteger(response.sequence), "missing confirmation");
+      const check = await observe(client, id, now(), verify, signal);
+      requireSafe(check.until === deadline && check.run === first.run && check.fingerprint === first.fingerprint, "conflicting readback");
+    }, opts.timeoutMs);
+    receipt.state = "confirmed";
+    save(dir, path, history);
+    return { action: renewal ? "renewed" : "snoozed", reason, snoozedUntil, rule: null };
+  } catch {
+    return writing ? { action: "failed", rule: null, reason: "snooze or receipt unconfirmed", ...(proposed ? { snoozedUntil: proposed } : {}) } : kept("unavailable receipt");
+  } finally {
+    hold?.release();
+  }
+}

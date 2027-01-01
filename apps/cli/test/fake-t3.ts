@@ -106,6 +106,7 @@ export function installFakeT3(
           providerInstanceId: t.providerInstanceId,
           model: t.model,
           settled: t.settled,
+          ...(t.snoozed === undefined ? {} : { snoozed: t.snoozed, snoozedUntil: t.snoozedUntil ?? null }),
           parentThreadId: t.parentThreadId ?? null,
         }));
       return { projectId: o.projectId ?? "proj-0", threads: listed, nextCursor: null, total: listed.length };

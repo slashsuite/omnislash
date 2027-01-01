@@ -729,7 +729,7 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
 
   if (sub === "settle-sweep") {
     refuseSweepArgs(ctx.args);
-    emitSettleSweep(ctx, await settleSweep({ seam: await readT3Seam(), rows: await storeSweepRows(store), dryRun: ctx.flags["dry-run"] === true }));
+    emitSettleSweep(ctx, await settleSweep({ seam: await readT3Seam(), rows: await storeSweepRows(store), refresh: () => storeSweepRows(store), dryRun: ctx.flags["dry-run"] === true }));
     return;
   }
 
