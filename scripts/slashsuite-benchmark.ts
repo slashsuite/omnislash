@@ -24,7 +24,7 @@ import { compile, type Case } from "./slashsuite.ts";
 import { check, parse, record, sha, strip } from "./slashsuite-json.ts";
 
 const protocol = "public v9 online diagnostic outside offline v4";
-const suite = "17e100c5ceda766b12e7f713ff22d596878c723fc478550ceb224c6bacc968c3";
+const suite = "7d1d4def44ac82a7153271569171cb825b9f1d93e66503d0d37946c86e8572f6";
 
 export function inputs(root: string) {
   const system = readFileSync(join(import.meta.dir, "slashsuite-v9.txt"), "utf8").trim();
