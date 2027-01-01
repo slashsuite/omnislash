@@ -313,6 +313,7 @@ fn filename_and_module_syntax() {
     cases("x.d.TS", &["const x;"], 0);
     for (file, source, column) in [
         ("x.D.ts", "const x;", 7),
+        ("dir/.ts", "let x: string", 6),
         ("x.mjs", "<!-- prose", 1),
         ("x.mjs", "--> prose", 3),
     ] {
@@ -377,6 +378,7 @@ fn documentation_chains_and_elisions() {
 fn decorated_parameters_and_adjacent_comments() {
     for (param, before) in [
         ("x: Foo", 1),
+        ("...x: Foo[]", 0),
         ("{x}: Foo", 1),
         ("private x: Foo", 0),
         ("readonly x: Foo", 0),

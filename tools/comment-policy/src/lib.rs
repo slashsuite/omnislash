@@ -19,14 +19,15 @@ pub struct Finding {
 pub const UNSUPPORTED: &str = "unsupported file type";
 
 pub fn supported(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| {
+    path.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        name.rsplit_once('.').is_some_and(|(_, ext)| {
             matches!(
                 ext.to_ascii_lowercase().as_str(),
                 "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts"
             )
         })
+    })
 }
 
 fn whitespace(c: char) -> bool {
@@ -297,7 +298,13 @@ fn parse(path: &Path, source: &str) -> Vec<Finding> {
     let ext = path.extension().unwrap_or_default().to_ascii_lowercase();
     let normalized = path.with_extension(ext);
     let filename = normalized.file_name().unwrap_or_default().to_string_lossy();
-    let Ok(language) = SourceType::from_path(filename.as_ref()) else {
+    let language = if path.extension().is_none() && supported(path) {
+        // For a dotfile with no stem the reference parser defaults to a JavaScript module.
+        Ok(SourceType::mjs())
+    } else {
+        SourceType::from_path(filename.as_ref())
+    };
+    let Ok(language) = language else {
         return vec![Finding {
             start: 0,
             end: 0,

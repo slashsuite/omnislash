@@ -62,7 +62,11 @@ fn tracked_and_explicit() {
         fs::write(dir.join(&file), format!("{code}\r\n  // confidential")).unwrap();
         paths.push(file);
     }
-    git(dir, &["add", "-f", ".hidden", "notes.md"]);
+    for file in [".js", ".hidden/.ts"] {
+        fs::write(dir.join(file), "let v\r\n  // confidential").unwrap();
+        paths.push(file.to_owned());
+    }
+    git(dir, &["add", "-f", ".hidden", ".js", "notes.md"]);
     paths.sort();
     let args: Vec<_> = paths.iter().map(String::as_str).collect();
     let expected: String = args
