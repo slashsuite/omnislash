@@ -109,7 +109,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
   test("fresh store persists a personal identity and separate Test project without enrollment", async () => {
     const path = freshDbPath();
     const pg = kind === "postgres" ? await freshPgDatabase({ empty: true }) : null;
-    const opts = pg ? { kind, connection: pg.options } : { kind, path };
+    const opts = pg ? { kind, connection: { ...pg.options } } : { kind, path };
     try {
       const writer = await openStore({ ...opts, create: true });
       try {
@@ -129,7 +129,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
   test("upgrade preserves people, sessions and signatures without enrolling anyone", async () => {
     const path = freshDbPath();
     const pg = kind === "postgres" ? await freshPgDatabase({ empty: true }) : null;
-    const opts = pg ? { kind, connection: pg.options } : { kind, path };
+    const opts = pg ? { kind, connection: { ...pg.options } } : { kind, path };
     try {
       if (pg) {
         await upgrade(pgChain(), steps => runMigrations(pg.sql, steps), async statement => await pg.sql.unsafe(statement), async () => {
