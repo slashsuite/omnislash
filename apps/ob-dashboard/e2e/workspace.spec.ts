@@ -149,6 +149,7 @@ test("the incident link stays in Live", async ({ context, page }) => {
   await reset(page.request);
   await radio(page, true).click();
   await expect(page).toHaveURL("/projects/test/unavailable?page=incident");
+  await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await expect(radio(page, true)).toBeChecked();
   const clean = await page.evaluate(([secret, body]) => {
     const state = [document.referrer, location.href, document.documentElement.outerHTML, JSON.stringify(sessionStorage)].join("");
