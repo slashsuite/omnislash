@@ -1,4 +1,3 @@
-import { discoveryResult } from "./discovery-evidence.ts";
 import { isRequestRef } from "./request-ref.ts";
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { intakeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
@@ -220,16 +219,12 @@ export async function intakeEvidence(store: Store, key: string, name: string, re
     .where(and(eq(role.initiative_key, key), eq(role.role, "sponsor"), isNull(role.ended_at)));
   const hold = await hasOpenHold(store, `intake:${id}`);
   const items = await q.select().from(p).where(and(eq(p.initiative, key), eq(p.release, name), eq(p.discovery, 1)));
-  const result = await discoveryResult(store, { initiative: key, release: name });
   const [budget] = await q.select().from(budgetTable).where(eq(budgetTable.release_id, id));
   // Intake needs the latest PM check even if its matches have no decision yet.
   const overlap = readOverlap && await releaseWorkspace(store, key, name)
     ? (await overlapRecord(store, key, name, "intake")).latest : null;
   return {
     sponsor: sponsor?.email ?? null, hold, budget: budget ?? null, overlap,
-    facts: {
-      ...facts(!!sponsor, request && !hold, !!budget?.value.trim(), overlap?.checked_on, items),
-      ...(result && { discoveryAllowed: result.allowed }),
-    },
+    facts: facts(!!sponsor, request && !hold, !!budget?.value.trim(), overlap?.checked_on, items),
   };
 }
