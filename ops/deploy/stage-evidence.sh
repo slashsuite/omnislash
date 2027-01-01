@@ -40,6 +40,8 @@ payload = {
     f"{lib}/evidence/operator.py": "evidence/operator.py",
     f"{lib}/evidence/reader_input.py": "evidence/reader_input.py",
     f"{lib}/evidence/reconcile.py": "evidence/reconcile.py",
+    f"{lib}/evidence/source_endpoint.py": "evidence/source_endpoint.py",
+    f"{lib}/evidence/source_services.py": "evidence/source_services.py",
     f"{lib}/evidence/supervisor.py": "evidence/supervisor.py",
     f"{lib}/publisher/bridge.ts": "publisher/bridge.ts",
     f"{lib}/publisher/client.py": "publisher/client.py",

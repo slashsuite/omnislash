@@ -25,6 +25,8 @@ const files = new Map([
   [`${lib}/evidence/operator.py`, "evidence/operator.py"],
   [`${lib}/evidence/reader_input.py`, "evidence/reader_input.py"],
   [`${lib}/evidence/reconcile.py`, "evidence/reconcile.py"],
+  [`${lib}/evidence/source_endpoint.py`, "evidence/source_endpoint.py"],
+  [`${lib}/evidence/source_services.py`, "evidence/source_services.py"],
   [`${lib}/evidence/supervisor.py`, "evidence/supervisor.py"],
   [`${lib}/manager-exit.py`, "evidence/manager-exit.py"],
   [`${lib}/publisher/bridge.ts`, "publisher/bridge.ts"],
@@ -36,6 +38,11 @@ const files = new Map([
   [`${lib}/publisher/runner.ts`, "publisher/runner.ts"],
   [`${lib}/publisher/signer.ts`, "publisher/signer.ts"],
 ]);
+
+const reviewedModules = [
+  "evidence/mediated.py", "evidence/reader_input.py",
+  "evidence/source_endpoint.py", "evidence/source_services.py",
+];
 
 const roots: string[] = [];
 afterEach(() => {
@@ -65,7 +72,7 @@ function fixture() {
 }
 
 function verify(root: string) {
-  assert.equal(files.size, 20);
+  assert.equal(files.size, 22);
   const dirs = new Set(["."]);
   for (const path of files.keys()) {
     for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) dirs.add(dir);
@@ -78,7 +85,9 @@ function verify(root: string) {
     assert.equal(stat.mode & 0o7777, dirs.has(path) ? 0o755 : 0o644);
   }
   let manifest = "";
-  for (const [path, original] of files) {
+  for (const path of [...files.keys()].sort()) {
+    const original = files.get(path);
+    assert(original);
     const bytes = readFileSync(join(deploy, original));
     assert.deepEqual(readFileSync(join(root, path)), bytes);
     manifest += createHash("sha256").update(bytes).digest("hex") + "  " + path + "\n";
@@ -86,38 +95,48 @@ function verify(root: string) {
   assert.equal(readFileSync(join(root, "SHA256SUMS"), "utf8"), manifest);
 }
 
+function checkManifest(cwd: string) {
+  return Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd }).exitCode;
+}
+
 test("independent inventory and reviewed bytes agree across umasks", () => {
   const { stage, dest, parent } = fixture();
   const second = join(parent, "second");
-  const check = (cwd: string) => Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd }).exitCode;
   for (const path of [dest, second]) {
     expect(stage([path], path === dest ? "000" : "077")).toBe(0);
     verify(path);
-    expect(check(path)).toBe(0);
+    expect(checkManifest(path)).toBe(0);
   }
   writeFileSync(join(dest, "extra"), "");
-  expect(check(dest)).toBe(0);
+  expect(checkManifest(dest)).toBe(0);
   expect(() => verify(dest)).toThrow();
   writeFileSync(join(second, lib, "manager-exit.py"), "changed");
-  expect(check(second)).toBe(1);
+  expect(checkManifest(second)).toBe(1);
   expect(() => verify(second)).toThrow();
 });
 
-for (const relative of ["evidence/mediated.py", "evidence/reader_input.py"]) {
+for (const relative of reviewedModules) {
   test(`review rejects missing, linked or altered ${relative} even with matching checksums`, () => {
     const { stage, source, dest, parent } = fixture();
     expect(stage([dest])).toBe(0);
     verify(dest);
-    const staged = join(dest, lib, relative);
+    const path = `${lib}/${relative}`;
+    const staged = join(dest, path);
+    const sums = join(dest, "SHA256SUMS");
+    const manifest = readFileSync(sums, "utf8");
     unlinkSync(staged);
+    writeFileSync(sums, manifest.split("\n").filter((line) => !line.endsWith(`  ${path}`)).join("\n"));
+    expect(checkManifest(dest)).toBe(0);
     expect(() => verify(dest)).toThrow();
     symlinkSync(join(deploy, relative), staged);
+    writeFileSync(sums, manifest);
+    expect(checkManifest(dest)).toBe(0);
     expect(() => verify(dest)).toThrow();
 
     const altered = join(parent, "altered");
     writeFileSync(join(source, relative), "# changed");
     expect(stage([altered])).toBe(0);
-    expect(Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd: altered }).exitCode).toBe(0);
+    expect(checkManifest(altered)).toBe(0);
     expect(() => verify(altered)).toThrow();
   });
 }
@@ -169,10 +188,13 @@ test("missing, nonregular and linked sources fail before staging", () => {
   reject();
   unlinkSync(path);
   renameSync(saved, path);
-  for (const relative of ["evidence/mediated.py", "evidence/reader_input.py"]) {
+  for (const relative of reviewedModules) {
     const module = join(source, relative);
     unlinkSync(module);
     reject();
+    mkdirSync(module);
+    reject();
+    rmSync(module, { recursive: true });
     symlinkSync(join(deploy, relative), module);
     reject();
     unlinkSync(module);
@@ -242,26 +264,41 @@ test("staged modules load in isolation and the unit resolves its collector offli
   const { stage, dest, parent } = fixture();
   expect(stage([dest])).toBe(0);
   const library = join(dest, lib);
+  const cwd = join(parent, "imports");
+  mkdirSync(cwd);
   function run(cmd: string[], env = {}) {
-    const result = Bun.spawnSync(cmd, { cwd: parent, env });
+    const result = Bun.spawnSync(cmd, { cwd, env });
     expect(result.stderr.toString()).toBe("");
     expect(result.exitCode).toBe(0);
   }
-  run(["python3", "-I", "-B", "-c", [
-    "import sys, runpy", "sys.path.insert(0, sys.argv[1])",
-    "from evidence.bridge import reconcile_bytes", "from evidence.reconcile import reconcile",
-    "import evidence.operator",
-    "from evidence.listener_source import read, serve",
-    "from evidence.manager_source import read, serve",
-    "runpy.run_path(sys.argv[1] + '/publisher/github_http.py')",
-    "runpy.run_path(sys.argv[1] + '/manager-exit.py')",
-  ].join("\n"), library]);
+  run(["python3", "-I", "-B", "-c", `
+import runpy, sys
+from pathlib import Path
+
+library = Path(sys.argv[1])
+sys.path.insert(0, str(library))
+from evidence.bridge import reconcile_bytes
+from evidence.reconcile import reconcile
+from evidence import operator, listener_source, manager_source, source_endpoint, source_services
+
+for module in (source_services, source_endpoint, listener_source, manager_source):
+    filename = module.__name__.split(".")[-1] + ".py"
+    assert Path(module.__file__).resolve() == library / "evidence" / filename
+assert source_services.source_endpoint is source_endpoint
+assert source_services.listener_source is listener_source
+assert source_services.manager_source is manager_source
+assert callable(source_services.serve_listener) and callable(source_services.serve_manager)
+
+runpy.run_path(str(library / "publisher/github_http.py"))
+runpy.run_path(str(library / "manager-exit.py"))
+`, library]);
   run([process.execPath, "-e", `
     const { reconciliation } = await import(process.env.LIB + "/publisher/bridge.ts");
     const { publish } = await import(process.env.LIB + "/publisher/publisher.ts");
     await import(process.env.LIB + "/publisher/operator.ts");
     if (!reconciliation || !publish) process.exit(1);
   `], { LIB: library });
+  expect(readdirSync(cwd)).toEqual([]);
   verify(dest);
   const system = join(dest, units);
   const service = readFileSync(join(system, template), "utf8");
