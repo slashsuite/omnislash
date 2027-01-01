@@ -1,0 +1,304 @@
+use comment_policy::check;
+use std::path::Path;
+
+fn cases(path: &str, sources: &[&str], expected: usize) {
+    for source in sources {
+        let findings = check(Path::new(path), source);
+        assert_eq!(findings.len(), expected, "{source:?}: {findings:?}");
+        assert!(
+            findings.iter().all(|f| f.reason != "syntax error"),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn documentation_targets() {
+    for text in [
+        "UTF-8",
+        "Todo list shown in the sidebar.",
+        "Summary with TODO later",
+        "See APP-12 for details",
+        "\n * @returns A value\n ",
+        "概要",
+    ] {
+        cases("x.ts", &[&format!("/** {text} */\nfunction f() {{}}")], 0);
+    }
+    cases(
+        "x.ts",
+        &[
+            "const a = [\n/** First code */\n'x',\n] as const",
+            "declare function f(\n/** Input */\npath: string): void",
+            "function f(\n/** Input file */\npath: string) {}",
+            "type A =\n/** First */\n| 'a'\n/** Second */\n| 'b'",
+            "interface Options {\n/** Display name */\nname: string\n}",
+            "/** Module docs */\n/** Export docs */\nexport const x = 1",
+        ],
+        0,
+    );
+    for raw in [
+        "/**/",
+        "/**   */",
+        "/************/",
+        "/*** Banner ***/",
+        "/** * * */",
+        "/** TODO: fix */",
+        "/** APP-12 */",
+        "/** (APP-12) */",
+        "/** todo fix this */",
+        "/** APP-12: TODO fix */",
+        "/** @TODO fix */",
+        "/** - TODO: fix */",
+        "/** @ts-ignore */",
+        "/** @ts-ignoreThis */",
+        "/** @ts-expect-errorToo */",
+        "/** @ts-expect-error invalid */",
+        "/**\n * oxlint-disable\n */",
+        "/** oxlint-disable-next-line react/purity */",
+        "/* prose */",
+        "// TODO",
+        "// foo()",
+        "// APP-12",
+    ] {
+        cases("x.ts", &[&format!("{raw}\nlet x = 1")], 1);
+    }
+}
+
+#[test]
+fn inline_jsdoc_is_not_documentation() {
+    for context in [
+        "f(value as @ string | number)",
+        "value satisfies @ A & B",
+        "const v = < @ A | B>value",
+        "type T = Array< @ string | number>",
+        "type T = Array< @ string>",
+        "type T = `x${ @ string | number}`",
+        "type T = `x${ @ string}`",
+        "const y = a @ ()",
+        "const y = `x${ @ a}`",
+        "const y = ! @ b",
+        "const y = ( @ b)",
+        "export const y = await @ b",
+        "const y = a + @ b",
+        "const y = a @ .b",
+        "const y = a && @ b",
+        "const y = a ? b : @ c",
+        "f( @ 1)",
+        "f( @ x => x)",
+        "new C( @ x)",
+    ] {
+        cases("x.ts", &[&context.replace('@', "\n/** inline */\n")], 1);
+    }
+    cases(
+        "x.tsx",
+        &[
+            "/** Docs */ const x = 1",
+            "f(); /** trailing */\ng()",
+            "f(/** inline */ 1)",
+            "const x = <div>{...\n/** inside */\nitems}</div>",
+            "const x = <div>{\n/** inside */\nx}</div>",
+            "const x = <div>{/* prose */}</div>",
+            "f();\n/** dangling */",
+            "const x = <div\n/** attr */\nid='x' />",
+        ],
+        1,
+    );
+}
+
+#[test]
+fn issue_urls() {
+    for url in [
+        "https://github.com/team/project/issues/42",
+        "https://gitlab.com/a/b/-/issues/1",
+        "https://gitlab.com/a/b/c/-/issues/123",
+    ] {
+        cases("x.ts", &[&format!("// {url}\n/*\n {url} \n*/")], 0);
+    }
+    for url in [
+        "http://github.com/a/b/issues/1",
+        "https://github.com.example/a/b/issues/1",
+        "https://user@github.com/a/b/issues/1",
+        "https://github.com/a/b/issues/0",
+        "https://github.com/a/b/issues/-1",
+        "https://github.com/a/b/pull/1",
+        "https://github.com/---/b/issues/1",
+        "https://github.com/a/b/docs",
+        "https://github.com/a/b/?next=/issues/1",
+        "see https://github.com/a/b/issues/1",
+        "https://github.com/a/b/issues/1 text",
+        "https://github.com/a/b/issues/1?x",
+        "https://gitlab.com/---/project/-/issues/1",
+        "https://gitlab.com/a/-/-/issues/1",
+        "https://gitlab.com/a/b/-/merge_requests/1/-/issues/2",
+        "https://gitlab.com/a/-/issues/1",
+        "https://gitlab.com/a/b/issues/1",
+    ] {
+        cases("x.ts", &[&format!("// {url}")], 1);
+    }
+}
+
+#[test]
+fn suppressions_are_not_a_bypass() {
+    cases(
+        "x.tsx",
+        &[
+            "const x = <div>{/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}<div /></div>",
+        ],
+        0,
+    );
+    cases(
+        "x.ts",
+        &[
+            "/// <reference lib=\"dom.asynciterable\" />\n// @ts-expect-error Validate runtime input.\nf(1)\n// oxlint-disable-next-line no-control-regex -- intentional controls\n// oxlint-disable-next-line react/purity -- read clock",
+        ],
+        0,
+    );
+    cases("x.ts", &["// oxlint-disable\n// hidden"], 2);
+    cases(
+        "x.ts",
+        &[
+            "// @ts-expect-error",
+            "// @ts-expect-error ---",
+            "// @ts-ignore why",
+            "// @ts-nocheck",
+            "/// <reference path=\"file.ts\" />",
+            "/// <reference lib=\"dom.asynciterable\" /> prose",
+            "// oxlint-disable-next-line ",
+            "// oxlint-disable-next-line react/purity -- ",
+            "// oxlint-disable-next-line no-control-regex other",
+            "// oxlint-disable-next-line react/purity, other",
+            "// oxlint-disable-next-line comment-policy",
+            "// oxlint-disable-next-line jsx-a11y/no-static-element-interactions",
+            "/* oxlint-disable */",
+        ],
+        1,
+    );
+}
+
+#[test]
+fn environment_and_tracker_markers() {
+    let header = "// @vitest-environment happy-dom";
+    cases(
+        "x.vitest.tsx",
+        &[&format!("/** File docs */\n{header}\nf()")],
+        0,
+    );
+    cases("x.ts", &[header, "f() // refs-allowed"], 1);
+    cases(
+        "x.vitest.ts",
+        &[
+            "/** @vitest-environment node */\nf()",
+            &format!("f()\n{header}"),
+            &format!("{header} extra"),
+            "// @vitest-environment node",
+        ],
+        1,
+    );
+    let code = concat!("const id = 'O", "B-1'; ");
+    cases("x.ts", &[&format!("{code}// refs-allowed")], 0);
+    for marker in [
+        "/* refs-allowed */",
+        "//refs-allowed",
+        "// refs-allowed extra",
+    ] {
+        cases("x.ts", &[&format!("{code}{marker}")], 1);
+    }
+}
+
+#[test]
+fn utf16_ranges_and_lines() {
+    let source = "#!/usr/bin/env bun\r\nconst t = `/* template */`; const re = /\\/\\//;\r\n'😀//'; /* a */ // b";
+    let results = check(Path::new("x.ts"), source);
+    let units: Vec<_> = source.encode_utf16().collect();
+    assert_eq!(results.len(), 2);
+    for (f, (text, column)) in results.iter().zip([("/* a */", 9), ("// b", 17)]) {
+        assert_eq!((f.line, f.column), (3, column));
+        assert_eq!(
+            String::from_utf16(&units[f.start as usize..f.end as usize]).unwrap(),
+            text
+        );
+    }
+}
+
+#[test]
+fn line_terminators_and_unicode_whitespace() {
+    for newline in ["\r\n", "\r", "\n", "\u{2028}", "\u{2029}"] {
+        let text = format!("'😀';{newline}'😀'; // hidden");
+        let f = &check(Path::new("x.js"), &text)[0];
+        assert_eq!((f.line, f.column), (2, 7));
+        assert_eq!(
+            (f.start, f.end),
+            (
+                11 + newline.encode_utf16().count() as u32,
+                text.encode_utf16().count() as u32
+            )
+        );
+    }
+    cases(
+        "x.ts",
+        &[
+            "// \u{feff}https://github.com/a/b/issues/1\u{feff}",
+            "// @ts-expect-error 文",
+        ],
+        0,
+    );
+    cases(
+        "x.ts",
+        &[
+            "// \u{85}https://github.com/a/b/issues/1",
+            "// @ts-expect-error \u{feff}why",
+        ],
+        1,
+    );
+    cases("x.vitest.TS", &["// @vitest-environment happy-dom"], 1);
+    for source in [
+        "// @vitest-environment bad",
+        "/** @jest-environment node */\nf()",
+    ] {
+        assert_eq!(
+            check(Path::new("x.ts"), source)[0].reason,
+            "invalid test environment directive"
+        );
+    }
+    cases("x.cjs", &["<!-- ordinary", "--> ordinary"], 1);
+}
+
+#[test]
+fn marker_boundaries() {
+    for (prefix, ok) in [
+        ("OB", true),
+        ("ob", false),
+        ("xOB", false),
+        ("éOB", true),
+        ("_OB", false),
+        ("APP", false),
+    ] {
+        let s = format!("let id = '{prefix}-1'; // refs-allowed");
+        cases("x.ts", &[&s], usize::from(!ok));
+    }
+    for n in ["12", "123", "1234", "１２３", "123x"] {
+        let s = format!("let id = 'ob {n}'; // refs-allowed");
+        cases("x.ts", &[&s], usize::from(!matches!(n, "123" | "1234")));
+    }
+}
+
+#[test]
+fn html_delimiters_only_allow_issue_links() {
+    for delimiter in ["<!--", "-->"] {
+        let url = "https://github.com/a/b/issues/1";
+        cases("x.cjs", &[&format!("{delimiter} {url}")], 0);
+        cases("x.cjs", &[&format!("{delimiter} see {url}")], 1);
+    }
+}
+
+#[test]
+fn diagnostics_follow_native_label_order() {
+    let findings = check(Path::new("x.ts"), "const x; const y; // private");
+    assert_eq!(
+        findings
+            .iter()
+            .map(|f| (f.line, f.column, f.reason))
+            .collect::<Vec<_>>(),
+        [(1, 7, "syntax error"), (1, 16, "syntax error")]
+    );
+}
