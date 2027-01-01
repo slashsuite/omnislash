@@ -102,13 +102,18 @@ test("rejects missing, skipped or misdirected batches and invalid checkpoints", 
     }
     source.page = () => { throw new Error("private"); };
     expect(sync).toThrow(/^Usage stream sync failed$/);
-    source.page = () => [batch(1)];
+    const reads: number[][] = [];
+    source.page = (_, __, after, limit) => {
+      reads.push([after, limit]);
+      return [];
+    };
     source.lastSequence = () => 2 ** 53;
     expect(sync).toThrow();
     expect(target.lastSequence("air", "local")).toBe(0);
+    expect(reads).toEqual([]);
     source.lastSequence = () => Number.MAX_SAFE_INTEGER;
-    source.page = () => [batch(Number.MAX_SAFE_INTEGER)];
     expect(sync).toThrow();
+    expect(reads).toEqual([[0, 1]]);
   });
 });
 
