@@ -95,20 +95,23 @@ function verify(root: string) {
   assert.equal(readFileSync(join(root, "SHA256SUMS"), "utf8"), manifest);
 }
 
+function checkManifest(cwd: string) {
+  return Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd }).exitCode;
+}
+
 test("independent inventory and reviewed bytes agree across umasks", () => {
   const { stage, dest, parent } = fixture();
   const second = join(parent, "second");
-  const check = (cwd: string) => Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd }).exitCode;
   for (const path of [dest, second]) {
     expect(stage([path], path === dest ? "000" : "077")).toBe(0);
     verify(path);
-    expect(check(path)).toBe(0);
+    expect(checkManifest(path)).toBe(0);
   }
   writeFileSync(join(dest, "extra"), "");
-  expect(check(dest)).toBe(0);
+  expect(checkManifest(dest)).toBe(0);
   expect(() => verify(dest)).toThrow();
   writeFileSync(join(second, lib, "manager-exit.py"), "changed");
-  expect(check(second)).toBe(1);
+  expect(checkManifest(second)).toBe(1);
   expect(() => verify(second)).toThrow();
 });
 
@@ -121,20 +124,19 @@ for (const relative of reviewedModules) {
     const staged = join(dest, path);
     const sums = join(dest, "SHA256SUMS");
     const manifest = readFileSync(sums, "utf8");
-    const check = (cwd: string) => Bun.spawnSync(["sha256sum", "-c", "SHA256SUMS"], { cwd }).exitCode;
     unlinkSync(staged);
     writeFileSync(sums, manifest.split("\n").filter((line) => !line.endsWith(`  ${path}`)).join("\n"));
-    expect(check(dest)).toBe(0);
+    expect(checkManifest(dest)).toBe(0);
     expect(() => verify(dest)).toThrow();
     symlinkSync(join(deploy, relative), staged);
     writeFileSync(sums, manifest);
-    expect(check(dest)).toBe(0);
+    expect(checkManifest(dest)).toBe(0);
     expect(() => verify(dest)).toThrow();
 
     const altered = join(parent, "altered");
     writeFileSync(join(source, relative), "# changed");
     expect(stage([altered])).toBe(0);
-    expect(check(altered)).toBe(0);
+    expect(checkManifest(altered)).toBe(0);
     expect(() => verify(altered)).toThrow();
   });
 }
