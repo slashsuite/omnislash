@@ -176,7 +176,7 @@ Single builds are the default. Before any lead-requested trial or work on an exi
 
 ## Dispatch is always interactive
 
-Keep corrections before merge on the assigned builder through the normal send-back procedure. After a verified merge, reuse an open linked ticket covering the same remaining build work or create one linked to the original. Reconcile any active assignment first to avoid duplicate dispatch. For a new dispatch use a new worktree and a new builder thread. Include the merged revision, PR, remaining work and evidence in the brief. Verify the ticket, worktree and thread ID all differ from the previous assignment before work proceeds. Stop and resolve any reuse. Never resume the merged builder for a follow-up. Keep role threads open across builder merges.
+Keep corrections before merge on the assigned builder through the normal send-back procedure. Only if build work remains after a verified merge, reuse an open linked ticket covering the same remaining build work or create one linked to the original. Reconcile any active assignment first to avoid duplicate dispatch. For a new dispatch use a new worktree and a new builder thread. Include the merged revision, PR, remaining work and evidence in the brief. Verify the ticket, worktree and thread ID all differ from the previous assignment before work proceeds. Stop and resolve any reuse. Never resume the merged builder for a follow-up. Keep role threads open across builder merges.
 
 Read [dispatch and brief requirements](dispatch.md) before launching a builder. Use interactive `ob spinoff`. For a deployment request use `ob-land` step 5.
 
