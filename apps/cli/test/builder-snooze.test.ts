@@ -572,3 +572,15 @@ test.each([1200, 5000])("manual snooze until %i on a new run during readback sur
   expect((await sweep(7100)).kept).toBe(1);
   expect(writes).toHaveLength(1);
 });
+
+test("listed manual snooze survives a failed header read and wake", async () => {
+  Object.assign(head, { snoozed: true, snoozedUntil: iso(5000) });
+  override = name => {
+    if (name === "t3_thread_read") throw Error("unavailable");
+  };
+  expect((await sweep()).kept).toBe(1);
+  override = () => undefined;
+  wake();
+  expect((await sweep(1800)).kept).toBe(1);
+  expect(writes).toHaveLength(0);
+});

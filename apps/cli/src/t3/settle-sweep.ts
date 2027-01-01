@@ -314,7 +314,7 @@ function minutesAgo(nowMs: number, at: number): string {
 type Verdict = { kind: "kept"; keep: Keep } | { kind: "settle"; why: string } | { kind: "failed"; reason: string } | { kind: "gone" };
 
 /** What judge needs of a thread: a listed one, or an ancestor read only by its id. */
-type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & { pinned?: boolean | null; parentThreadId?: string | null; updatedAt?: string };
+type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & { latestRunId?: string | null; pinned?: boolean | null; parentThreadId?: string | null; updatedAt?: string };
 
 /**
  * Every keep rule for one thread, reading T3 only as far as it must. Records the thread's parent in `parents` once
@@ -472,6 +472,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds, verdicts);
     const result = await snoozeBuilder({
       store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
+      listedRun: t.latestRunId ?? null,
       listedUntil: t.snoozed ? Date.parse(t.snoozedUntil ?? "") : null,
       inspect: inspect(rows),
       refresh: async () => inspect(await refresh()),
