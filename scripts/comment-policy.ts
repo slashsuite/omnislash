@@ -25,23 +25,25 @@ function blockPositions(program: Program, comments: Comment[], source: string) {
   const directives = new Set<number>();
   const lists = new Set(["body", "params", "members", "properties", "elements", "elementTypes", "consequent"]);
 
-  function visit(node: Node, inJsx = false) {
-    const jsx = inJsx || node.type === "JSXElement" || node.type === "JSXFragment";
+  function visit(node: Node, inline = false) {
+    inline ||= node.type === "JSXElement" || node.type === "JSXFragment"
+      || node.type === "TSTypeParameterInstantiation" || node.type === "TSTemplateLiteralType"
+      || node.type === "TemplateLiteral";
     if (node.type === "JSXExpressionContainer" && source.slice(node.start + 1, node.end - 1) === accessibility) {
       directives.add(node.start + 1);
     }
     for (const key of visitorKeys[node.type] ?? []) {
       const children = Reflect.get(node, key) as Node | (Node | null)[] | null;
       if (!Array.isArray(children)) {
-        if (children) visit(children, jsx);
+        if (children) visit(children, inline);
         continue;
       }
       const list = lists.has(key) || node.type === "TSUnionType" || node.type === "TSIntersectionType";
       for (const child of children) {
         if (!child) continue;
-        const inlineParameter = key === "params" && (child.start === node.start || node.type === "TSTypeParameterInstantiation");
-        if (!jsx && list && !inlineParameter) docs.add(child.start);
-        visit(child, jsx);
+        const inlineParameter = key === "params" && child.start === node.start;
+        if (!inline && list && !inlineParameter) docs.add(child.start);
+        visit(child, inline);
       }
     }
   }
@@ -106,7 +108,8 @@ export function checkComments(path: string, source: string): Finding[] {
         if (allowsLine(path, raw, prefix, header)) continue;
       } else {
         if (positions?.directives.has(start)) continue;
-        if (!prefix.trim() && positions?.docs.has(start) && documentation(raw)) continue;
+        if (!prefix.trim() && positions?.docs.has(start) && documentation(raw)
+          && /^[^\S\r\n\u2028\u2029]*(?:[\r\n\u2028\u2029]|$)/.test(source.slice(end))) continue;
       }
       report(start, end, "comment is not documentation, an issue URL or an allowed directive");
     }
