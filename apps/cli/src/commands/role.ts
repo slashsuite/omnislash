@@ -156,7 +156,6 @@ async function roleRunModel(backend: RoleBackend, role: TeamRole): Promise<strin
   return resolveRoute(await loadRouteInputs(backend.configIo ?? null), `role.${role}`).chain[0]!;
 }
 
-/** Keep the skill and complete brief together before any launch-only guidance. */
 function roleRunSeedMessage(role: TeamRole, brief: string): string {
   const seed = `/ob-${role}\n\n${brief}`;
   return role === "architect" || role === "sentinel" ? `${seed}\n\n${ROLE_GUIDANCE}` : seed;
