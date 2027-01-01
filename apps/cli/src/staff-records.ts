@@ -5,7 +5,7 @@ import { UsageError } from "./errors.ts";
 import { hasOpenHold } from "./held-input.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite, type WriteStamp } from "./jasper-write.ts";
-import { collectionBasis } from "./popia.ts";
+import { popiaAllows } from "./popia.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { lockStaff, soloPerson, ioRouting, mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
 
@@ -171,9 +171,9 @@ export async function staffStatus(s: Store, id: string, rule: Rule, calendar: Ca
   const { revision, evidence } = await read(s, id, rule);
   return { revision, solo: evidence?.solo, firstUse: evidence?.firstUse, ...evaluate(evidence, rule, day(calendar), await hasOpenHold(s, targetFor(id, rule))) };
 }
-async function canCollect(s: Store, scope: Scope, stage: number, calendar: Calendar, lock = false) {
+async function canCollect(s: Store, scope: Scope, stage: number, calendar: Calendar) {
   if (!calendar.confirmed || !calendar.holidays) return false;
-  return scope.rule === "SR-4" || (stage === 2 && await collectionBasis(s, scope, lock));
+  return scope.rule === "SR-4" || (stage === 2 && (await popiaAllows(s, scope, "discovery")).allowed);
 }
 export async function staffCollectionAllowed(s: Store, scope: Scope, calendar: Calendar = {}) {
   const id = scope.initiative + "/" + scope.release;
@@ -441,9 +441,18 @@ export async function writeStaffRecord(
     if (["record", "unused", "approve", "collect"].includes(action)) {
       requireRule(row.r.state === "active" && !(await hasOpenHold(tx, target)));
       if (action === "collect") {
+        if (rule === "SR-1")
+          await lockIntakeRows(
+            tx,
+            q
+              .select()
+              .from(t.popiaItem)
+              .where(and(eq(t.popiaItem.initiative, initiative), eq(t.popiaItem.release, release)))
+              .orderBy(t.popiaItem.pop_id),
+          );
         requireRule(
           (rule === "SR-1" || evidence?.dates.applicationEnd) &&
-            (await canCollect(tx, input, row.r.stage, calendar, true)),
+            (await canCollect(tx, input, row.r.stage, calendar)),
         );
       }
     }
