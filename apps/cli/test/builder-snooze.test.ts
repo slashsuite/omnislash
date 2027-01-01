@@ -692,3 +692,26 @@ test("natural expiry before second listing page", async () => {
   await settleSweep(o);
   expect((await sweep(3800)).snoozed).toBe(1);
 });
+
+test("hidden suppressed parent protects child until expiry", async () => {
+  await sweep();
+  override = name => name === "list_thread_pull_requests"
+    ? { pullRequests: [{ watching: true }], nextCursor: null }
+    : undefined;
+  expect((await sweep(600)).kept).toBe(1);
+  rows.spinoffs[0]!.status = "merged";
+  rows.leases = [];
+  fake.threads.push({
+    ...head, threadId: "child", parentThreadId: "thread",
+    worktreePath: null, itemCount: 0,
+    snoozed: false, snoozedUntil: null
+  });
+  const list = fake.seam.list;
+  fake.seam.list = async args => {
+    const page = await list(args);
+    return { ...page, threads: page.threads.filter(t => t.threadId !== "thread") };
+  };
+  const result = await sweep(1200);
+  expect(head.snoozed).toBeTrue();
+  expect(result.settled).toBe(0);
+});

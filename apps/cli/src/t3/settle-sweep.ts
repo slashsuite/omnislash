@@ -325,7 +325,7 @@ type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & 
  * Every keep rule for one thread, reading T3 only as far as it must. Records the thread's parent in `parents` once
  * its header is read (the header's word over the list's), so the parent rule can walk the chain.
  */
-async function judge(seam: T3Seam, t: Judged, rows: SweepRows, nowMs: number, cutoff: number, parents: Map<string, string | null>): Promise<Verdict> {
+async function judge(seam: T3Seam, t: Judged, rows: SweepRows, nowMs: number, cutoff: number, parents: Map<string, string | null>, tracked = false): Promise<Verdict> {
   const byRow = rowRuleFor(t.threadId, t.title, rows);
   if (byRow) return { kind: "kept", keep: byRow };
   try {
@@ -333,6 +333,7 @@ async function judge(seam: T3Seam, t: Judged, rows: SweepRows, nowMs: number, cu
     parents.set(t.threadId, head.parentThreadId ?? t.parentThreadId ?? null);
     // Settled since the list, or archived: T3 refuses to settle an archived thread, and it is out of the way already.
     if (head.settled || head.archived) return { kind: "gone" };
+    if (tracked && head.snoozed === true) return { kind: "kept", keep: { rule: "row", reason: "snoozed builder" } };
     const title = head.title ?? t.title;
     const byTitle = title === t.title ? null : rowRuleFor(t.threadId, title, rows);
     const byHead = byTitle ?? worktreeRuleFor(head.worktreePath, rows) ?? headerRuleFor(head);
@@ -417,7 +418,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     }
   }
   for (const [id, receipt] of store?.tracked ?? []) {
-    if ((receipt.state === "reserved" || receipt.state === "confirmed") && receipt.deadline > nowMs) protectedIds.add(id);
+    if (receipt.deadline > nowMs && (receipt.state === "reserved" || receipt.state === "confirmed" || !listedIds.has(id))) protectedIds.add(id);
     if (protectedIds.has(id) && !listedIds.has(id)) threads.push({ threadId: id, project: "T3", title: "tracked builder" });
   }
   const verdicts = new Map<string, Verdict>();
@@ -427,11 +428,11 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     if (t.snoozed && store?.tracked.has(t.threadId)) protectedIds.add(t.threadId);
     if (protectedIds.has(t.threadId)) {
       verdicts.set(t.threadId, { kind: "kept", keep: rowRuleFor(t.threadId, t.title, rows) ?? { rule: "row", reason: "protected builder" } });
-    } else verdicts.set(t.threadId, await judge(seam, t, rows, nowMs, cutoff, parents));
+    } else verdicts.set(t.threadId, await judge(seam, t, rows, nowMs, cutoff, parents, store?.tracked.has(t.threadId)));
   }
   const judgeOffList = async (id: string): Promise<Verdict> => protectedIds.has(id)
     ? { kind: "kept", keep: { rule: "row", reason: "protected builder" } }
-    : judge(seam, { threadId: id, title: "" }, rows, nowMs, cutoff, parents);
+    : judge(seam, { threadId: id, title: "" }, rows, nowMs, cutoff, parents, store?.tracked.has(id));
   const byAncestor = (id: string) => ancestorKeep(id, verdicts, parents, judgeOffList);
   // Every keep from an ancestor is found against the verdicts as judged, before any is rewritten.
   const inherited = new Map<string, Keep>();
