@@ -20,6 +20,8 @@ the right place? A line is cleared only when you can say, in your head, why it i
 place. Do not skim a hunk because it looks routine; routine lines are where the bugs the builder stopped looking at sit.
 Read the surrounding code and the callers a line depends on before clearing it.
 
+Look at the change as a whole and ask **Is this as simple as it can be?** If a simpler approach would meet the same requirements and preserve the safeguards, point to the lines it would replace and explain how.
+
 Each line that is not cleared is one of three findings:
 
 1. **wrong**: it does the wrong thing. A bug, a wrong condition, an off-by-one, an unhandled error or empty case, a
