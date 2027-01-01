@@ -403,8 +403,8 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   const cutoff = nowMs - SETTLE_SWEEP_QUIET_MS;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
   const store = seam.external ? await receiptStore(seam.external, opts.receiptRoot).catch(() => null) : null;
-  const threads: (Judged & { project: string })[] = await listThreads(seam, projects, { settled: false });
   const listedAt = opts.nowMs ?? Date.now();
+  const threads: (Judged & { project: string })[] = await listThreads(seam, projects, { settled: false });
   const protectedIds = new Set<string>();
   const listedIds = new Set(threads.map(t => t.threadId));
   if (seam.external) {

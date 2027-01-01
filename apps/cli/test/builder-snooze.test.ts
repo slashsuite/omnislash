@@ -650,3 +650,22 @@ test("lost manual suppression receipt survives wake", async () => {
   expect((await sweep(1800)).kept).toBe(1);
   expect(writes).toHaveLength(0);
 });
+
+test("listed early wake survives pagination crossing expiry", async () => {
+  await sweep();
+  wake();
+  const list = fake.seam.list;
+  const o: Parameters<typeof settleSweep>[0] = {
+    rows, seam: fake.seam, refresh,
+    nowMs: start + 2_095_000, receiptRoot: root
+  };
+  fake.seam.list = async args => {
+    const page = structuredClone(await list(args));
+    fake.seam.list = list;
+    o.nowMs = start + 2_101_000;
+    return page;
+  };
+  await settleSweep(o);
+  await sweep(3800);
+  expect(writes).toHaveLength(1);
+});
