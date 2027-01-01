@@ -217,6 +217,13 @@ fn unsafe_fixes_leave_the_file_alone_and_continue() {
             "/*! @license private */\nfoo();",
             "cannot safely remove",
         ),
+        (
+            "ignore.ts",
+            "// @ts-ignore\nconst n: number = 'x';",
+            "cannot safely remove",
+        ),
+        ("lint.js", "/* eslint-disable */", "cannot safely remove"),
+        ("disable.js", "// oxlint-disable", "cannot safely remove"),
         ("pure.js", "/* @__PURE__ */ foo();", "cannot safely remove"),
         (
             "marker.ts",
@@ -253,6 +260,11 @@ fn fix_refuses_links_and_read_only_files() {
     fs::hard_link(&path, dir.join("hard.ts")).unwrap();
     assert!(failed(run(dir, &["--fix", "hard.ts"])).contains("cannot safely replace"));
     fs::remove_file(dir.join("hard.ts")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o464)).unwrap();
+    if fs::OpenOptions::new().write(true).open(&path).is_err() {
+        assert!(failed(run(dir, &["--fix", "file.ts"])).contains("cannot safely replace"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "// ordinary");
+    }
     fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
     assert!(failed(run(dir, &["--fix", "file.ts"])).contains("cannot safely replace"));
     assert_eq!(fs::read_to_string(&path).unwrap(), "// ordinary");
@@ -262,15 +274,18 @@ fn fix_refuses_links_and_read_only_files() {
 fn fix_refuses_excessive_depth_and_continues() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
+    // Debug Oxc also traverses these types recursively in its internal pointer checks.
+    let depth = if cfg!(debug_assertions) {
+        1024
+    } else {
+        100_000
+    };
     let cases = [
+        format!("/** Docs */\ntype T = a{}; // hidden", ".a".repeat(depth)),
         format!("const x = {}1; // hidden", "1+".repeat(100_000)),
         format!(
-            "type T = string{}; // hidden",
-            "[]".repeat(if cfg!(debug_assertions) {
-                1024
-            } else {
-                100_000
-            })
+            "/** Docs */\ntype T = string{}; // hidden",
+            "[]".repeat(depth)
         ),
     ];
     for source in cases {

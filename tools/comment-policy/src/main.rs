@@ -45,13 +45,21 @@ fn display(path: &Path) -> String {
     name
 }
 
-fn read_source(path: &Path, fixing: bool) -> Option<(String, Metadata)> {
+enum Access {
+    Scan,
+    Plan,
+    Replace,
+}
+
+fn read_source(path: &Path, access: Access) -> Option<(String, Metadata)> {
+    let fixing = !matches!(access, Access::Scan);
     if fixing && path.ancestors().any(Path::is_symlink) {
         return None;
     }
     let flags = if fixing { libc::O_NOFOLLOW } else { 0 };
     let mut file = OpenOptions::new()
         .read(true)
+        .write(matches!(access, Access::Replace))
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | flags)
         .open(path)
         .ok()?;
@@ -72,7 +80,8 @@ fn replace(path: &Path, original: &Metadata, source: &str, output: &str) -> io::
     temp.write_all(output.as_bytes())?;
     temp.as_file().set_permissions(original.permissions())?;
     temp.as_file().sync_all()?;
-    let (contents, current) = read_source(path, true).ok_or(io::ErrorKind::InvalidData)?;
+    let (contents, current) =
+        read_source(path, Access::Replace).ok_or(io::ErrorKind::InvalidData)?;
     if contents != source
         || current.dev() != original.dev()
         || current.ino() != original.ino()
@@ -105,7 +114,9 @@ fn main() -> ExitCode {
             result = ExitCode::FAILURE;
             continue;
         }
-        let Some((source, metadata)) = read_source(&path, fixing) else {
+        let Some((source, metadata)) =
+            read_source(&path, if fixing { Access::Plan } else { Access::Scan })
+        else {
             eprintln!("{name}:1:1: cannot read file");
             result = ExitCode::FAILURE;
             continue;
@@ -141,7 +152,7 @@ fn stale_edits_do_not_replace_newer_contents() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source.ts");
     std::fs::write(&path, "// old").unwrap();
-    let (source, meta) = read_source(&path, true).unwrap();
+    let (source, meta) = read_source(&path, Access::Plan).unwrap();
     std::fs::write(&path, "// new").unwrap();
     assert!(replace(&path, &meta, &source, "").is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "// new");

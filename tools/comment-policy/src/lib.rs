@@ -1,7 +1,7 @@
 use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind, AstType, Comment, CommentContent,
-    ast::{Expression, FormalParameters, Program, TSType},
+    ast::{Expression, FormalParameters, Program, TSType, TSTypeName},
 };
 use oxc_ast_visit::{Visit, utf8_to_utf16::Utf8ToUtf16, walk};
 use oxc_parser::{Parser, ParserReturn};
@@ -156,9 +156,14 @@ enum Context {
     Other,
 }
 
+enum Pending<'a> {
+    Expression(&'a Expression<'a>),
+    Type(&'a TSType<'a>),
+}
+
 #[derive(Default)]
 struct Positions<'a> {
-    pending: Vec<(&'a Expression<'a>, Context)>,
+    pending: Vec<(Pending<'a>, Context)>,
     parents: Vec<Context>,
     docs: HashSet<u32>,
     jsx: HashSet<Span>,
@@ -215,9 +220,12 @@ impl Positions<'_> {
 impl<'a> Visit<'a> for Positions<'a> {
     fn visit_program(&mut self, program: &Program<'a>) {
         walk::walk_program(self, program);
-        while let Some((expr, parent)) = self.pending.pop() {
+        while let Some((node, parent)) = self.pending.pop() {
             self.parents.push(parent);
-            walk::walk_expression(self, expr);
+            match node {
+                Pending::Expression(expr) => walk::walk_expression(self, expr),
+                Pending::Type(ty) => walk::walk_ts_type(self, ty),
+            }
             self.parents.pop();
         }
     }
@@ -229,8 +237,17 @@ impl<'a> Visit<'a> for Positions<'a> {
             Context::Assertion => Context::Other,
             context => context,
         };
-        self.pending.push((self.alloc(expr), parent));
+        self.pending
+            .push((Pending::Expression(self.alloc(expr)), parent));
     }
+
+    fn visit_ts_type(&mut self, ty: &TSType<'a>) {
+        self.pending
+            .push((Pending::Type(self.alloc(ty)), self.parent()));
+    }
+
+    // Qualified names contain only identifiers and cannot own documentation or JSX.
+    fn visit_ts_type_name(&mut self, _: &TSTypeName<'a>) {}
 
     fn enter_node(&mut self, node: AstKind<'a>) {
         use AstType::*;
@@ -435,6 +452,7 @@ fn plan_fix(path: &Path, source: &str) -> Result<Option<String>, Vec<Finding>> {
                 c.content,
                 CommentContent::Legal | CommentContent::JsdocLegal
             )
+            || SUPPRESSION.is_match(raw)
             || PRAGMA.is_match(raw)
         {
             return Err(vec![Finding {
@@ -483,7 +501,7 @@ fn plan_fix(path: &Path, source: &str) -> Result<Option<String>, Vec<Finding>> {
 }
 
 static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)@jsx\w*\b|@(?:jest|vitest)-environment\b|[#@]\s*source(?:Mapping)?URL=|^///\s*<reference\b").unwrap()
+    Regex::new(r"(?i)eslint-disable|@jsx\w*\b|@(?:jest|vitest)-environment\b|[#@]\s*source(?:Mapping)?URL=|^///\s*<reference\b").unwrap()
 });
 
 // Oxc's structural equality recurses through expressions and types.
@@ -506,6 +524,13 @@ fn equivalent(before: &Program<'_>, after: &Program<'_>) -> bool {
                 self.exceeded = true;
             } else {
                 walk::walk_expression(self, expr);
+            }
+        }
+        fn visit_ts_type_name(&mut self, name: &TSTypeName<'a>) {
+            if self.depth >= 128 {
+                self.exceeded = true;
+            } else {
+                walk::walk_ts_type_name(self, name);
             }
         }
         fn visit_ts_type(&mut self, ty: &TSType<'a>) {
