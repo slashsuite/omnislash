@@ -1,3 +1,4 @@
+import { liveRead } from "../../../apps/cli/test/role-run-fixture.ts";
 import { describe, expect, test } from "bun:test";
 import { execSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -431,17 +432,21 @@ describe("the working loop over HTTP (353)", () => {
 	// namespaces itself, which is what bound the wrong row and told the wrong thread it had landed.
 	// ---------------------------------------------------------------------------------------------------
 
-	/** The seam a settle needs: only `settle` is ever reached for a close. */
 	function settleSeam(
 		settled: string[],
-		queue: { held?: Array<{ queuedRunId: string; text: string; truncated: boolean }>; cancelled?: Array<{ threadId: string; queuedRunId: string }> } = {},
+		queue: { actions?: string[]; held?: Array<{ queuedRunId: string; text: string; truncated: boolean }>; cancelled?: Array<{ threadId: string; queuedRunId: string }> } = {},
 	) {
 		return __setT3Seam({
 			projects: async () => [],
 			capabilities: async () => ({ runtimeMode: "full-access", providers: [] }),
 			list: async () => ({ projectId: "p", threads: [], nextCursor: null }),
-			read: async (threadId: string) => {
-				throw new Error(`nothing to read (${threadId})`);
+			read: async (threadId) => {
+				queue.actions?.push(`read ${threadId}`);
+				if (threadId === "offline") throw new Error("header unavailable");
+				const page = await liveRead(threadId === "wrong" ? "different" : threadId);
+				page.thread.settled = ["asleep", "demo", "spike"].includes(threadId);
+				page.thread.archived = threadId === "archived";
+				return page;
 			},
 			launch: async () => {
 				throw new Error("settle-on-close never launches");
@@ -449,11 +454,11 @@ describe("the working loop over HTTP (353)", () => {
 			rename: async () => {},
 			settle: async (threadId: string) => {
 				settled.push(threadId);
+				queue.actions?.push(`settle ${threadId}`);
 			},
-			// 1133 added send/wait to the seam (the readying note and the land reply). A close now sends the
-			// land reply before it settles, so this fake answers both: the send records nothing and the wait
-			// returns at once, which is what an idle thread does — leaving the settle below the thing under test.
-			send: async () => {},
+			send: async ({ threadId }) => {
+				queue.actions?.push(`send ${threadId}`);
+			},
 			wait: async () => ({ runId: null, status: "completed", timedOut: false }),
 			// 1205: a close also withdraws a readying note still HELD by the architect thread. Empty by default
 			// (nothing held), with the held set and the withdrawals injectable for the test that needs them.
@@ -475,6 +480,36 @@ describe("the working loop over HTTP (353)", () => {
 	};
 
 	const closed1134 = { id: "1134", status: "done", issue: null, issue_url: null, issue_state: null, already: null, skipped: "no-link", issue_error: null };
+
+	test("close leaves settled and archived threads alone and isolates uncertain reads", async () => {
+		const actions: string[] = [];
+		const settled: string[] = [];
+		const restore = settleSeam(settled, { actions });
+		try {
+			const spinoffs = ["asleep", "archived", "wrong", "offline", "open", "demo", "spike", "retired", null].map((thread, id) => ({
+				id, ticket_ref: "1124", worktree: "/fixture", t3_thread_id: thread,
+				status: id >= 5 && id <= 7 ? "failed" : "merged",
+				error: thread === "demo" || thread === "spike" ? `${thread}: ended` : null,
+			}));
+			const s = stub({
+				"POST /items/1134/close": closed1134,
+				"POST /spinoffs/serving": { spinoffs },
+			});
+			const r = await runCli(freshDbPath(), ["close", "1134"], api(s));
+			expect(r.code).toBe(0);
+			expect(actions).toEqual([
+				"read asleep", "read archived", "read wrong", "read offline", "read open",
+				"send open", "send demo", "send spike", "settle open", "settle demo", "settle spike",
+			]);
+			expect(r.out).toContain("asleep is already settled");
+			expect(r.out).toContain("archived is already archived");
+			expect(r.out).toContain("spinoff #8 recorded no T3 thread id");
+			expect(r.err).toMatch(/wrong.*different/);
+			expect(r.err).toMatch(/offline.*header unavailable/);
+		} finally {
+			restore();
+		}
+	});
 
 	test("`ob close` settles the threads of the rows the serving read names (1163)", async () => {
 		const settled: string[] = [];

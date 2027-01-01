@@ -17,6 +17,7 @@ import {
   servingSpinoffRows,
   settleT3ThreadsFor,
   retiredCloseLine,
+  closeTargets,
   splitOwnRows,
   storeAgentRegistry,
   type ServingSpinoffRow,
@@ -112,6 +113,7 @@ async function settleTicketThreads(ctx: Ctx, ticketRef: string): Promise<void> {
   // 1188), so the close owes the human the sentence rather than skipping it. A print, never a wait: the
   // withdrawal above is still the first thing this land does to T3.
   for (const row of serving.unresolved) warn(unresolvedRefWarning(ticketRef, row));
+  const targets = await closeTargets(others, ticketRef, warn, ctx.mode === "human" ? print : undefined);
   // 1133: the land, announced back, and it goes before the settle. Measured on the pinned build: a delivered
   // message re-activates a thread, so a settle that runs first is undone by the reply; and the reply waits
   // (bounded) for its own turn to end, which is what lets the settle below stick. A row with no recorded
@@ -119,7 +121,7 @@ async function settleTicketThreads(ctx: Ctx, ticketRef: string): Promise<void> {
   // exit 1 already means something narrower (the GitHub mirror drifted) and a notifier is not a gate.
   let replies: Awaited<ReturnType<typeof replyLandedToBuilders>> = [];
   try {
-    replies = await replyLandedToBuilders(others, ticketRef, {
+    replies = await replyLandedToBuilders(targets, ticketRef, {
       // The squash sha is read for the ROW's own dispatch ref, never the closed item's id (1205): a
       // hand-charted ticket's row carries the ref it was dispatched under (1124) while the closed item is
       // its mirror (1134), and the repo's squash subject names the DISPATCH ref. The API close path reads
@@ -134,11 +136,9 @@ async function settleTicketThreads(ctx: Ctx, ticketRef: string): Promise<void> {
     if (rendered.warning) warn(rendered.line);
     else if (ctx.mode === "human") print(rendered.line);
   }
-  // 1120: the settle, now that the land reply's own turn has ended — and on the SAME rows the withdrawal
-  // and the reply just used (1226), not a second selection that could answer differently.
   let outcomes: Awaited<ReturnType<typeof settleT3ThreadsFor>> = [];
   try {
-    outcomes = await settleT3ThreadsFor(others, ticketRef);
+    outcomes = await settleT3ThreadsFor(targets, ticketRef);
   } catch (err) {
     warn(`t3: ${ticketRef} closed, but its T3 threads were not settled: ${(err as Error).message}`);
   }

@@ -20,6 +20,7 @@
 //     3. the ref AS an item id                                     (the `ob add` numbering — kept)
 //
 // Everything here runs in-process against a fresh SQLite database and a fake T3 seam: no network, no server.
+import { liveRead } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { fakeRepoDir, freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -102,7 +103,13 @@ function fakeSettle(threads: string[]): { settled: string[]; sends: string[] } {
       interrupt: async () => {},
       capabilities: unused("capabilities") as T3Seam["capabilities"],
       list: unused("list") as T3Seam["list"],
-      read: unused("read") as T3Seam["read"],
+      read: async (threadId) => {
+        if (!threads.includes(threadId)) throw new Error("unknown thread");
+        const page = await liveRead(threadId);
+        page.thread.settled = threadId === "asleep";
+        page.thread.archived = threadId === "archived";
+        return page;
+      },
       launch: unused("launch") as T3Seam["launch"],
       rename: unused("rename") as T3Seam["rename"],
       settle: async (threadId: string) => {
@@ -219,6 +226,22 @@ describe("the ref → item resolution, path evidence first (1226)", () => {
 });
 
 describe("closing an item settles the threads that SERVE it, and no others (1226)", () => {
+  test("close leaves settled and archived threads alone", async () => {
+    const path = freshDbPath();
+    const db = openDb(path);
+    stripMirror(db);
+    const threads = ["asleep", "archived", "open"];
+    for (const thread of threads) await dispatched(db, { ref: thread, itemId: "1133", thread });
+    db.close();
+    const fake = fakeSettle(threads);
+    const result = await runCli(path, ["close", "1133"]);
+    expect(result.code).toBe(0);
+    expect(fake.sends).toEqual(["open"]);
+    expect(fake.settled).toEqual(["open"]);
+    expect(result.out).toContain("asleep is already settled");
+    expect(result.out).toContain("archived is already archived");
+  });
+
   test("`ob close 1133` tells the strip's thread only — not the readying-note row's", async () => {
     const db = freshDb();
     stripMirror(db);
