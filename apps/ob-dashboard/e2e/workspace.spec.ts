@@ -26,7 +26,7 @@ test.beforeAll(() => {
 
 test("Test Schedules has no Live controls", async ({ page, context }, info) => {
   await signIn(context);
-  await page.request.post(countersPath + "?calibrate");
+  expect((await page.request.post(countersPath + "?calibrate")).ok()).toBe(true);
   expect(await counts(page.request)).toMatchObject({
     writes: 1, shared: 0, live: 15, test: 0, host: 1,
     tables: ["scheduled_job", "initiative", "staff_role", "measure_signature", "package_snapshot", "event", "process_validation"],
@@ -57,6 +57,7 @@ test("Test Schedules has no Live controls", async ({ page, context }, info) => {
   expect(live.groups).toBeGreaterThan(0);
   expect(live.sockets).toBeGreaterThan(0);
   expect(live.tables).toContain("scheduled_job");
+  await reset(page.request);
   await openPage(page, "/models");
   expect((await counts(page.request)).host).toBeGreaterThan(0);
 });

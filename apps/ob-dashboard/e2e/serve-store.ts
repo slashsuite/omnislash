@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import fs, { readFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import fs, * as fsExports from "node:fs";
+import { mock } from "bun:test";
+import { loadModelsFile } from "../../cli/src/models-file.ts";
 import { countersPath, emptyCounters, MODELS_FILE } from "./world.ts";
 import { fileURLToPath } from "node:url";
 import { and, eq, gte, inArray, or, sql } from "../../cli/src/db/orm.ts";
@@ -268,6 +269,7 @@ export async function serveStore(store: Store, port: number, domain: string, opt
   const observation = () => ({ counts: current, trackers: new Set<string>(), documents: new Map<string, string>() });
   const request = new AsyncLocalStorage<ReturnType<typeof observation>>();
   const env = process.env;
+  const original = { ...fsExports };
   const read = fs.readFileSync;
   if (options?.workspaceCounters) {
     fs.readFileSync = new Proxy(read, {
@@ -277,7 +279,9 @@ export async function serveStore(store: Store, port: number, domain: string, opt
         return Reflect.apply(target, self, args);
       },
     });
-    syncBuiltinESMExports();
+    // Bun's syncBuiltinESMExports leaves named imports pointing at the
+    // original function. Update those bindings too, including the SSR bundle.
+    await mock.module("node:fs", () => ({ ...original, readFileSync: fs.readFileSync }));
   }
   if (options?.workspaceCounters) process.env = new Proxy(env, {
     get(target, key) {
@@ -368,12 +372,24 @@ export async function serveStore(store: Store, port: number, domain: string, opt
       if (path === countersPath) {
         // Include in-flight loader work in the assertion before resetting.
         await Promise.allSettled(pending);
+        const calibrate = req.method === "POST" && new URL(req.url).search === "?calibrate";
+        // A continuation started before reset belongs to the previous window.
+        const late = calibrate && request.run(observation(), async () => {
+          await Promise.resolve();
+          fs.readFileSync(MODELS_FILE, "utf8");
+        });
         if (req.method === "POST") current = emptyCounters();
-        if (req.method === "POST" && new URL(req.url).search === "?calibrate") {
+        if (calibrate) {
+          await late;
+          fs.readFileSync(MODELS_FILE, "utf8"); // outside a request
           // Exercise the write detector without changing a record or running a job.
           const jobs = store.t.scheduledJob;
           await request.run(observation(), async () => {
-            readFileSync(MODELS_FILE, "utf8");
+            fs.readFileSync(fileURLToPath(import.meta.url), "utf8");
+            if (current.host !== 0) throw new Error("Unrelated host read counted after reset");
+            // Pass the path explicitly so a counted env lookup cannot mask
+            // a missed named read in the application's models loader.
+            if (!loadModelsFile({ OB_MODELS_FILE: MODELS_FILE })) throw new Error("Missing models fixture");
             for (const name of ["test", "TEST-1"]) {
               await store.q.query.scheduledJob.findFirst({ columns: { id: true }, where: (job, { ne }) => ne(job.name, name) });
             }
@@ -448,7 +464,7 @@ export async function serveStore(store: Store, port: number, domain: string, opt
       if (options?.workspaceCounters) {
         process.env = env;
         fs.readFileSync = read;
-        syncBuiltinESMExports();
+        await mock.module("node:fs", () => original);
         session.logger = logger;
       }
       sidecar.stop();
