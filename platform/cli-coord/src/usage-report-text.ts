@@ -10,8 +10,11 @@ function label(value: string) {
 }
 
 function cost({ requestCount, knownSubtotalUsd, totalUsd }: Summary) {
-  const empty = requestCount === 0 ? " (no accepted observations — see whole-input diagnostics)" : "";
-  return `requests=${requestCount} known USD=${knownSubtotalUsd} total USD=${totalUsd ?? "unknown"}${empty}`;
+  return `requests=${requestCount} known USD=${knownSubtotalUsd} total USD=${totalUsd ?? "unknown"}`;
+}
+
+function periodCost({ all }: Period) {
+  return cost(all) + (all.requestCount === 0 ? " (no accepted observations — see whole-input diagnostics)" : "");
 }
 
 function tokens(summary: Summary) {
@@ -68,8 +71,8 @@ export function formatUsageReport(report: Report) {
     "Views overlap. Do not add groups, heads or periods to lifetime. Shared charges appear in full. Machine sightings are not charges.",
     "Tokens show known count/unknown requests. Reasoning is included in output. Row references are local to each period.",
     "",
-    ...days.map(p => `${p.date} ${p.label} [${p.startMs},${p.endExclusiveMs}) ${cost(p.all)}`),
-    `Lifetime (${lifetime.scope}) before ${lifetime.endExclusiveMs} ${cost(lifetime.all)}`,
+    ...days.map(p => `${p.date} ${p.label} [${p.startMs},${p.endExclusiveMs}) ${periodCost(p)}`),
+    `Lifetime (${lifetime.scope}) before ${lifetime.endExclusiveMs} ${periodCost(lifetime)}`,
   ];
   for (const period of [...days, lifetime]) details(lines, period);
   return lines.join("\n");

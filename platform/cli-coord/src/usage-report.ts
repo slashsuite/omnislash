@@ -12,7 +12,6 @@ function period(index: Index) {
   const { rows, all, exclusive, shared, unknown } = "day" in index ? index.day : index.lifetime;
   const { groupedViewsAdditive, tickets, prs, lifecycle, unlinked } = index;
 
-  // The index already deduplicates each membership, including PRs across heads.
   function membership<T extends { rowIndexes: number[] }>(group: T) {
     return { ...group, summary: summarizeUsageRows(group.rowIndexes.map(i => rows[i]!)) };
   }

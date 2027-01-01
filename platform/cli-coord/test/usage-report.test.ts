@@ -80,6 +80,9 @@ test("one snapshot preserves period-local evidence, exact charges and independen
   expect(lifetime.endExclusiveMs).toBe(cutoff);
   expect(lifetime).not.toHaveProperty("startMs");
   expect(lifetime.all).toMatchObject({ requestCount: 6, totalUsd: "0.000002000005", reasoningTokens: { known: 1 } });
+  expect(lifetime.exclusive).toMatchObject({ requestCount: 3, totalUsd: "0.000002000003" });
+  expect(lifetime.shared).toMatchObject({ requestCount: 1, totalUsd: "0.000000000001" });
+  expect(lifetime.unknown).toMatchObject({ requestCount: 2, totalUsd: "0.000000000001" });
   expect(text).toContain(`Lifetime (supplied history only) before ${cutoff} requests=6 known USD=0.000002000005 total USD=0.000002000005`);
   expect(lifetime.tickets[0]!.rowIndexes.map(i => lifetime.rows[i]!.timestampMs).sort((a, b) => a - b))
     .toEqual([old, prior, yesterday, midnight]);
@@ -144,6 +147,7 @@ test("empty, rejected and quarantined inputs keep the cutoff and explain unknown
   }
   const zero = render([{ ...row, uncachedInputTokens: 0 }]);
   expect(zero.today.all.totalUsd).toBe("0");
+  expect(zero.text.split("Details •").slice(1).join("")).not.toContain("no accepted observations");
   expect(zero.text).toContain(`today [${midnight},${cutoff}) requests=1 known USD=0 total USD=0`);
 });
 
