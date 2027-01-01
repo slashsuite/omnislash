@@ -19,6 +19,10 @@ import ts from "typescript";
 const REPO = join(import.meta.dir, "..");
 
 const EXEMPT: Record<string, { sites: number; reason: string }> = {
+  "platform/cli-coord/src/usage-ledger.ts": {
+    sites: 3,
+    reason: "initializes the dedicated usage ledger table and reads and writes its schema version",
+  },
   "apps/cli/src/db.ts": {
     sites: 32,
     reason: "opens the SQLite database: pragmas, the legacy schema chain, the migration runner and its bookkeeping table",
