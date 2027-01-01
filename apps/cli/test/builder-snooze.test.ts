@@ -814,3 +814,41 @@ test("manual running snooze does not suppress a later run", async () => {
   });
   expect((await sweep(8000)).snoozed).toBe(1);
 });
+
+test("duplicate page records early wake", async () => {
+  await sweep();
+  const list = fake.seam.list;
+  fake.seam.list = async args => {
+    const page = structuredClone(await list(args));
+    if (args.cursor === undefined) {
+      wake();
+      return { ...page, nextCursor: 1 };
+    }
+    fake.seam.list = list;
+    return page;
+  };
+  override = name => {
+    if (name === "t3_thread_read") throw Error("unavailable");
+  };
+  await sweep(1800);
+  override = () => undefined;
+  await sweep(3600);
+  await sweep(5400);
+  expect(writes).toHaveLength(1);
+});
+
+test("hidden manual override survives missing parent", async () => {
+  await sweep();
+  fake.seam.list = async () => ({
+    threads: [], projectId: "proj-0", total: 0, nextCursor: null
+  });
+  Object.assign(head, {
+    latestRunId: "next", snoozed: true,
+    snoozedUntil: iso(5000), parentThreadId: undefined
+  });
+  expect((await sweep(600)).kept).toBe(1);
+  wake();
+  head.parentThreadId = null;
+  await sweep(8000);
+  expect(writes).toHaveLength(1);
+});

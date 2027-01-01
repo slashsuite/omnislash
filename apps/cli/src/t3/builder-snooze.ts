@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { acquireFileLock } from "../file-lock.ts";
 import type { T3Seam } from "./dispatch.ts";
-import { openSummary, t3BaseUrl, writableThread, type T3Thread, type T3ThreadRead } from "./client.ts";
+import { openSummary, t3BaseUrl, writableThread, type T3Thread, type T3ThreadRead, type T3ThreadSummary } from "./client.ts";
 
 type External = NonNullable<T3Seam["external"]>;
 type Header = T3Thread & {
@@ -136,10 +136,11 @@ async function observe(client: External, id: string, clock: () => number, inspec
     }, signal);
     const h: Header = read.thread;
     const validate = (h: Header, recentRuns: T3ThreadRead["recentRuns"]) => {
-      requireSafe(h.threadId === current && validId(h.title) && (h.parentThreadId === null || validId(h.parentThreadId)), "unknown thread or parent");
+      requireSafe(h.threadId === current, "unknown thread");
       const matchesRun = validId(h.latestRunId) && Array.isArray(recentRuns) && recentRuns.length === 1
         && recentRuns[0]?.runId === h.latestRunId;
       if (current === id) sawHeader?.(h, matchesRun ? h.latestRunId : null);
+      requireSafe(validId(h.title) && (h.parentThreadId === null || validId(h.parentThreadId)), "unknown title or parent");
       const identity = inspect(h, current !== id);
       requireSafe(identity, "protected thread, ancestor or conflicting ownership");
       requireSafe(h.status === "completed" && h.activeRunId === null && h.archived === false
@@ -273,9 +274,7 @@ export async function receiptStore(client: External, root = join(process.env.HOM
 export async function snoozeBuilder(opts: {
   store: Awaited<ReturnType<typeof receiptStore>>;
   id: string;
-  listedAwakeAt: number | null;
-  listedRun: string | null;
-  listedUntil: number | null;
+  listings: { at: number; thread: T3ThreadSummary }[];
   dryRun: boolean;
   now: () => number;
   inspect: Inspect;
@@ -325,18 +324,21 @@ export async function snoozeBuilder(opts: {
     // For an indefinite snooze, the last observation bounds visibility for
     // a later run. Suppression of the observed run itself never expires.
     const lowerBound = (until: number) => Number.isFinite(until) ? until : now();
-    const { listedRun, listedUntil, listedAwakeAt } = opts;
-    // A list taken before another client wrote or renewed cannot prove a wake.
     const beforeList = opts.store.tracked.get(id);
-    if (listedAwakeAt !== null && previous?.state === "confirmed" && beforeList?.state === "confirmed"
-      && (!validId(listedRun) || listedRun === previous.run)
-      && beforeList.run === previous.run && beforeList.deadline === previous.deadline
-      && listedAwakeAt < previous.deadline) return stop("early wake");
-    const manualUntil = listedUntil !== null && listedUntil !== beforeList?.deadline && listedUntil !== previous?.deadline
-      ? lowerBound(listedUntil) : null;
-    // Missing run identity can block a write, never establish ownership.
     const manual: Receipt[] = [];
-    if (manualUntil !== null) manual.push(suppressed(validId(listedRun) ? listedRun : null, manualUntil));
+    for (const { at, thread } of opts.listings) {
+      const run = validId(thread.latestRunId) ? thread.latestRunId : null;
+      // A list taken before another client wrote or renewed cannot prove a wake.
+      if (thread.snoozed === false && thread.snoozedUntil === null && previous?.state === "confirmed"
+        && beforeList?.state === "confirmed" && (!run || run === previous.run)
+        && beforeList.run === previous.run && beforeList.deadline === previous.deadline && at < previous.deadline) {
+        manual.push(suppressed(previous.run, previous.deadline));
+      }
+      if (thread.snoozed === true) {
+        const until = typeof thread.snoozedUntil === "string" ? Date.parse(thread.snoozedUntil) : NaN;
+        if (until !== beforeList?.deadline && until !== previous?.deadline) manual.push(suppressed(run, lowerBound(until)));
+      }
+    }
     const unresolved = history.find(r => r.run === null);
     let identifiedRun: string | undefined;
     let override = false;

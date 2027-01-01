@@ -285,21 +285,20 @@ export async function listThreads(seam: T3Seam, projects: T3Project[], filter: {
   return listPages(seam, projects, filter);
 }
 
-async function listPages(seam: T3Seam, projects: T3Project[], filter: Parameters<typeof listThreads>[2], clock?: () => number) {
-  const out: (Listed & { listedAt?: number })[] = [];
+async function listPages(seam: T3Seam, projects: T3Project[], filter: Parameters<typeof listThreads>[2], onPage?: (threads: T3ThreadSummary[]) => void) {
+  const out: Listed[] = [];
   // A thread on two pages (the list moved under the read) is judged, and settled, once.
   const seen = new Set<string>();
   for (const p of projects) {
     let cursor: number | undefined;
     for (;;) {
       const page = await seam.list({ projectId: p.id, ...filter, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
-      // Only an awake response received before expiry proves an early wake.
-      const listedAt = clock?.();
+      onPage?.(page.threads);
       for (const t of page.threads) {
         // T3 filters already. A summary with no `settled` field counts on both lists, so no reader loses the thread.
         if (t.settled === !filter.settled || seen.has(t.threadId)) continue;
         seen.add(t.threadId);
-        out.push({ ...t, projectId: t.projectId ?? p.id, project: p.title, ...(listedAt === undefined ? {} : { listedAt }) });
+        out.push({ ...t, projectId: t.projectId ?? p.id, project: p.title });
       }
       if (page.nextCursor === null || page.nextCursor === undefined || page.threads.length === 0) break;
       if (!Number.isFinite(page.nextCursor) || (cursor !== undefined && page.nextCursor <= cursor)) {
@@ -320,7 +319,7 @@ function minutesAgo(nowMs: number, at: number): string {
 type Verdict = { kind: "kept"; keep: Keep } | { kind: "settle"; why: string } | { kind: "failed"; reason: string } | { kind: "gone" };
 
 /** What judge needs of a thread: a listed one, or an ancestor read only by its id. */
-type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & { latestRunId?: string | null; pinned?: boolean | null; parentThreadId?: string | null; updatedAt?: string };
+type Judged = Pick<Listed, "threadId" | "title" | "snoozed" | "snoozedUntil"> & { pinned?: boolean | null; parentThreadId?: string | null; updatedAt?: string };
 
 /**
  * Every keep rule for one thread, reading T3 only as far as it must. Records the thread's parent in `parents` once
@@ -410,7 +409,17 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   const cutoff = nowMs - SETTLE_SWEEP_QUIET_MS;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
   const store = seam.external ? await receiptStore(seam.external, opts.receiptRoot).catch(() => null) : null;
-  const threads: (Judged & { project: string; listedAt?: number })[] = await listPages(seam, projects, { settled: false }, () => opts.nowMs ?? Date.now());
+  // Keep every observation even when a moving list repeats a thread.
+  const listings = new Map<string, Parameters<typeof snoozeBuilder>[0]["listings"]>();
+  const threads: (Judged & { project: string })[] = await listPages(seam, projects, { settled: false }, page => {
+    const at = opts.nowMs ?? Date.now();
+    for (const t of page) {
+      if (t.settled === true) continue;
+      const evidence = listings.get(t.threadId) ?? [];
+      evidence.push({ at, thread: t });
+      listings.set(t.threadId, evidence);
+    }
+  });
   const protectedIds = new Set<string>();
   const listedIds = new Set(threads.map(t => t.threadId));
   const isBuilder = (id: string) => store?.tracked.has(id) || rows.spinoffs.some(s => s.t3_thread_id === id);
@@ -427,7 +436,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
   const parents = new Map<string, string | null>();
   for (const t of threads) {
     parents.set(t.threadId, t.parentThreadId ?? null);
-    if (t.snoozed && isBuilder(t.threadId)) protectedIds.add(t.threadId);
+    if (listings.get(t.threadId)?.some(e => e.thread.snoozed) && isBuilder(t.threadId)) protectedIds.add(t.threadId);
     if (protectedIds.has(t.threadId)) {
       verdicts.set(t.threadId, { kind: "kept", keep: rowRuleFor(t.threadId, t.title, rows) ?? { rule: "row", reason: "protected builder" } });
     } else verdicts.set(t.threadId, await judge(seam, t, rows, nowMs, cutoff, parents, isBuilder(t.threadId)));
@@ -480,9 +489,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; refresh
     const inspect = (snapshot: SweepRows) => inspector(snapshot, t, protectedIds, verdicts);
     const result = await snoozeBuilder({
       store, id: t.threadId, dryRun, now: () => opts.nowMs ?? Date.now(),
-      listedAwakeAt: t.snoozed === false && t.snoozedUntil === null ? t.listedAt ?? null : null,
-      listedRun: t.latestRunId ?? null,
-      listedUntil: t.snoozed ? Date.parse(t.snoozedUntil ?? "") : null,
+      listings: listings.get(t.threadId) ?? [],
       inspect: inspect(rows),
       refresh: async () => inspect(await refresh()),
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
