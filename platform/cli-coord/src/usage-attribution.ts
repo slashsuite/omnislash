@@ -18,11 +18,8 @@ function fields(value: unknown, allowed: string[]): Record<string, unknown> {
   check(typeof value === "object" && value !== null && !types.isProxy(value) && !Array.isArray(value));
   const proto = Object.getPrototypeOf(value);
   check(proto === null || proto === Object.prototype);
-  // Built-ins retain their internal slots even after their prototype is stripped.
-  check(!types.isMap(value) && !types.isSet(value) && !types.isWeakMap(value) && !types.isWeakSet(value)
-    && !types.isMapIterator(value) && !types.isSetIterator(value) && !types.isGeneratorObject(value)
-    && !types.isAnyArrayBuffer(value) && !types.isArrayBufferView(value) && !types.isBoxedPrimitive(value)
-    && !types.isDate(value) && !types.isRegExp(value) && !types.isPromise(value) && !types.isNativeError(value));
+  // A clone would traverse hidden collection entries, including their getters.
+  check(!types.isMap(value) && !types.isSet(value));
   const data: Record<string, unknown> = Object.create(null);
   for (const key of Reflect.ownKeys(value)) {
     check(typeof key === "string" && allowed.includes(key));
@@ -51,6 +48,19 @@ function parsePr(value: unknown) {
   return { repo: identifier(repo), number, head };
 }
 
+// A stripped prototype can hide a built-in brand. Structured cloning preserves
+// those brands or fails. Only clone after checking every reachable data field.
+function checkRecordBrands(value: unknown) {
+  try {
+    const copy = structuredClone(value) as Record<string, unknown>;
+    for (const record of [copy, copy.scope, copy.pr]) {
+      if (record !== undefined) check(Object.getPrototypeOf(record) === Object.prototype);
+    }
+  } catch {
+    throw new TypeError("Invalid usage attribution input");
+  }
+}
+
 function parseFact(value: unknown) {
   const row = fields(value, [
     "eventId", "provider", "scope", "confidence", "source", "project", "ticket", "role", "stage", "runId", "pr",
@@ -58,13 +68,15 @@ function parseFact(value: unknown) {
   const { provider, confidence } = row;
   check(provider === "codex" || provider === "claude" || provider === "antigravity");
   check(confidence === "verified" || confidence === "inferred");
-  return {
+  const fact = {
     eventId: identifier(row.eventId), provider, scope: parseScope(row.scope), confidence,
     source: identifier(row.source), project: identifier(row.project), ticket: identifier(row.ticket),
     role: identifier(row.role), stage: identifier(row.stage),
     ...("runId" in row && { runId: identifier(row.runId) }),
     ...("pr" in row && { pr: parsePr(row.pr) }),
   } as const;
+  checkRecordBrands(value);
+  return fact;
 }
 
 type Fact = ReturnType<typeof parseFact>;
