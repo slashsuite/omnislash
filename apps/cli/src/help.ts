@@ -2269,8 +2269,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         notes: [
           "Output includes reasoning. USD figures are API equivalents. Subscription charges may differ.",
-          "Unpriced records leave the group total unknown. Missing groups or incomplete sources never establish zero usage.",
-          "Completeness covers only the supplied snapshot. No cross-machine totals or request attribution.",
+          "Unpriced records leave totals unknown. Missing groups or incomplete sources never prove zero usage.",
+          "Completeness covers this snapshot only. No cross-machine totals or request attribution.",
         ],
       },
       day: {
