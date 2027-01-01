@@ -772,3 +772,18 @@ test("activity page budget includes ancestors", async () => {
   expect(result.kept).toBe(1);
   expect(result.failed).toBe(0);
 });
+
+test("listed manual snooze without run survives wake", async () => {
+  Object.assign(head, { snoozed: true, snoozedUntil: iso(5000) });
+  const list = fake.seam.list;
+  fake.seam.list = async args => {
+    const page = structuredClone(await list(args));
+    fake.seam.list = list;
+    page.threads[0]!.latestRunId = null;
+    wake();
+    return page;
+  };
+  expect((await sweep()).kept).toBe(1);
+  expect((await sweep(8000)).kept).toBe(1);
+  expect(writes).toHaveLength(0);
+});

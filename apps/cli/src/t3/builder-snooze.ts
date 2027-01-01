@@ -296,11 +296,12 @@ export async function snoozeBuilder(opts: {
     // A list taken before another client wrote or renewed cannot prove a wake.
     const beforeList = opts.store.tracked.get(id);
     if (listedAwakeAt !== null && previous?.state === "confirmed" && beforeList?.state === "confirmed"
-      && listedRun === previous.run && beforeList.run === previous.run && beforeList.deadline === previous.deadline
+      && (!validId(listedRun) || listedRun === previous.run)
+      && beforeList.run === previous.run && beforeList.deadline === previous.deadline
       && listedAwakeAt < previous.deadline) return stop("early wake");
-    const listed = validId(listedRun) && listedUntil !== null
-      && listedUntil !== beforeList?.deadline && listedUntil !== previous?.deadline
-      ? suppressed(listedRun, lowerBound(listedUntil)) : undefined;
+    const manualUntil = listedUntil !== null && listedUntil !== beforeList?.deadline && listedUntil !== previous?.deadline
+      ? lowerBound(listedUntil) : null;
+    let listed = manualUntil !== null && validId(listedRun) ? suppressed(listedRun, manualUntil) : undefined;
     const manual: Receipt[] = [];
     let override = false;
     let gone = false;
@@ -308,6 +309,7 @@ export async function snoozeBuilder(opts: {
       gone = h.settled === true || h.archived === true;
       const run = h.latestRunId;
       if (!validId(run)) return;
+      if (manualUntil !== null) listed ??= suppressed(run, manualUntil);
       const until = typeof h.snoozedUntil === "string" ? Date.parse(h.snoozedUntil) : NaN;
       // A listed deadline can be stale by the time we acquire the lock. An
       // unchanged interval can also outlive its run. Neither is evidence of a
