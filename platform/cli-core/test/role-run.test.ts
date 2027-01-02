@@ -2,18 +2,19 @@
 
 
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "bun:test";
 import { addProject, freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
-import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
+import { FAKE_EFFORT_OPTIONS, installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { run as runOb } from "../../../apps/cli/src/cli.ts";
 import { __setT3Seam, storeAgentRegistry, t3Seam, worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
 import { t3BaseUrl, T3Error, T3_BASE_URL_ENV } from "../../../apps/cli/src/t3/client.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
-import { teamHandoffTarget } from "../../../apps/cli/src/team.ts";
-import { ROLE_GUIDANCE } from "../../../apps/cli/src/role-guidance.ts";
+import { teamHandoffTarget, type TeamRole } from "../../../apps/cli/src/team.ts";
+import { DECISION_ROLE_GUIDANCE } from "../../../apps/cli/src/role-guidance.ts";
 import { roleRunRequestId, startRoleRun, storeRoleBackend } from "../../../apps/cli/src/commands/role.ts";
 import { openRoleRuns, runPlace, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -56,7 +57,7 @@ const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
 
 /** An API harness: the CLI's own requests through the real server on a real Postgres store, with team `t`. */
-async function withApi(fn: (h: Harness) => Promise<void>): Promise<void> {
+async function withApi(fn: (h: Harness) => Promise<void>, { failBrief = false } = {}): Promise<void> {
   const lease = await leaseRealPgDb();
   const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   const obApi = createObApi({
@@ -64,6 +65,9 @@ async function withApi(fn: (h: Harness) => Promise<void>): Promise<void> {
     token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
   });
   const transport: ApiTransport = async (req) => {
+    if (failBrief && new URL(req.url).pathname.endsWith("/teams/t/brief")) {
+      return { status: 500, body: JSON.stringify({ error: { code: "offline", message: "offline" } }) };
+    }
     const res = await obApi(
       new Request(req.url.replace(BASE, "http://api-host.local"), {
         method: req.method,
@@ -173,23 +177,46 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
   await storeAgentRegistry(store).register({ id: `${role}-t`, worktree: REPO, status: "planning", launcher: "t3", sessionId: threadId, ttlS: 3600 });
 }
 
+const decisionRoles = ["architect", "sentinel"] as const;
+const guidanceHashes = {
+  architect: "b7745c9121f5657935153d38b63d27dd54915928afe8f424db0d208295129065",
+  sentinel: "7eca9aaac4b9002a1fdb4ec70a922950aa1fe3587c084fc0e37373baf8d0127c",
+};
+
+function expectSeed(message: string | undefined, role: TeamRole, brief: string): void {
+  if (message === undefined) throw new Error(`missing ${role} seed`);
+  const prefix = `/ob-${role}\n\n`;
+  if (role === "muse") {
+    expect(message).toBe(prefix + brief);
+    return;
+  }
+  const suffix = `\n\n${brief}`;
+  expect(message.startsWith(prefix)).toBe(true);
+  expect(message.endsWith(suffix)).toBe(true);
+  const guidance = message.slice(prefix.length, -suffix.length);
+  expect(guidance).not.toMatch(/\r|\n$/);
+  expect(createHash("sha256").update(guidance, "utf8").digest("hex")).toBe(guidanceHashes[role]);
+}
+
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
-    "only fresh architect and sentinel launches append decision guidance after the brief",
+    "only fresh architect and sentinel launches put decision guidance before the brief",
     async h => {
       const f = t3();
-      for (const role of ["architect", "sentinel", "muse"]) {
+      for (const role of [...decisionRoles, "muse"] as const) {
         const start = ["role", "start", "t", role];
         const inbox = "check the release";
         if (role !== "muse") expect((await h.run(["send", "t", role, inbox, "--no-deliver", "--from", "tester"])).code).toBe(0);
-        const brief = (await h.run(["role", "brief", "t", role])).out.trimEnd();
+        const standalone = await h.run(["role", "brief", "t", role]);
+        expect(standalone.code).toBe(0);
+        const brief = standalone.out.replace(/\n$/, "");
+        expect(brief.startsWith(`# Brief for t ${role}\n\n`)).toBe(true);
         expect(brief).toContain(`you are the ${role}`);
         expect(brief).toContain(`Load /ob-${role}.`);
         if (role !== "muse") expect(brief).toContain(inbox);
         expect(brief).not.toContain("TERMS AND SPECIAL CASES");
         expect((await h.run(start)).code).toBe(0);
-        const suffix = role === "muse" ? "" : `\n\n${ROLE_GUIDANCE}`;
-        expect(f.launches.at(-1)!.message).toBe(`/ob-${role}\n\n${brief}${suffix}`);
+        expectSeed(f.launches.at(-1)!.message, role, brief);
         expect((await h.run(start)).code).toBe(0);
       }
       expect(f.launches).toHaveLength(3);
@@ -291,29 +318,34 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(f.pinned).toEqual(["t3-1", "explicit", "t3-3"]);
     },
   ],
-  [
-    "context end saves note and steps for concurrent manual starts",
+  ...decisionRoles.map((role): [string, (h: Harness) => Promise<void>] => [
+    `${role} context end saves note and steps for concurrent manual starts`,
     async h => {
       const f = t3();
       expect((await addProject(h.run, "rotation", "--kind", "side", "--team", "t")).code).toBe(0);
-      const start = ["role", "start", "t", "architect"];
+      const start = ["role", "start", "t", role];
       expect((await h.run(start)).code).toBe(0);
-      expect((await h.run(["role", "note", "t", "architect", "--body", "handover text"])).code).toBe(0);
-      expect((await h.run(["role", "next", "t", "architect", "add", "finish this"])).code).toBe(0);
-      const result = await h.run(["role", "end", "t", "architect", "--reason", "context", "--json"]);
+      expect((await h.run(["role", "note", "t", role, "--body", "handover text"])).code).toBe(0);
+      expect((await h.run(["role", "next", "t", role, "add", "finish this"])).code).toBe(0);
+      const result = await h.run(["role", "end", "t", role, "--reason", "context", "--json"]);
       expect(result.code).toBe(0);
       expect(JSON.parse(result.out)).toMatchObject({ run: { id: 1, end_reason: "context" } });
       expect(f.launches).toHaveLength(1);
+      expect(await openRoleRuns(h.store, "t")).toEqual([]);
+      const standalone = await h.run(["role", "brief", "t", role, "--peek"]);
+      expect(standalone.code).toBe(0);
+      const brief = standalone.out.replace(/\n$/, "");
+      expect(brief).toContain("## Note from the last run\nhandover text");
+      expect(brief).toContain("finish this");
       expect((await h.runTwo(start, start)).codes).toEqual([0, 0]);
       expect(f.groups.map(x => x.threadId)).toEqual(["t3-1", "t3-2"]);
-      expect(f.launches[1]!.message).toContain(`## Note from the last run\nhandover text\n\n${ROLE_GUIDANCE}`);
-      expect(f.launches[1]!.message).toContain("finish this");
+      expectSeed(f.launches[1]!.message, role, brief);
       expect(f.launches).toHaveLength(2);
       expect((await openRoleRuns(h.store, "t"))[0]!.id).toBe(2);
-      expect((await h.run(["role", "end", "t", "architect"])).code).toBe(0);
+      expect((await h.run(["role", "end", "t", role])).code).toBe(0);
       expect(f.launches).toHaveLength(2);
     },
-  ],
+  ]),
   [
     "an empty team ends without launching a context successor",
     async h => {
@@ -477,7 +509,6 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect("options" in launch.modelSelection).toBe(false);
       expect(launch.workspaceStrategy).toEqual({ type: "root" });
 
-      expect(launch.message!.startsWith("/ob-sentinel\n\n# Brief for t sentinel\n")).toBe(true);
       expect(launch.message).toContain("## Note from the last run");
       expect(f.pinned).toEqual(["t3-1"]);
       expect(f.autoSettleOff).toEqual(["t3-1"]);
@@ -736,20 +767,24 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
 ];
 
 test("decision guidance uses live evidence without prescribing a reply", () => {
-  expect(ROLE_GUIDANCE).toMatch(/^METHOD\n[\s\S]+\nTERMS AND SPECIAL CASES\n[\s\S]+\nDECISION CHECKS\n/);
-  expect(ROLE_GUIDANCE).not.toMatch(/\b(exam|benchmark|options?|letter|reply|reasoning)\b|facts as true and complete|one character|step by step/i);
+  expect(DECISION_ROLE_GUIDANCE.architect).toMatch(/^METHOD\n[\s\S]+\nTERMS AND SPECIAL CASES\n[\s\S]+\nDECISION CHECKS\n/);
+  expect(DECISION_ROLE_GUIDANCE.architect).not.toMatch(/\b(exam|benchmark|options?|letter|reply|reasoning)\b|facts as true and complete|one character|step by step/i);
 });
+
+function fallbackBrief(role: (typeof decisionRoles)[number]): string {
+  return `The start brief could not be built (offline); run \`ob role brief t ${role}\`.`;
+}
 
 test("both decision roles keep the recovery command when the brief fails", async () => {
   const h = await local();
   const f = t3();
   const backend = storeRoleBackend(h.store);
   backend.briefFacts = async () => { throw new Error("offline"); };
-  for (const role of ["architect", "sentinel"] as const) {
+  for (const role of decisionRoles) {
     await startRoleRun(backend, "t", role, f.seam);
-    const fallback = `The start brief could not be built (offline); run \`ob role brief t ${role}\`.`;
-    expect(f.launches.at(-1)!.message).toBe(`/ob-${role}\n\n${fallback}\n\n${ROLE_GUIDANCE}`);
+    expectSeed(f.launches.at(-1)!.message, role, fallbackBrief(role));
   }
+  expect(f.launches).toHaveLength(2);
 });
 
 describe("ob role, local", () => {
@@ -758,6 +793,16 @@ describe("ob role, local", () => {
 
 describe("ob role, over the API", () => {
   for (const [name, body] of CASES) test(name, () => withApi(body));
+
+  test("both decision roles keep the recovery command after guidance when the API brief fails", () =>
+    withApi(async h => {
+      const f = t3();
+      for (const role of decisionRoles) {
+        expect((await h.run(["role", "start", "t", role])).code).toBe(0);
+        expectSeed(f.launches.at(-1)!.message, role, fallbackBrief(role));
+      }
+      expect(f.launches).toHaveLength(2);
+    }, { failBrief: true }));
 });
 
 describe("OS-82: a launch's request id is unique across stores and launches", () => {
@@ -789,7 +834,7 @@ describe("OS-129: role start follows the active models profile", () => {
     const dir = mkdtempSync(join(tmpdir(), "ob-role-models-"));
     try {
       const f = installFakeT3([REPO], undefined, {}, [
-        { providerInstanceId: "antigravity", displayName: "Antigravity", models: [{ id: "gemini-4-neon" }] },
+        { providerInstanceId: "antigravity", displayName: "Antigravity", models: [{ id: "gemini-4-neon", options: FAKE_EFFORT_OPTIONS }] },
       ]);
       fake = f;
 
@@ -798,19 +843,35 @@ describe("OS-129: role start follows the active models profile", () => {
         modelsPath,
         JSON.stringify({
           active: "antigravity",
-          profiles: { antigravity: { builder: { complex: "antigravity:gemini-4-neon" } } },
+          profiles: {
+            antigravity: {
+              routes: { "builder.complex": { chain: ["antigravity:gemini-4-neon"], effort: "low" } },
+            },
+          },
         }),
       );
       process.env.OB_MODELS_FILE = modelsPath;
-      const onProfile = await (await local()).run(["role", "start", "t", "architect"]);
-      expect(onProfile.code).toBe(0);
-      expect(f.launches[0]!.modelSelection).toEqual({ instanceId: "antigravity", model: "gemini-4-neon" });
-      expect(f.launches[0]!.modelSelection.options).toBeUndefined();
+      const h = await local();
+      for (const role of [...decisionRoles, "muse"]) {
+        expect((await h.run(["role", "start", "t", role])).code).toBe(0);
+        const launch = f.launches.at(-1)!;
+        expect(launch.clientRequestId).toMatch(new RegExp(`^ob-role-run-t-${role}-\\d+-[0-9a-z]+$`));
+        expect(launch).toStrictEqual({
+          projectId: "proj-0",
+          title: `t · ${role}`,
+          message: expect.any(String),
+          modelSelection: { instanceId: "antigravity", model: "gemini-4-neon" },
+          runtimeMode: "full-access",
+          workspaceStrategy: { type: "root" },
+          clientRequestId: expect.any(String),
+        });
+      }
+      expect(f.launches).toHaveLength(3);
 
       process.env.OB_MODELS_FILE = join(dir, "missing.jsonc");
       const fallback = await (await local()).run(["role", "start", "t", "architect"]);
       expect(fallback.code).toBe(0);
-      expect(f.launches[1]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-opus-5-5" });
+      expect(f.launches[3]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-opus-5-5" });
     } finally {
       if (saved === undefined) delete process.env.OB_MODELS_FILE;
       else process.env.OB_MODELS_FILE = saved;
