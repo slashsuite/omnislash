@@ -245,7 +245,7 @@ def record_exit():
 
 def drain_failure():
     stages = {}
-    for stage in ("moon-start", "preload", "worker", "observer-finish", "drain-enable", "callback", "waiting"):
+    for stage in ("moon-start", "preload", "worker", "observer-finish", "drain-enable", "callback", "waiting", "trace-failed"):
         try:
             with (out / ("stage-" + stage)).open("rb") as trace:
                 ticks = trace.read(144).splitlines()[:9]
@@ -380,7 +380,7 @@ finally:
 const drainStages = ["moon-start", "preload", "worker", "observer-finish", "drain-enable", "callback"];
 const drainReasons = ["fixture-failed", "start-failed", "control-start-exhausted", "early-signal", "early-exit",
   "poll-exhausted", "live-progress", "buffered-output", "exit-status", "completion-progress", "descendant-running"];
-const drainField = `(?:${[...drainStages, "waiting", "exit", "signal", "poll-exhausted"].join("|")}):[1-9]@[0-9]{1,5}ms`;
+const drainField = `(?:${[...drainStages, "waiting", "trace-failed", "exit", "signal", "poll-exhausted"].join("|")}):[1-9]@[0-9]{1,5}ms`;
 const drainLine = new RegExp(`^moon-drain reason=(?:${drainReasons.join("|")}) stages=(?:${drainField}(?:,${drainField}){0,9})?\\n$`);
 const safeDrainError = (error: string) => drainLine.exec(error)?.[0] === error ? error.trimEnd() : "invalid Moon drain diagnostic";
 
@@ -413,6 +413,7 @@ preload = ["./setup.ts", "${pg}/warm.ts"]`);
       const { OUT, GITHUB_STEP_SUMMARY } = process.env;
       const phase = "${phase}";
       const counts = new Map();
+      let trace = "clean";
       export function recordDrain(stage) {
         if (phase !== "drain") return;
         const count = counts.get(stage) ?? 0;
@@ -421,7 +422,13 @@ preload = ["./setup.ts", "${pg}/warm.ts"]`);
         try {
           const uptime = readFileSync("/proc/uptime", "utf8").split(" ")[0];
           appendFileSync(OUT + "/stage-" + stage, uptime + "\\n");
-        } catch {}
+          if (trace === "failed") {
+            writeFileSync(OUT + "/stage-trace-failed", uptime + "\\n");
+            trace = "recorded";
+          }
+        } catch {
+          if (trace === "clean") trace = "failed";
+        }
       }
       recordDrain("preload");
       console.error("buffered-marker");
