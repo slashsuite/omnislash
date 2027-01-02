@@ -105,8 +105,31 @@ fn issue(text: &str) -> bool {
             .is_none_or(|path| path.split('/').next().unwrap().len() <= 39)
 }
 
+fn eslint_directive(text: &str) -> bool {
+    static ESLINT: LazyLock<Regex> = LazyLock::new(|| {
+        let rule = r"[-a-z0-9@/._]+";
+        let severity = r"(?:[012]|off|warn|error)";
+        Regex::new(&format!(
+            r#"(?i)^eslint(?:-(?:disable(?:-next-line|-line)?|enable|env)\b|\s+\{{?\s*(?:{rule}|'{rule}'|"{rule}")\s*:\s*\[?\s*(?:{severity}|'{severity}'|"{severity}")(?:$|[\s,\]}}]))"#
+        )).unwrap()
+    });
+    let body = text.trim_start_matches(|c| whitespace(c) || c == '*');
+    if !body
+        .get(..6)
+        .is_some_and(|s| s.eq_ignore_ascii_case("eslint"))
+    {
+        return false;
+    }
+    let normalized = NEWLINE
+        .split(body)
+        .map(|line| line.trim_start_matches(whitespace).trim_start_matches('*'))
+        .collect::<Vec<_>>()
+        .join(" ");
+    ESLINT.is_match(&normalized)
+}
+
 fn documented(text: &str) -> bool {
-    if text.starts_with("**") || SUPPRESSION.is_match(text) {
+    if text.starts_with("**") || SUPPRESSION.is_match(text) || eslint_directive(text) {
         return false;
     }
     let lines = NEWLINE
@@ -154,6 +177,8 @@ fn directive(raw: &str, prefix: &str, header: bool, path: &Path) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Context {
     List,
+    Generic,
+    GenericMembers,
     Inline,
     Assertion,
     Other,
@@ -265,6 +290,24 @@ impl<'a> Visit<'a> for Positions<'a> {
             self.parents.push(Context::Inline);
             return;
         }
+        // Generic arguments admit member docs, without reopening other list positions.
+        if matches!(parent, Context::Generic | Context::GenericMembers) {
+            if parent == Context::GenericMembers {
+                self.docs.insert(node.span().start);
+            }
+            self.parents.push(match kind {
+                TSTypeLiteral => Context::GenericMembers,
+                TSTemplateLiteralType
+                | TemplateLiteral
+                | JSXElement
+                | JSXFragment
+                | TSAsExpression
+                | TSTypeAssertion
+                | TSSatisfiesExpression => Context::Inline,
+                _ => Context::Generic,
+            });
+            return;
+        }
         if (parent == Context::List && kind != Elision) || kind == TSThisParameter {
             self.docs.insert(node.span().start);
         }
@@ -295,11 +338,8 @@ impl<'a> Visit<'a> for Positions<'a> {
             | TSUnionType
             | TSIntersectionType
             | TSTypeParameterDeclaration => Context::List,
-            JSXElement
-            | JSXFragment
-            | TemplateLiteral
-            | TSTemplateLiteralType
-            | TSTypeParameterInstantiation => Context::Inline,
+            JSXElement | JSXFragment | TemplateLiteral | TSTemplateLiteralType => Context::Inline,
+            TSTypeParameterInstantiation => Context::Generic,
             TSAsExpression | TSTypeAssertion | TSSatisfiesExpression => Context::Assertion,
             _ => Context::Other,
         });
@@ -458,6 +498,7 @@ fn plan_fix(path: &Path, source: &str) -> Result<Option<String>, Vec<Finding>> {
                 CommentContent::Legal | CommentContent::JsdocLegal
             )
             || SUPPRESSION.is_match(raw)
+            || eslint_directive(c.content_span().source_text(source))
             || PRAGMA.is_match(raw)
         {
             return Err(vec![Finding {

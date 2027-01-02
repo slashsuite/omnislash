@@ -320,3 +320,29 @@ fn fix_refuses_excessive_depth_and_continues() {
         assert!(fs::read(dir.join("next.js")).unwrap().is_empty());
     }
 }
+
+#[test]
+fn directives_block_writes_while_generic_member_docs_survive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let member = "type T = Array<{\n/** Payload */\nx: number\n}>;\n";
+    fs::write(dir.join("member.ts"), format!("// remove\n{member}")).unwrap();
+    for directive in [
+        "/** eslint-disable */",
+        "// eslint-env browser",
+        "/* eslint no-console: 0 */",
+    ] {
+        let text = format!("// remove\n{directive}\nconst x = 1;");
+        fs::write(dir.join("unsafe.ts"), &text).unwrap();
+        let scan = failed(run(dir, &["unsafe.ts", "member.ts"]));
+        assert!(scan.contains("unsafe.ts:2:1:"));
+        assert!(!scan.contains("member.ts:3:"));
+        let fix = failed(run(dir, &["--fix", "unsafe.ts", "member.ts"]));
+        assert!(fix.contains("cannot safely remove"));
+        assert_eq!(fs::read_to_string(dir.join("unsafe.ts")).unwrap(), text);
+        assert_eq!(
+            fs::read_to_string(dir.join("member.ts")).unwrap(),
+            format!("\n{member}")
+        );
+    }
+}

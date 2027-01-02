@@ -35,6 +35,12 @@ Each edit uses a temporary file in the same directory and an atomic rename. The 
 
 Write meaningful JSDoc on separate lines before the code it documents. Ordinary prose, commented-out code, bare references, TODO-only blocks and suppression directives in documentation are rejected. A standalone HTTPS issue URL on github.com or gitlab.com is allowed. The checker recognizes only the specific compiler, test, reference and next-line lint directives covered by the tests.
 
+Inside generic type arguments, documentation can precede members of object type literals, including nested members. It cannot document a type argument itself, a tuple element, a union or intersection constituent, or a function parameter there. Inline comments inside assertions, JSX and templates remain restricted.
+
+The checker refuses to remove ESLint disable, enable, environment and rule directives. It looks for a leading directive after whitespace and documentation stars. For rule settings it recognizes a rule name followed by a colon and a severity (including the first value in an array). Documentation may mention ESLint later or describe a rule in prose.
+
+Deep nesting can exceed parser or comparison limits. The CLI was checked with nested parentheses at depth 32 in both builds, 256 in debug and 1,024 in release on Linux. These examples do not guarantee arbitrary input depth.
+
 ## Verify
 
 Install the rustfmt and clippy components for the same toolchain. Add `--offline` to Cargo builds once all dependencies are cached.

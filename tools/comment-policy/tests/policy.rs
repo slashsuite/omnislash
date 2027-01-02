@@ -470,3 +470,64 @@ fn fixes_byte_ranges_without_merging_tokens() {
         "#!/usr/bin/env bun\r\nconst s='😀//'; const t=`/* text */`; const re=/\\/\\//;\r\nlet x=1+ +2;\r\nconst el=<div>{ }</div>;"
     );
 }
+
+#[test]
+fn generic_arguments_only_admit_object_member_docs() {
+    for context in [
+        "type T = Array<{ @ x: string }>",
+        "useState<Array<{ @ value: number }>>()",
+        "new Map<string, { nested: { @ x: string } }>()",
+        "type T = Box<null | { @ run(): void }>",
+    ] {
+        cases("x.ts", &[&context.replace('@', "\n/** Payload */\n")], 0);
+    }
+    for context in [
+        "type T = Box<[ @ string]>",
+        "type T = Box<string & @ U>",
+        "type T = Box<( @ x: string) => void>",
+        "type T = Box<{ x: string | @ number }>",
+        "type T = Box<{ run( @ x: string): void }>",
+        "type T = Box< @ { x: string }>",
+        "v as Box<{ @ x: string }>",
+        "v satisfies Box<{ @ x: string }>",
+        "type T = Box<`x${{ @ x: string }}`>",
+        "const t = `x${f<Box<{ @ x: string }>>()}`",
+        "const el = <div>{f<Box<{ @ x: string }>>()}</div>",
+    ] {
+        cases("x.tsx", &[&context.replace('@', "\n/** Inline */\n")], 1);
+    }
+    cases("x.ts", &["type T = Box<{ /** Inline */ x: string }>"], 1);
+}
+
+#[test]
+fn eslint_directive_boundaries() {
+    for text in [
+        "eslint-disable",
+        "eslint-disable-line",
+        "ESLint-disable-next-line no-alert",
+        "\n *\n * ESLINT-enable",
+        "eslint-env browser",
+        "eslint no-console: 0",
+        "eslint {\n * no-console: [\n * 0] }",
+        "eslint { '@scope/plugin.rule_2': [\"WaRn\", {}] }",
+        "eslint \"a/b\": 'error'",
+        "eslint a:off",
+        "eslint a:1",
+        "eslint a: 2",
+    ] {
+        let source = format!("/** {text} */\nconst x = 1;");
+        cases("x.ts", &[&source], 1);
+        let errors = comment_policy::fix(Path::new("x.ts"), &source).unwrap_err();
+        assert!(errors[0].reason.contains("tool directive"));
+    }
+    for text in [
+        "ESLint rule: explains the shared config.",
+        "eslint a: 20",
+        "eslint a: warnings",
+        "eslint-enabled tooling",
+        "Example:\n * eslint-disable",
+        "Run eslint no-console: 0",
+    ] {
+        cases("x.ts", &[&format!("/** {text} */\nconst x = 1;")], 0);
+    }
+}
