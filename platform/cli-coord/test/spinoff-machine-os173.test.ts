@@ -1,7 +1,7 @@
-// OS-173: `moveSpinoff` moves a row by the spinoff machine's events, through the package's `applyMove`. There is
-// no table of its own left: every edge of SPINOFF_EDGES moves a row, a non-edge is refused by the machine as a
-// SpinoffTransitionRefused (a TransitionRefused, 409 on the API, exit 1 on the CLI), and the handoff's trail
-// entry names its event (driven through `ob spinoff handoff` in handoff-ci-2044.test.ts). Fresh SQLite file per test.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import type { Database } from "bun:sqlite";

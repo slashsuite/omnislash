@@ -1,4 +1,4 @@
-// OS-290 fixture: a working command plugin. Its command reads its own flags and the ctx, and maps errors.
+
 import { AppError, UsageError, definePlugin, pluginFlag } from "../../../src/plugin-api.ts";
 
 export default definePlugin({
@@ -17,7 +17,7 @@ export default definePlugin({
         boom: { type: "boolean" },
         misuse: { type: "boolean" },
         "touch-db": { type: "boolean" },
-        // The same name, type and letter as the core flag: shared, no warning.
+
         quiet: { type: "boolean", short: "q" },
       },
       handler: (ctx) => {

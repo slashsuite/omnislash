@@ -82,9 +82,9 @@ export const T3_DEFAULT_RUNTIME_MODE = "full-access";
 /** How long a mirrored agent row lives without a refresh: the same 15m every launcher stamps. */
 export const T3_AGENT_TTL_S = 900;
 
-// ---------------------------------------------------------------------------
-// The seam — one interface, one fake in tests, `T3Client.connected()` in production
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface T3Seam {
   projects(): Promise<T3Project[]>;
@@ -168,8 +168,8 @@ export async function connectedT3Seam(signal?: AbortSignal): Promise<T3Seam> {
         ...(opts?.view === undefined ? {} : { view: opts.view }),
       }, signal),
     launch: (input) => client.launch(input),
-    // A re-pin of a pinned thread is a no-op, not an error (checked live 2026-11-17, OB-2251: pin, pin, unpin
-    // on a builder thread all answered with a sequence), so every bind can pin without reading first.
+
+
     pin: async (threadId) => {
       await client.organize(threadId, "pin");
     },
@@ -215,9 +215,9 @@ export async function t3Seam(signal?: AbortSignal): Promise<T3Seam> {
   return t3SeamOverride.get() ?? (await connectedT3Seam(signal));
 }
 
-// ---------------------------------------------------------------------------
-// Naming — what ob titles a thread, and the retry key it sends
-// ---------------------------------------------------------------------------
+
+
+
 
 /**
  * The retry key ob sends with a launch, derived from the row id so it is STABLE across every retry of
@@ -247,8 +247,8 @@ function shortTicketTitle(ticketRef: string, title: string | null | undefined): 
   const ref = ticketRef.trim().replace(/^#/, "");
   if (ref) {
     const bare = s.startsWith("#") ? s.slice(1) : s;
-    // A title that begins with the ref: '1143: fix it', '1143 fix it'. It must be the WHOLE ref — so
-    // '11431 not this ticket' is left alone — and what follows it must be a separator, or nothing.
+
+
     if (bare.startsWith(ref)) {
       const rest = bare.slice(ref.length);
       if (rest === "" || REF_SEPARATOR.test(rest)) s = rest.replace(REF_SEPARATOR, "").trim();
@@ -285,7 +285,7 @@ export function builderThreadTitle(ticketRef: string, branch: string, ticketTitl
  * agent is waiting. Idempotent, and it never touches the rest of the title. Pure.
  */
 export function titleWithNeedsYou(title: string, status: string | null | undefined): string {
-  // The lease marker run (OB-2153 `⏳`, OB-2169 `🔒`) stays in front: this function only moves its own marker, behind it.
+
   const lease = LEASE_MARKER_RUN.exec(title)?.[0] ?? "";
   const bare = title.slice(lease.length).replace(new RegExp(`^${NEEDS_YOU_MARKER}\\s*`, "u"), "");
   return `${lease}${status === "needs-human" ? `${NEEDS_YOU_MARKER} ${bare}` : bare}`;
@@ -358,13 +358,13 @@ export function isTeamRoleTitle(title: string): boolean {
   return head !== "" && !/^([A-Z]{2,4}-)?\d+( · |$)/.test(head);
 }
 
-// ---------------------------------------------------------------------------
-// Resolution — the project, the model, the runtime mode
-// ---------------------------------------------------------------------------
+
+
+
 
 /** A path as the filesystem really spells it, so two spellings of one checkout compare equal. Pure-ish. */
 export function canonicalPath(p: string): string {
-  // Trailing slashes are not part of the name: `/r/x/` and `/r/x` are one checkout, and the root stays `/`.
+
   const trimmed = p.replace(/\/+$/, "") || (p.startsWith("/") ? "/" : p);
   try {
     return realpathSync(trimmed);
@@ -388,7 +388,7 @@ export function worktreeRepoOf(path: string): string | null {
     try {
       if (existsSync(join(sibling, ".git"))) return sibling;
     } catch {
-      // fall through to git's own record
+
     }
   }
   return linkedWorktreeRepoOf(path);
@@ -446,9 +446,9 @@ export interface ModelResolution {
   unusable?: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// The complexity tier — which model a builder runs on (1480)
-// ---------------------------------------------------------------------------
+
+
+
 
 /**
  * The tiers an architect rates a dispatch with (`ob spinoff <ref> --tier …`, 1480). Every build used to run on
@@ -456,7 +456,7 @@ export interface ModelResolution {
  * costs. The tier picks the model instead; the architect's rubric for it lives in the ob-architect skill.
  */
 export { SPINOFF_TIERS, splitTierModel, type SpinoffTier };
-// OS-145: the tier defaults and the setting parser moved to models-file.ts, which the route resolver shares.
+
 export { DEFAULT_TIER_MODELS, isSpinoffTier, parseTierModels } from "../models-file.ts";
 
 /** A dispatch that names no tier runs on this one: forgetting to rate costs Sonnet, not Opus. */
@@ -547,12 +547,12 @@ export function rowComplexity(row: { complexity?: number | null; tier?: string |
   if (row.complexity !== null && row.complexity !== undefined) {
     throw new T3Error("refused", `the row's complexity '${row.complexity}' is not a score 1-10`, "re-dispatch with --complexity <1-10>");
   }
-  return TIER_COMPLEXITY[rowTier(row.tier)]; // rowTier refuses the unknown tier by name
+  return TIER_COMPLEXITY[rowTier(row.tier)];
 }
 
-// ---------------------------------------------------------------------------
-// The reasoning level — how hard a builder thinks on the model the tier picked (OB-1815)
-// ---------------------------------------------------------------------------
+
+
+
 
 /**
  * The levels `--effort` accepts. The five a Claude model lists as its real levels: T3 also lists
@@ -606,7 +606,7 @@ function effortFor(model: T3ProviderModel | undefined, modelId: string, requeste
     return { resolution: null, error: `model '${modelId}' lists no effort, variant or reasoningEffort option, so --effort ${requested} cannot be applied` };
   }
   if (!option.values.includes(requested)) {
-    // Only the levels --effort accepts: T3 also lists `ultrathink` (a prompt word) and `ultracode`, which the flag refuses.
+
     const usable = option.values.filter(isSpinoffEffort);
     return { resolution: null, error: `model '${modelId}' does not list ${option.id} '${requested}' — it lists ${usable.length > 0 ? usable.join(", ") : "none --effort takes"}` };
   }
@@ -737,9 +737,9 @@ export function runtimeModeForTicket(repoPath: string, ticketRef: string): strin
   }
 }
 
-// ---------------------------------------------------------------------------
-// Launch — find the thread this row already owns, else open one
-// ---------------------------------------------------------------------------
+
+
+
 
 /** The row fields a T3 launch reads. Structural, so the spinoff row satisfies it as it is. */
 export interface T3DispatchRow {
@@ -821,9 +821,9 @@ async function* worktreeThreads(
       ...(cursor === undefined ? {} : { cursor }),
     });
     for (const summary of listed.threads) {
-      // OS-203: each header read is the one scan cost that grows with T3's load (about 4ms idle, up to 135ms
-      // under a read burst), so read only a thread that can be this row's (T3 leaves subagents out), titled
-      // with the ref as a whole token (T3's titleContains is a substring, so "OS-20" also lists every "OS-203").
+
+
+
       if (!namesRef(summary.title)) continue;
       const thread = await readThreadHeader(seam, summary.threadId);
       if (thread.worktreePath && canonicalPath(thread.worktreePath) === want) yield thread;
@@ -876,7 +876,7 @@ export async function threadForRow(
 ): Promise<{ threadId: string; runId: string | null } | null> {
   const project = t3ProjectFor(await seam.projects(), repoPath);
   if (!project) throw new T3Error("refused", `no T3 project is registered for ${repoPath}`, `register the checkout as a T3 project (\`t3 project add ${repoPath}\`)`);
-  // A live thread wins over a settled one.
+
   const thread = (await findThreadForWorktree(seam, project.id, row)) ?? (await newestSettledThreadForRow(seam, project.id, row));
   return thread ? { threadId: thread.threadId, runId: thread.activeRunId ?? thread.latestRunId } : null;
 }
@@ -900,7 +900,7 @@ export function titleNamesRef(ticketRef: string): (title: string) => boolean {
 async function capabilitiesWithModel(seam: T3Seam, project: T3Project, tierModel: string): Promise<T3Capabilities> {
   const caps = await seam.capabilities();
   const split = splitTierModel(tierModel);
-  if (!split) return caps; // malformed: modelSelectionFor refuses it by name
+  if (!split) return caps;
   const instanceId = split.providerInstanceId ?? project.defaultModelSelection?.instanceId;
   const model = split.model;
   if (!instanceId) return caps;
@@ -935,7 +935,7 @@ export async function resolveModelAndEffort(
   const caps = await capabilitiesWithModel(seam, project, bandModel);
   const model = modelSelectionFor(project, caps, bandModel, asked ? "--model" : undefined);
   if (!model.selection) {
-    // Two different remedies: a band model T3 cannot serve is ob's config; everything else is the T3 project's.
+
     const remedy = asked && model.unusable
       ? `re-dispatch with a --model on a provider T3 can use (\`<provider>:<model>\`, as \`ob models show\` names them), or without --model`
       : model.tierConfig && asked
@@ -1027,7 +1027,7 @@ export async function refuseUnusableEffort(
   model?: string,
 ): Promise<void> {
   const models = model ? withModelAt(bandModels, complexity, model) : bandModels;
-  // OB-2107: Opus above its default needs his ask, checked before T3 is asked anything.
+
   refuseOpusHigh(models, complexity, effort, opusHighAsk);
   const project = await refuseUnregisteredT3Project(seam, repoPath);
   const resolved = await resolveModelAndEffort(seam, project, complexity, models, effort, model ?? null);
@@ -1069,7 +1069,7 @@ export function spinoffLaunchPlan(input: {
       ...(input.options ? { options: input.options } : {}),
     },
     runtimeMode: input.runtimeMode,
-    // T3 binds the worktree ob made; ob never asks T3 to create one (map decision #4).
+
     workspaceStrategy: { type: "existing_worktree", worktreePath: row.worktree, branch: row.branch },
     clientRequestId: clientRequestIdFor(row.id),
   };
@@ -1105,17 +1105,17 @@ export async function launchT3Spinoff(
       `register the checkout as a T3 project (\`t3 project add ${repoPath}\`)`,
     );
   }
-  // OB-1991: a trial leg launches on the trial's model for its leg, whatever the band (or a profile) says.
-  // OS-132: a row that named --model launches on it the same way, for this row only; the profile is untouched.
+
+
   const asked = row.model_ask ?? null;
   const override = row.trial_model ?? asked;
   const models = override ? withModelAt(tierModels, complexity, override) : tierModels;
   const own = rowEffort(row.effort);
-  // OS-132: a route's effort was set for the band's model, so a --model row with no --effort runs at its model's default.
+
   const routeEffort = own === undefined && !asked && row.route_effort && isSpinoffEffort(row.route_effort) ? row.route_effort : undefined;
   let resolved = await resolveModelAndEffort(seam, project, complexity, models, own ?? routeEffort, asked);
   if ("refusal" in resolved && routeEffort !== undefined) {
-    // OS-145: the route's effort is a preference across its chain; a model that does not take it runs at its default.
+
     const plain = await resolveModelAndEffort(seam, project, complexity, models, undefined, asked);
     if (!("refusal" in plain)) {
       warn(`  ↳ ${row.ticket_ref}: ${modelForComplexity(models, complexity)} does not take the route's effort ${routeEffort}; it runs at its default`);
@@ -1136,10 +1136,10 @@ export async function launchT3Spinoff(
   const stamp = model.stamp ?? model.selection.model;
   const providerDiffers = !!existing?.providerInstanceId && existing.providerInstanceId !== model.selection.instanceId;
   if (existing && ((existing.model && existing.model !== model.selection.model) || providerDiffers)) {
-    // A RE-DISPATCH AT ANOTHER TIER (1480): the worktree already has an unsettled thread on a different
-    // model — typically a Haiku build that stalled, relaunched with --tier medium|complex. Adopting it
-    // would silently keep the old model; opening a second would put two agents in one checkout. Neither:
-    // say which thread is in the way and let the human settle it.
+
+
+
+
     const onModel = providerDiffers ? `${existing.providerInstanceId}:${existing.model}` : existing.model;
     throw new T3Error(
       "refused",
@@ -1148,8 +1148,8 @@ export async function launchT3Spinoff(
     );
   }
   if (existing) {
-    // ADOPTED: a previous drain opened this thread and died before the stamp (or a human opened one on
-    // the same worktree). The row records what already exists; nothing new is created.
+
+
     warn(`  ↳ ${row.ticket_ref} already has a T3 thread on ${row.worktree} — adopting ${existing.threadId}`);
     if (rowEffort(row.effort) !== undefined) warn(`  ↳ --effort ${row.effort} cannot be confirmed: T3 does not report the effort an adopted thread was opened with`);
     return {
@@ -1157,7 +1157,7 @@ export async function launchT3Spinoff(
       runId: existing.activeRunId ?? existing.latestRunId,
       adopted: true,
       model: existing.model ? (model.stamp ? `${existing.providerInstanceId}:${existing.model}` : existing.model) : stamp,
-      // The adopted thread runs at its own effort, whatever the row asked for: say so rather than stamp a level it never got.
+
       effort: "default (adopted thread's own)",
     };
   }
@@ -1177,9 +1177,9 @@ export async function launchT3Spinoff(
   try {
     result = await seam.launch(plan);
   } catch (err) {
-    // OS-203: a launch that timed out may still have opened the thread (T3 slow, not down). Look once
-    // more by worktree before calling it failed: a found thread is this launch's, and stamping the row
-    // failed would orphan a running builder and let the next drain open a second one in the same checkout.
+
+
+
     if (!isT3Timeout(err)) throw err;
     const opened = await findThreadForWorktree(seam, project.id, row).catch(() => null);
     if (!opened) throw err;
@@ -1189,9 +1189,9 @@ export async function launchT3Spinoff(
   return { threadId: result.threadId, verifiedId: result.threadId, runId: result.runId ?? null, adopted: false, model: stamp, effort: effort.stamp };
 }
 
-// ---------------------------------------------------------------------------
-// Team threads (OB-2255): one per role per team, tracked by thread id
-// ---------------------------------------------------------------------------
+
+
+
 
 /**
  * A role run's thread is long-lived, so T3's inactivity sweep must not settle it. Builders keep the
@@ -1287,9 +1287,9 @@ export async function readTeamThread(seam: T3Seam, threadId: string): Promise<Te
   }
 }
 
-// ---------------------------------------------------------------------------
-// The run-state mirror — T3's vocabulary onto the agent row
-// ---------------------------------------------------------------------------
+
+
+
 
 /**
  * The agent row's `run` value for a thread, in T3's own words — or null when the status is one this build
@@ -1557,15 +1557,15 @@ export async function mirrorT3Runs(rows: T3MirrorRow[], registry: AgentRegistry,
       skipped.push({ ticket: row.ticket, reason: `T3 reports unknown thread status '${thread.status}'` });
       continue;
     }
-    // 1189: the RUN field, not `status`. The row's own workflow word belongs to the agent, and the mirror
-    // must not touch it — that is what lets `run = failed` sit beside `status = working` and say "the run
-    // died and the agent never reported back".
+
+
+
     let written: boolean;
     try {
       written = await registry.setRun(row.agentId, status);
     } catch (err) {
-      // A refused write (an API host older than `set-run`, a store error) is reported per row, like a read
-      // failure, so the rest of the sweep still runs.
+
+
       skipped.push({ ticket: row.ticket, reason: `run not written for '${row.agentId}': ${(err as Error).message}` });
       continue;
     }
@@ -1623,15 +1623,15 @@ export async function reconcileT3Runs(db: Database | Store, seam?: T3Seam): Prom
     registry,
     seam,
   );
-  // OB-1710: the architect half. Architect rows have no spinoff row, so they are read from the registry.
+
   const cleared = await clearTeamNeedsHuman(await listAgents(s, { includeExpired: true }), registry, seam);
   for (const skip of cleared.skipped) mirror.skipped.push({ ticket: skip.id, reason: skip.reason });
   return mirror;
 }
 
-// ---------------------------------------------------------------------------
-// Settle on close — the thread a closed ticket leaves behind
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface T3SettleOutcome {
   ticket: string;
@@ -1738,8 +1738,8 @@ export function renderSettleOutcome(outcome: T3SettleOutcome): { line: string; w
   if (outcome.settled) {
     return { line: `  t3 thread ${outcome.threadId} settled`, warning: false };
   }
-  // The attempt count is in the line on purpose: a warning that took two minutes to earn must not read
-  // like the one-shot refusal it replaces. One ask keeps the old sentence, byte for byte.
+
+
   const tried = outcome.attempts > 1 ? ` after ${outcome.attempts} attempts` : "";
   return {
     line: `t3: ${outcome.ticket} closed, but thread ${outcome.threadId} was NOT settled${tried}: ${outcome.error} (it auto-settles in 3 days)`,
@@ -1825,7 +1825,7 @@ export async function unjoinedSettleWarning(db: Database | Store, itemId: string
   const rows = (await s.q
     .select({ t3_thread_id: s.t.spinoff.t3_thread_id })
     .from(s.t.spinoff)) as Array<{ t3_thread_id: string | null }>;
-  if (!rows.some((r) => r.t3_thread_id)) return null; // nothing was ever launched here: silence is the answer
+  if (!rows.some((r) => r.t3_thread_id)) return null;
   try {
     return unjoinedSettleLine(itemId, itemDispatchRefs((await getItem(db, itemId)) ?? { id: itemId }), true);
   } catch (err) {
@@ -1833,9 +1833,9 @@ export async function unjoinedSettleWarning(db: Database | Store, itemId: string
   }
 }
 
-// ---------------------------------------------------------------------------
-// The cleanup guard — a worktree whose thread is mid-run
-// ---------------------------------------------------------------------------
+
+
+
 
 /**
  * Why a thread makes its worktree untouchable, or null when it does not. A LIVE RUN is one in flight: an
@@ -1909,33 +1909,33 @@ export function storeT3HoldProbe(db: Database | Store): (worktreePath: string) =
   return (worktreePath) => t3WorktreeHold(db, worktreePath);
 }
 
-// ---------------------------------------------------------------------------
-// The readying note, and the land reply (1133)
-//
-// Two writes into threads ob did not open a run on, and neither is a gate:
-//
-//   * `ob spinoff handoff` tells the ARCHITECT thread that a builder is waiting for one. That handoff
-//     used to be a human pasting a note, and the note carried facts no gate can see — what was proven
-//     live, what land time still owes, the review result. So it is COMPOSED here, from facts ob already
-//     holds, and anything ob cannot know is printed as unreported rather than filled in.
-//   * `ob close` (the land) tells the BUILDER's thread the sentence it otherwise has to infer: landed in
-//     <sha>, thread settled. It rides beside the settle 1120 already does.
-//
-// Both are notifications. The verdict stays on the spinoff row (omnibus: the `State:` line in git), read by
-// `ob spinoff gateable` and ob-land — nothing here parses a thread for landability (the map settled that on 2026-10-17). A send
-// that fails is a loud, named warning and never a rollback of the stamp or the close.
-//
-// Idempotence is the `clientRequestId`, which `t3_thread_send` really does declare (unlike
-// `t3_thread_launch`): the ready note's key carries the row AND the branch's head SHA (OB-1805), so a
-// handoff twice on one commit sends one note while a new commit — including an amended, force-pushed one
-// after a send-back — sends a second, different one. (It used to key on the `State:` line, and a send-back
-// fix that kept `State: landable` sent the SAME key: T3 dropped it and still answered `queued`.)
-//
-// T3 DOES NOT SAY WHEN IT DEDUPLICATES (probed live 2026-11-05, OB-1805): a second `t3_thread_send` with
-// the same `clientRequestId` returns the SAME `messageId`/`runId`/`status: queued`/`delivery: queued` as
-// the first, with no duplicate flag. So ob can never print "told" on the strength of the answer; it says
-// the note was queued, at which commit, and that one note is sent per commit.
-// ---------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Everything the readying note is composed from. Every field is a fact ob holds; none is re-typed. */
 export interface ReadyNoteFacts {
@@ -2058,7 +2058,7 @@ export function readyingNote(facts: ReadyNoteFacts): string {
       ? "(unreported — the row captured no base commit)"
       : `${facts.commitsAhead} ahead of the base commit`;
   const gate = facts.builderNote?.trim();
-  // OS-211: a run with no commit past main has no PR: its answer is the builder's note, and closing is the land.
+
   const ending = facts.nothingToMerge
     ? [
         "The branch has no commit past main and no PR: nothing to gate or merge. The work is the builder's note",
@@ -2255,7 +2255,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
   const { row } = input;
   const skipped = (reason: string): ReadyNoteOutcome => ({ ticket: row.ticket_ref, threadId: null, outcome: "skipped", reason });
 
-  // A headless row has no thread anywhere: nothing to send, and no credential read to find that out.
+
   if (input.answerId === undefined && input.launcher !== T3_LAUNCHER) {
     return skipped(`${row.ticket_ref} ran under the ${input.launcher ?? "unknown"} launcher, so there is no sentinel thread to tell`);
   }
@@ -2264,7 +2264,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
   if (route.kind === "skip") return skipped(route.reason);
   if (route.kind === "failed") return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: route.reason };
 
-  // Composed before the thread is looked up, so the role's inbox gets the note even when no thread is bound now.
+
   const composedAt = new Date().toISOString();
   const note = input.spike
     ? spikeAnsweredNote({
@@ -2295,13 +2295,13 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
     ? readyNoteRequestId(row.id, input.headSha ?? null, input.state)
     : `${SPIKE_ANSWER_PREFIX}${row.id}-${input.answerId}`;
 
-  // One queued send to a known thread, with one retry: the team sentinel's bound thread and a dispatcher's thread alike.
+
   const sendTo = async (threadId: string, who: string): Promise<ReadyNoteOutcome> => {
-    // `permanent` is a missing, expired or rejected credential: a retry 5 s later cannot fix it, so it is not tried.
+
     let permanent = false;
     const isPermanent = (err: unknown): boolean =>
       err instanceof T3Error && (err.kind === "credential_missing" || err.kind === "credential_expired" || err.kind === "credential_rejected");
-    // One try: the reason it failed, or null when T3 took the note.
+
     const attempt = async (): Promise<string | null> => {
       let seam: T3Seam;
       try {
@@ -2311,8 +2311,8 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         return t3Reason(`T3 is unreachable, so ${who} was not told`, err);
       }
       try {
-        // `queue`, never `steer`: an architect mid-turn finishes its turn before this lands, and the human act
-        // (`ob spinoff handoff`) is the first cause: nothing here can wake an architect on its own.
+
+
         await seam.send({ threadId, message: note, mode: "queue", clientRequestId });
         return null;
       } catch (err) {
@@ -2320,9 +2320,9 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         return t3Reason(`T3 refused the readying note (thread ${threadId})`, err);
       }
     };
-    // OB-2172: one retry after a short wait. The SAME request id, so a first send that did arrive is not
-    // delivered twice (T3 sends one note per key, OB-1805). A second failure is returned for the caller to
-    // record on the row (`note_error`), where `ob spinoff gateable` and `show` print it.
+
+
+
     let reason = await attempt();
     if (reason !== null && !permanent) {
       await (input.sleep ?? defaultSleep)(readyNoteRetryMs);
@@ -2332,7 +2332,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
     return { ticket: row.ticket_ref, threadId, outcome: "sent", reason: null, headSha: input.headSha ?? null, repeat: input.repeat === true };
   };
 
-  // A dispatcher's thread is told directly: no team inbox, no role run, no registry read.
+
   if (route.kind === "thread") return sendTo(route.threadId, route.label);
 
   const target = route.target;
@@ -2351,9 +2351,9 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
       try {
         d = await once();
       } catch (err) {
-        // OB-2172's one retry: a credential problem cannot clear in 5 s; anything else may. Messages T3 took are already
-        // marked read, so the retry sends only the rest, under the same request ids.
-        // Only a T3 error is retried: a refusal from the run's start (an AppError) would only refuse again.
+
+
+
         const permanent = !(err instanceof T3Error) || err.kind === "credential_missing" || err.kind === "credential_expired" || err.kind === "credential_rejected";
         if (permanent) throw err;
         await (input.sleep ?? defaultSleep)(readyNoteRetryMs);
@@ -2361,8 +2361,8 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
       }
       if (d.kind === "other-host" || d.kind === "other-machine" || d.kind === "held" || d.kind === "missing") return skipped(`${label}: ${renderDelivery(d)}`);
       if (d.kind === "started" && d.auto_settle_warning) warn(d.auto_settle_warning);
-      // `idle` is a handoff already read by a run (stored on an earlier handoff, delivered then or by a later send): it
-      // reached the role, so it counts as sent and clears any note failure the row still records.
+
+
       if (d.kind === "idle") {
         return { ticket: row.ticket_ref, threadId: null, outcome: "sent", reason: null, via: `${label}: nothing unread to deliver; this handoff was already given to its run` };
       }
@@ -2380,7 +2380,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
     }
   }
 
-  // The note reaches a role only through its inbox and its open run: a note that could not be stored is not delivered.
+
   const why = !role ? `${target.agentId} is not a team role` : !stored ? `the ${target.label} inbox did not take it` : "nothing here can start the role's run";
   return { ...(input.answerId !== undefined ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
 }
@@ -2459,10 +2459,10 @@ export interface StaleReadyNotesInput {
 export async function dropQueuedReadyNotes(input: StaleReadyNotesInput): Promise<StaleReadyNoteOutcome[]> {
   const rows = input.rows.filter((row) => row.launcher === T3_LAUNCHER);
   if (rows.length === 0) return [];
-  // Group by repo first: one architect per repo, and the ticket refs are what the note's own first line
-  // carries. `worktreeRepoOf` needs the sibling checkout to exist; the row's own `repo` is the fallback the
-  // announce path uses, and a row that has neither is its own repo.
-  // An owner row's dispatch is the same for every row of a repo; a user's row is grouped with its own thread.
+
+
+
+
   const byRepo = new Map<string, { repo: string; dispatch: HandoffDispatch; tickets: string[] }>();
   for (const row of rows) {
     const repo = worktreeRepoOf(row.worktree) ?? row.repo ?? row.worktree;
@@ -2485,7 +2485,7 @@ export async function dropQueuedReadyNotes(input: StaleReadyNotesInput): Promise
       out.push({ ...base, outcome: "failed", reason: `could not resolve the team thread for ${repo}: ${(err as Error).message}` });
       continue;
     }
-    // A user's row with no thread never had its note sent, so none is held.
+
     if (route.kind === "skip" || route.kind === "failed") {
       out.push({ ...base, outcome: route.kind === "skip" || dispatch.by ? "skipped" : "failed", reason: route.reason });
       continue;
@@ -2525,9 +2525,9 @@ export async function dropQueuedReadyNotes(input: StaleReadyNotesInput): Promise
         await seam.queueCancel(threadId, message.queuedRunId);
         cancelled++;
       }
-      // A read that ran out of pages is `partial`, never `none` — AND that stands even when something was
-      // withdrawn from the pages it did see: unseen pages may hold another note, so a cancellation must not
-      // silence the fact that the scan was bounded.
+
+
+
       if (!held.complete) {
         out.push({
           ...base,
@@ -2686,12 +2686,12 @@ export async function servingSpinoffRows(
     .select({
       id: s.t.spinoff.id,
       ticket_ref: s.t.spinoff.ticket_ref,
-      // `item_id` is read because it is the row's own half of the identity (1163): the join is not a string
-      // match, so a projection that dropped it would silently unbind every row the identity column exists for.
+
+
       item_id: s.t.spinoff.item_id,
       worktree: s.t.spinoff.worktree,
-      // 1205: the row's repo and launcher, so the close resolves the ARCHITECT for it exactly as the announce
-      // path does (`worktreeRepoOf` first, the repo as the fallback) and skips a row that never announced.
+
+
       repo: s.t.spinoff.repo,
       launcher: s.t.spinoff.launcher,
       t3_thread_id: s.t.spinoff.t3_thread_id,
@@ -2809,8 +2809,8 @@ export async function replyLandedToBuilders(
         break;
       }
     }
-    // OB-1826: a closed spike merged nothing, so it is told it is closed, never that it landed.
-    // A demo ended by demo-done merged nothing either: it is told it ended, like a spike.
+
+
     const kind = closeKind(row);
     const spike = kind !== "land";
     const sha = spike ? null : (opts.landShaFor?.(row) ?? null);
@@ -2821,8 +2821,8 @@ export async function replyLandedToBuilders(
       out.push({ ticket: ticketRef, rowId: row.id, threadId, outcome: "failed", waited: false, reason: t3Reason(`T3 refused the land reply (thread ${threadId})`, err) });
       continue;
     }
-    // The note landed; the wait is only so the settle that follows can stick. A refused wait is not a
-    // refused reply, so it never turns a `sent` into a `failed`.
+
+
     let waited = false;
     try {
       waited = !(await seam.wait(threadId, waitMs)).timedOut;
@@ -2831,7 +2831,7 @@ export async function replyLandedToBuilders(
     }
     out.push({ ticket: ticketRef, rowId: row.id, threadId, outcome: "sent", waited, reason: null, spike });
   }
-  // A seam that could not be built fails every row still owed a reply, named once per row.
+
   if (seamError) {
     for (const row of rows) {
       if (!row.t3_thread_id) continue;
@@ -2846,8 +2846,8 @@ export async function replyLandedToBuilders(
 export function renderReadyNoteOutcome(outcome: ReadyNoteOutcome): { line: string; warning: boolean } {
   const rendered = renderReadyNoteLine(outcome);
   if (!outcome.recordError) return rendered;
-  // OB-2172: a failure that could not be recorded is a second warning (gateable and show will not show it). A
-  // delivered note whose old record could not be cleared is only named: the architect was told, so it is not exit 1.
+
+
   if (outcome.outcome === "failed") {
     return { line: `${rendered.line}\nwarning: could not record the failure on the row (note_error): ${outcome.recordError}`, warning: true };
   }
@@ -2857,7 +2857,7 @@ export function renderReadyNoteOutcome(outcome: ReadyNoteOutcome): { line: strin
 function renderReadyNoteLine(outcome: ReadyNoteOutcome): { line: string; warning: boolean } {
   if (outcome.outcome === "sent" && outcome.via) return { line: `  note:      ${outcome.via}`, warning: false };
   if (outcome.outcome === "sent") {
-    // OB-1805: T3 answers a deduplicated send exactly like a fresh one, so "told" is a claim ob cannot make.
+
     const at = outcome.headSha ? ` for ${outcome.headSha.slice(0, 7)}` : "";
     const caveat = outcome.repeat
       ? `this row was already handed off, so if ${outcome.headSha ? outcome.headSha.slice(0, 7) : "this commit"} was announced before, T3 dropped this note as a duplicate without saying (push a new commit and hand off again to send a new one)`
@@ -2900,20 +2900,20 @@ export function checkoutRootOf(cwd: string = process.cwd()): string | null {
 export function splitOwnRows<R extends { worktree: string; status?: string | null; error?: string | null; t3_thread_id?: string | null }>(
   rows: R[],
   here: string | null,
-  // The thread this shell runs in is the close's own too, wherever its cwd is: demo-done leaves the worktree
-  // it removes, and a land reply queued to the thread that waits on it only times out.
+
+
   thread: string | null = process.env.T3CODE_THREAD_ID?.trim() || null,
 ): { own: R[]; others: R[]; retired: R[] } {
   const own: R[] = [];
   const others: R[] = [];
   const retired: R[] = [];
   for (const row of rows) {
-    // OB-1685: a `failed` row (an abandoned spinoff, or a launch that failed) was settled when it was retired.
-    // A later `ob close` on its ticket must not tell that thread it landed (the note starts a turn and
-    // re-activates it) or settle it a second time: the close marks only landable rows `landed`, and the
-    // notify follows the same line. Its readying note is still withdrawn, which reads `rows`, not `others`.
-    // OB-1826: a closed spike is `failed` too, but its thread is still running and is the close's to settle.
-    // A demo ended by demo-done is the same: its thread is still open and is the close's to settle.
+
+
+
+
+
+
     const ended = { status: row.status ?? "", error: row.error ?? null };
     if (row.status === "failed" && !isSpikeEnd(ended) && !isDemoEnd(ended)) retired.push(row);
     else if ((here && canonicalPath(row.worktree) === here) || (thread !== null && row.t3_thread_id === thread)) own.push(row);

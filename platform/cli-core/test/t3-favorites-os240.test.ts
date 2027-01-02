@@ -1,5 +1,5 @@
-// OS-240: `ob models sync-favorites` reads T3's favourite models on this machine and stores them on the server,
-// where the dashboard's Models page reads them as its model dropdowns' options.
+
+
 
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

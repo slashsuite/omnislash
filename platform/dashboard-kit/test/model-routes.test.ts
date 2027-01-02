@@ -1,6 +1,6 @@
-// OS-146: the Models page's one write path. The same-origin guard runs before the store is opened, the
-// TLS-or-loopback gate refuses a cleartext LAN request with nothing stored, and a value model-routes.ts rejects
-// comes back as its own message with nothing stored.
+
+
+
 import { describe, expect, test, spyOn } from "bun:test";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";

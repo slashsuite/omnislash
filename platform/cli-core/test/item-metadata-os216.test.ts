@@ -1,10 +1,10 @@
-// OS-216: ob's item metadata is complete and honest.
-// - `ob tags` lists every tag in use with its count, and `list --json` carries each item's tags.
-// - A ticket that blocks a higher one ranks at that priority, down the whole chain; its stored priority stays.
-// - `ob overnight decide --at` dates a decision, and `ob overnight backfill` dates the wayfinder imports by night.
-//
-// The local half runs on a throwaway SQLite store through `runCli`; the API half sends the CLI's own requests through
-// `createObApi` on a leased local Postgres (no network, no live database) and must print the same lines.
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
@@ -41,7 +41,7 @@ const node = (id: string, priority: number | null, status = "open"): PriorityNod
 });
 
 describe("computeRaises (OS-216)", () => {
-  // urgent=1, high=2, medium=3, low=4, critical=6
+
   test("critical outranks urgent; a lower blocked item raises nothing", () => {
     const r = computeRaises([node("a", 1), node("b", 6), node("x", 2), node("y", 4)], [{ from: "a", to: "b" }, { from: "x", to: "y" }], null);
     expect(r.get("a")?.priority).toBe(6);
@@ -69,7 +69,7 @@ async function script(run: Run): Promise<string[]> {
   const log: string[] = [];
   const step = async (args: string[]) => {
     const r = await run(args);
-    // `show --json` has always had a different shape locally (task detail, prs, valid_next); its fields are asserted instead.
+
     if (args[0] === "show" && args.includes("--json")) return r;
     log.push(`${args.join(" ")} => ${r.code}\n${stable(r.out)}${stable(r.err)}`);
     return r;
@@ -82,11 +82,11 @@ async function script(run: Run): Promise<string[]> {
   await addProject(ok, "alpha", "--kind", "side", "--key", "AL");
   await addProject(ok, "beta", "--kind", "side", "--key", "BE");
 
-  // --- tags ---
-  await ok(["add", "Low ticket", "--project", "alpha", "--priority", "low", "--tag", "backend", "--tag", "rework"]); // AL-1
-  await ok(["add", "High ticket", "--project", "alpha", "--priority", "high", "--tag", "backend"]); // AL-2
-  await ok(["add", "Medium middle", "--project", "alpha", "--priority", "medium"]); // AL-3
-  await ok(["add", "Beta thing", "--project", "beta", "--tag", "frontend", "--tag", "backend"]); // BE-1
+
+  await ok(["add", "Low ticket", "--project", "alpha", "--priority", "low", "--tag", "backend", "--tag", "rework"]);
+  await ok(["add", "High ticket", "--project", "alpha", "--priority", "high", "--tag", "backend"]);
+  await ok(["add", "Medium middle", "--project", "alpha", "--priority", "medium"]);
+  await ok(["add", "Beta thing", "--project", "beta", "--tag", "frontend", "--tag", "backend"]);
 
   const tags = await ok(["tags"]);
   expect(tags.out.trim().split("\n")).toEqual(["3  backend", "1  frontend", "1  rework"]);
@@ -103,13 +103,13 @@ async function script(run: Run): Promise<string[]> {
   expect(listed.find((i) => i.ref === "AL-1")?.tags?.sort()).toEqual(["backend", "rework"]);
   expect(listed.find((i) => i.ref === "AL-3")?.tags).toEqual([]);
 
-  // --- dependency priority: AL-1 (low) blocks AL-3 (medium) blocks AL-2 (high) ---
+
   await ok(["link", "AL-1", "blocks", "AL-3"]);
   await ok(["link", "AL-3", "blocks", "AL-2"]);
   const shown = await ok(["show", "AL-1"]);
   expect(shown.out).toContain("priority:  high (raised from low: blocks AL-3)");
   const one = JSON.parse((await ok(["show", "AL-1", "--json"])).out) as { priority: string; effective_priority: string; raised_by?: string };
-  expect(one.priority).toBe("low"); // stored priority unchanged
+  expect(one.priority).toBe("low");
   expect(one.effective_priority).toBe("high");
   expect(one.raised_by).toBe("AL-3");
   expect((await ok(["search", "Low", "--json"])).out).toContain('"effective_priority": "high"');
@@ -118,17 +118,17 @@ async function script(run: Run): Promise<string[]> {
   const next = JSON.parse((await ok(["next", "--project", "alpha", "--json"])).out) as Array<{ ref: string; effective_priority: string }>;
   expect(next.find((i) => i.ref === "AL-1")?.effective_priority).toBe("high");
 
-  // Closing the high ticket drops the raise down the whole chain.
+
   await ok(["close", "AL-2"]);
   expect((await ok(["show", "AL-1"])).out).toContain("priority:  medium (raised from low: blocks AL-3)");
   await ok(["close", "AL-3"]);
   expect((await ok(["show", "AL-1"])).out).not.toContain("raised");
-  // A raise across projects (checked under a scope below): AL-1 blocks a high ticket in beta.
-  await ok(["add", "Beta high", "--project", "beta", "--priority", "high"]); // BE-2
+
+  await ok(["add", "Beta high", "--project", "beta", "--priority", "high"]);
   await ok(["link", "AL-1", "blocks", "BE-2"]);
   expect((await ok(["show", "AL-1"])).out).toContain("priority:  high (raised from low: blocks BE-2)");
 
-  // --- overnight --at and backfill ---
+
   await ok(["overnight", "start", "--project", "alpha", "--date", "2026-11-17"]);
   await ok(["overnight", "start", "--project", "alpha", "--date", "2026-11-18"]);
   const at = JSON.parse(
@@ -164,7 +164,7 @@ describe("OS-216, local", () => {
   test("the proof script on a throwaway SQLite store", async () => {
     const dbPath = freshDbPath();
     localLog = await script((args) => runCli(dbPath, args));
-    // A caller scoped to alpha (a scoped API token) never takes a raise from, or sees the ref of, beta's BE-2.
+
     const db = new Database(dbPath);
     try {
       const ids = new Map((await priorityRows(db, ["1", "5"])).map((r) => [r.ref, r.project_id]));

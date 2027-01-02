@@ -1,11 +1,11 @@
-// ob 582: what is deployed, per target -- the ob answer to "is that SHA actually serving?".
-//
-// Today the only record of a deploy is journalctl on the API host (`ob-deploy: deployed <sha>`). This module
-// keeps ONE row per deploy target (live omnislash-web on the API host, the ob 581 test/dev instance, ...) with
-// the LATEST outcome, so `ob deploy status` answers the question without grepping a log. The writer is
-// the server's deploy script (and the 581 web-dev push): a successful deploy, a no-op ("already at
-// SHA" -- still refreshed so what's live cannot go stale), a rollback (result=rolled-back, sha = the
-// SHA restored), and a refusal (result=refused, sha = the SHA still serving).
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
@@ -33,10 +33,10 @@ export async function listDeploys(db: Database | Store): Promise<DeployRow[]> {
   return rows as DeployRow[];
 }
 
-// --- the smoke result per deployed revision ---
-// The smoke runner (apps/ob-dashboard/smoke/run.ts) exits 0 pass, 2 fail, 1 error; `skipped` is a run that
-// could not start (no Chrome, say) and names why in its step. One row per (target, sha); `ob deploy status`
-// reads the row for each target's current sha. A failed smoke never changes the deploy row or rolls back.
+
+
+
+
 const SMOKE_RESULTS = ["pass", "fail", "error", "skipped"] as const;
 type SmokeResult = (typeof SMOKE_RESULTS)[number];
 /** The stored report is the runner's redacted JSON; longer than this is refused, never cut. */
@@ -137,7 +137,7 @@ export async function listDeployStatus(db: Database | Store): Promise<DeployStat
   const store = asStore(db);
   const rows = await listDeploys(store);
   const t = store.t.deploySmoke;
-  // Only the served shas, and never the reports: status needs one small row per target.
+
   const shas = [...new Set(rows.map((r) => r.sha))];
   const smokes = shas.length === 0
     ? []
@@ -235,7 +235,7 @@ export function deploySshHost(env: Record<string, string | undefined> = process.
       `deploy run --ssh needs ${DEPLOY_SSH_HOST_ENV}: the ssh destination of the deploy user on the API host (for example omnislash@<api host>)`,
     );
   }
-  // ssh would read it as an option (`-oProxyCommand=...` runs a command here), not as a host.
+
   if (host.startsWith("-")) throw new UsageError(`${DEPLOY_SSH_HOST_ENV} starts with '-', which ssh reads as an option: set it to a host`);
   return host;
 }
@@ -409,7 +409,7 @@ async function cmdDeployRecord(ctx: Ctx): Promise<void> {
   const db = ctx.store ?? ctx.db;
   await recordDeploy(db, { target, host, unit, sha, at, result: result as DeployResult });
   if (ctx.mode !== "quiet") {
-    // OB-1926: print what is stored, so a write ignored as older than the row says so.
+
     const row = (await listDeploys(db)).find((r) => r.target === target);
     print(
       row && row.sha === sha && row.result === result

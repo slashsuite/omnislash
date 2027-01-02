@@ -1,7 +1,7 @@
-// OS-185: the dashboard's project groups. Jacobus reads most of the dashboard by group, not by project, and drills
-// into one project only when he wants to. A group is a team (`ob t3 team`): every project carries its team_name.
-// Projects in no team sit under one "Other" group. A team with no projects has nothing to show and is left out.
-// Read-only.
+
+
+
+
 
 import type { Store } from "../../../../apps/cli/src/db/store.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
@@ -65,7 +65,7 @@ export async function resolveScope(store: Store, ask: { team?: string | undefine
   const group = namedGroup ?? allGroup;
 
   if (ask.project !== undefined) {
-    // By id or name, as `ob next --project` takes either.
+
     const found = await getProject(store, ask.project);
     const p = found ? allProjects.find((x) => x.id === found.id) : undefined;
     if (!p) throw new AppError(`no project '${ask.project}'`);

@@ -21,8 +21,8 @@ export function syncUsageStream(
       throw new Error();
     }
 
-    // A checkpoint alone cannot establish equality. Replay from the beginning
-    // so a changed prefix stops the copy before any new batch is committed.
+
+
     let after = 0;
     while (after < highWater) {
       const limit = Math.min(pageSize, highWater - after);
@@ -38,7 +38,7 @@ export function syncUsageStream(
     }
     return { highWater, verified, appended: highWater - verified };
   } catch {
-    // Database and decoding errors can contain observation data.
+
     throw new Error("Usage stream sync failed");
   }
 }

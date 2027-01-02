@@ -8,12 +8,12 @@ import { fakeRepoDir, freshDbPath, runCli } from "./helpers.ts";
 import { syncAwait } from "./sync-await.ts";
 import { enqueueSpinoff, listSpinoffs, stampArgv } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 
-// 1301 — `ob --help` advertised `--engine` for `spinoff stamp`; the parser rejected it.
-//
-// The two halves of an invocation must agree: the structured COMMAND_HELP / GLOBAL_FLAGS registry
-// (the text a human reads and retypes from) and FLAGS (the table `parseArgs` resolves against).
-// This test walks every command and subcommand entry so a flag can no longer be documented into
-// existence (or dropped out of the table) without a test failing.
+
+
+
+
+
+
 
 /**
  * Flags that appear inside a usage or flag spec but are not ob's. Listed by name with the reason
@@ -45,7 +45,7 @@ function collectDocumentedFlags(): Set<string> {
 describe("the help text and the parser's flag table agree (1301)", () => {
   test("every flag in COMMAND_HELP and GLOBAL_FLAGS is in FLAGS", () => {
     const named = collectDocumentedFlags();
-    // A sanity floor: extraction found documented flags, so an empty result cannot pass as clean.
+
     expect(named.size).toBeGreaterThan(20);
     const missing = [...named].filter((f) => !(f in FLAGS) && !NOT_OB_FLAGS.has(f)).sort();
     expect(
@@ -57,8 +57,8 @@ describe("the help text and the parser's flag table agree (1301)", () => {
   });
 
   test("`spinoff stamp --engine` is accepted, and the engine lands on the row", async () => {
-    // The exact argv the SPLIT drain's stamp builds (191, `stampArgv`): on a client this crosses the wire
-    // and is parsed by the server's `ob`, which is where `Unknown option '--engine'` used to reject it.
+
+
     const stampHelp = renderSubcommandHelp("spinoff", "stamp");
     expect(stampHelp).toContain("spinoff stamp --id <n> --outcome launched|failed");
     expect(stampHelp).toContain("--engine");
@@ -76,7 +76,7 @@ describe("the help text and the parser's flag table agree (1301)", () => {
         brief: "b",
       }),
     );
-    // OB-1920: the drain stamps a CLAIMED row; a launch stamp on a pending row is refused.
+
     db.query("UPDATE spinoff SET status = 'launching' WHERE id = ?").run(row.id);
     db.close();
 
@@ -97,7 +97,7 @@ describe("the help text and the parser's flag table agree (1301)", () => {
     const rows = syncAwait(listSpinoffs(after, "launched"));
     after.close();
     rmSync(worktree, { recursive: true, force: true });
-    // The ENGINE is the point: a stamp that parsed the flag and dropped it would still exit 0.
+
     expect(rows.map((r) => [r.engine, r.launcher])).toEqual([["opencode", "headless"]]);
   });
 

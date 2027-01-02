@@ -20,7 +20,7 @@ function positive(n: unknown): n is number {
   return typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 }
 
-// Bun uses a memfd for buffer stdin. Pre-fill a private Linux pipe within PIPE_BUF.
+
 function exchange(path: string, repositoryId: number, bearer?: string, body?: unknown) {
   const start = performance.now();
   const input = Buffer.from(JSON.stringify({ path, repositoryId, bearer, body }));

@@ -7,9 +7,9 @@ import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { rewriteAddProjectArgv } from "../../../apps/cli/src/commands/capture.ts";
 
-// OB-2181 — on the API client, `ob add 'x' --body-file <file>` must send the FILE'S TEXT as the body (the
-// server cannot read the caller's path), `ob edit` must do the same, and a flag add or edit does not read is
-// refused by name before any request leaves. Stubbed transport: no network, no token file, no database.
+
+
+
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -176,7 +176,7 @@ describe("--body-file over remote_host is read on this machine and sent inline (
 
 		const dir = mkdtempSync(join(tmpdir(), "ob-2181-big-"));
 		try {
-			// 33,000 apostrophes are 33 KB of text but 132 KB once the ssh hop shell-quotes them: the check is on that.
+
 			const big = join(dir, "big.md");
 			writeFileSync(big, "'".repeat(33_000));
 			const r = rewriteAddProjectArgv({

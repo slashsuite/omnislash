@@ -5,11 +5,11 @@ import { UsageError } from "../../../apps/cli/src/errors.ts";
 import { header } from "./ingest/gmail.ts";
 import type { GmailDraftClient, GmailMessagePart } from "./google.ts";
 
-// -----------------------------------------------------------------------------
-// 1680: read one Gmail message and pull its attachments. Both are READ-ONLY (gmail.modify already covers
-// them); nothing here labels, trashes or sends. The pure helpers take the Gmail API payload, so a fixture
-// is all a test needs.
-// -----------------------------------------------------------------------------
+
+
+
+
+
 
 export interface GmailAttachmentInfo {
   filename: string;
@@ -182,7 +182,7 @@ export async function fetchGmailAttachments(
   return { message_id: id, attachments };
 }
 
-// --- saving (runs on the machine the human is on) ------------------------------------------------------
+
 
 /** A Gmail message id is hex; it also becomes a directory name, so anything else is refused. */
 export function assertMessageId(id: string | undefined): string {
@@ -237,7 +237,7 @@ export function saveAttachments(files: GmailAttachmentFile[], dir: string, opts:
   return paths;
 }
 
-// --- rendering -----------------------------------------------------------------------------------------
+
 
 export function humanSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

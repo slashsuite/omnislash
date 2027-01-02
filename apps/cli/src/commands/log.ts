@@ -6,14 +6,14 @@ import { recordEventFor, eventsBetweenFor, parsePayload, nowIso, type EventRow }
 import { getCursorFor } from "../settings.ts";
 import type { Store } from "../db/store.ts";
 
-// Standup journal (038): the ⚪ Comments / Pitchforks / Suggestions / Recommendations /
-// Recognition field, captured through `ob log` as source=journal events on the event table.
+
+
 
 const JOURNAL_SOURCE = "journal";
 export const JOURNAL_TYPES = ["kudos", "suggestion", "comment"] as const;
 export type JournalType = (typeof JOURNAL_TYPES)[number];
 
-// kudos first (recognition — the report-readable one), then suggestion, then comment.
+
 const TYPE_ORDER: Record<JournalType, number> = { kudos: 0, suggestion: 1, comment: 2 };
 
 export interface JournalEntry {
@@ -110,7 +110,7 @@ export async function cmdLog(ctx: Ctx): Promise<void> {
     return;
   }
 
-  // capture: ob log <type> "<text>" [--about <handle>] [--item <id>]
+
   if (!first) throw new UsageError(`log requires a type (${JOURNAL_TYPES.join("|")}) or 'list'`);
   if (!isJournalType(first)) {
     throw new UsageError(`log type must be one of ${JOURNAL_TYPES.join("|")} (got '${first}')`);
@@ -121,7 +121,7 @@ export async function cmdLog(ctx: Ctx): Promise<void> {
     type: first,
     text,
     about: flag(ctx, "about"),
-    // A ref or alias (`OB-12`, 1949) is stored as the legacy id the event row keys on.
+
     itemId: await itemArg(ctx, flag(ctx, "item")),
   });
   if (ctx.mode === "json") print(JSON.stringify(entry));

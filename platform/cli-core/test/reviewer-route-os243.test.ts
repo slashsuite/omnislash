@@ -1,6 +1,6 @@
-// OS-243: the `checker` model route is now `reviewer` (OS-236 merged the checker into the reviewer role). The old
-// name is read as the new one for one release: on the command line, in a machine's models file and on the server,
-// and the server stores the route under the old name until then so an older ob still parses the setting.
+
+
+
 
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

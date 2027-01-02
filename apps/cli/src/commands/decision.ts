@@ -101,13 +101,13 @@ export async function supersede(
   newId = (await requireDecision(db, newId, "new decision")).id;
   oldId = (await requireDecision(db, oldId, "old decision")).id;
   if (newId === oldId) throw new UsageError("a decision cannot supersede itself");
-  // Store.txn rather than writeTxn (337): the body awaits, and bun:sqlite's own transaction requires a
-  // synchronous one. The three writes stay one atomic move, which is the point of the transaction here --
-  // a link without both status changes is a chain that reads as broken.
+
+
+
   await asStore(db).txn("supersede the decision", async (tx) => {
     await addLink(tx, newId, "supersedes", oldId);
-    // OB-1928: validated moves on the trail, so the decision vocabulary refuses (and rolls back) a
-    // supersede the table forbids, e.g. a superseded decision made accepted again.
+
+
     await transitionTo(tx, oldId, "superseded");
     await transitionTo(tx, newId, "accepted");
   });
@@ -221,6 +221,6 @@ export async function cmdDecision(ctx: Ctx): Promise<void> {
     return;
   }
 
-  // Otherwise treat the positional as a decision id.
+
   await showDecision(ctx, sub);
 }

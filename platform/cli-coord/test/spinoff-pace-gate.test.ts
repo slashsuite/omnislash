@@ -1,7 +1,7 @@
-// The pace line: while weekly usage runs more than 10 points ahead of the weekday share of the week gone, a
-// dispatch of a ticket below high is refused, and `--no-pace '<why>'` lets one through onto the Decisions trail.
-// A send-back is never pace-gated. In-process against fresh SQLite databases, a fake T3, a faked shell, a stubbed
-// API transport and a usage-cache fixture (`OB_USAGE_T3_CACHE`): no network, no live store, no live cache.
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -334,7 +334,7 @@ describe("the legacy ssh remote_host client and the pace line", () => {
     (process.stderr.write as unknown) = (chunk: string) => ((err += chunk), true);
     process.env.OMNISLASH_DB = dbPath;
     try {
-      // The good-night lock read a guarded command makes first is not the dispatch.
+
       return { code: await run(argv, { exec }), err, calls: exec.calls.filter((c) => c[0] !== "night") };
     } finally {
       (process.stderr.write as unknown) = origErr;

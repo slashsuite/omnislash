@@ -1,11 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 
-// The 097 schema fingerprint, lifted out of `platform/cli-db/test/db-migration.e2e.test.ts` so the REPLICA skew guard
-// (183) and the migration safety-net share ONE notion of "what shape is this database". A second,
-// slightly different fingerprint would be worse than either: the guard's whole job is to answer
-// "does the server's schema match what this client understands", and it can only answer that if the
-// answer is computed the same way the golden snapshot is.
+
+
+
+
+
 
 /** Domain tables only: drizzle's bookkeeping table is migration-runner state, not part of the shape. */
 export function tableNames(db: Database): string[] {

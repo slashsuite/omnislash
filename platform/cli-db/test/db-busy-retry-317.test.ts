@@ -5,12 +5,12 @@ import { registerAgent, getAgent } from "../../cli-coord/src/agent.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { freshDbPath, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
-// ob 317: a write that loses a race for the lock must WAIT, not die.
-//
-// Two writes died of contention on the live server on the same day, and both were
-// `db.transaction(...)()`: a deferred BEGIN, which upgrades a read lock to a write lock and is
-// refused OUTRIGHT (no busy handler, so busy_timeout never applies). Everything below is that
-// failure, made into assertions.
+
+
+
+
+
+
 
 /** A real second process that holds the write lock for `holdMs` and then commits. A second handle in
  *  THIS process would deadlock the test rather than contend: the waiter blocks the only thread, so the
@@ -77,14 +77,14 @@ describe("withBusyRetry (317)", () => {
     } catch (err) {
       thrown = err;
     }
-    expect(attempts).toBe(WRITE_ATTEMPTS); // bounded: it does not loop until it wins
+    expect(attempts).toBe(WRITE_ATTEMPTS);
     expect(Date.now() - startedAt).toBeLessThan(10_000);
     expect(thrown).toBeInstanceOf(DatabaseBusyError);
     const message = (thrown as Error).message;
     expect(message).toContain("could not register the agent");
     expect(message).toContain("locked by another process");
-    expect(message).toContain("nothing was written"); // the retry-is-safe promise, spelled out
-    expect(message).toContain("database is locked"); // the sqlite reason, not swallowed
+    expect(message).toContain("nothing was written");
+    expect(message).toContain("database is locked");
   });
 
   test("a non-BUSY sqlite error is surfaced on the FIRST attempt, never retried", () => {
@@ -98,7 +98,7 @@ describe("withBusyRetry (317)", () => {
     } catch (err) {
       thrown = err;
     }
-    // 308 is in flight over an SQLITE_IOERR replica race. Retrying it here would hide exactly that.
+
     expect(attempts).toBe(1);
     expect((thrown as Error & { code: string }).code).toBe("SQLITE_IOERR");
     expect(thrown).not.toBeInstanceOf(DatabaseBusyError);
@@ -116,9 +116,9 @@ describe("withBusyRetry (317)", () => {
 });
 
 describe("writeTxn under real contention (317)", () => {
-  // THE REGRESSION. Against a deferred `db.transaction(...)()` this body fails in ~1ms with "database
-  // is locked" even though busy_timeout is 5000: the read-to-write upgrade is refused without the busy
-  // handler ever being called. Taking the write lock at BEGIN puts the wait back.
+
+
+
   test("a read-then-write transaction WAITS for the lock holder instead of dying", async () => {
     const path = freshDbPath();
     const db = new Database(path, { create: true });
@@ -138,14 +138,14 @@ describe("writeTxn under real contention (317)", () => {
     const waitedMs = Date.now() - startedAt;
     await holder.exited;
 
-    expect(waitedMs).toBeGreaterThan(300); // it really did wait on the holder, rather than racing past
-    expect(wrote).toBe(1); // and it read the holder's committed row, so it ran AFTER the commit
+    expect(waitedMs).toBeGreaterThan(300);
+    expect(wrote).toBe(1);
     const rows = db.query("SELECT v FROM lock_probe ORDER BY id").all() as { v: string }[];
     expect(rows.map((r) => r.v)).toEqual(["holder", "after-1"]);
     db.close();
   }, spawnBudget(1));
 
-  // The same proof through a real command's write, which is one of the two that failed live.
+
   test("registerAgent survives a lock holder", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath, { create: true });

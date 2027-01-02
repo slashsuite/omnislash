@@ -17,8 +17,8 @@ import {
   webServeEnv,
 } from "../../../apps/cli/src/web-bind.ts";
 
-// 192: `ob web` binds an address instead of whatever Bun picks. Every test here stays on loopback:
-// nothing binds a public interface and nothing reaches the network.
+
+
 
 describe("the default bind is loopback (192)", () => {
   test("the resolver with no source at all is 127.0.0.1", () => {
@@ -85,7 +85,7 @@ describe("a configured bind is honoured (192)", () => {
   });
 });
 
-// A team server keeps the dashboard on loopback: it has no auth of its own. Nothing here binds a port.
+
 describe("a team server keeps the dashboard on loopback", () => {
   const TEAM_NOTICE = (what: string) => `team server: ${what} ignored, the dashboard binds 127.0.0.1`;
 

@@ -165,7 +165,7 @@ test("switching releases drops identifiers and keeps separate tab choices", asyn
   await signIn(context);
   const other = await context.newPage();
   await openPage(other, "/projects");
-  // The separate Live tab keeps its own badge and bell connected.
+
   await expect.poll(async () => (await counts(page.request)).activeSockets).toBe(2);
   await openPage(page, "/projects/releases/PRJ-14/R1/activity");
   await expect(radio(page, false)).toBeChecked();
@@ -209,7 +209,7 @@ test("a delayed Live lookup cannot restore a stale header after Test navigation"
   }, { times: 1 });
   await openPage(page, "/");
   await started.promise;
-  // Home, AlertBell and LiveBadge each open a socket. Account lookup can finish before the upgrades.
+
   await expect.poll(() => counts(page.request)).toMatchObject({ sockets: 3, activeSockets: 3 });
   await expect(radio(page, false)).toHaveCount(0);
   await reset(page.request);

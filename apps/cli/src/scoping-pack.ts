@@ -85,7 +85,7 @@ export async function saveScopingPack(s: Store, directory: StaffDirectory, perso
   const rows = await planList(s, { initiative, release });
   function resolve({ key, revision }: Link, kind: string) {
     const row = rows.find(r => r.key === key && r.kind === kind);
-    // An empty id fails linked() only after the writer checks access and the expected version.
+
     return { key, revision, id: row?.id ?? "" };
   }
   const record: PackRecord = { text, lawfulGround, reviewer, fields, recipients, staffRule, evidence: {

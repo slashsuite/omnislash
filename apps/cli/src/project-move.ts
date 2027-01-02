@@ -1,16 +1,16 @@
-// Moves whole projects from one Postgres tracker to another, as files a person can read and check.
-//
-// The steps run on two machines. On the source: every project to move is set to `moving` (the API then
-// refuses writes to it), `export` writes one JSON file per table plus a manifest, and after the target has
-// taken it, `archive` copies the manifest's rows into the `archive_*` tables and deletes them from the live
-// ones. On the target: `import` loads the files in one transaction and `verify` re-reads them. `verify`
-// runs on either side: it re-reads the manifest's rows by key and compares a row count and a sha256 per table.
-//
-// What moves with a project: its items with their detail, ref, tag and link rows, the events about them, its
-// ref counter; the build rows, trials, agents and leases whose ticket is one of its items; the tournaments,
-// PR comments, CI notices and deploys of its repo; and its team with the team's runs, messages, handoffs and
-// scheduled jobs, when every project of that team moves. A link to an item that stays is dropped and named.
-// Project secrets never move: the export refuses while a project still holds one.
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { inArray, sql, type SQL } from "drizzle-orm";
@@ -139,7 +139,7 @@ export interface StepResult {
   report: string;
 }
 
-// --- the database seam ---------------------------------------------------------------------------------
+
 
 function ident(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
@@ -208,7 +208,7 @@ async function describe(run: Run): Promise<Map<MovedTable, TableMeta>> {
   const meta = new Map<MovedTable, TableMeta>();
   for (const r of rows) {
     const table = String(r.table_name) as MovedTable;
-    // The authority to count a held alert belongs only to this live store.
+
     if (table === "role_message" && r.column_name === "stale_occurrence") continue;
     const m = meta.get(table) ?? { columns: [], identity: [] };
     m.columns.push(String(r.column_name));
@@ -229,7 +229,7 @@ async function readRows(run: Run, meta: Map<MovedTable, TableMeta>, table: Moved
   return run(sql`SELECT ${sql.raw(cols)} FROM ${sql.raw(ident(table))} ${where ? sql`WHERE ${where}` : sql``} ORDER BY ${sql.raw(order)}`);
 }
 
-// --- which rows move -------------------------------------------------------------------------------------
+
 
 interface Selection {
   projects: Row[];
@@ -295,7 +295,7 @@ async function selectMove(run: Run, s: Store, meta: Map<MovedTable, TableMeta>, 
   rows.set("event", await all("event", inList("item_id", itemIds)));
   rows.set("ref_counter", await all("ref_counter", inList("key", ids(projects, "key"))));
 
-  // A team moves when every one of its projects does; a team split across the two servers is refused.
+
   const teams: string[] = [];
   for (const team of new Set(projects.map((p) => p.group_name).filter((g): g is string => typeof g === "string" && g.length > 0))) {
     const staying = allProjects.filter((p) => p.group_name === team && !projectIds.includes(String(p.id))).map((p) => String(p.id));
@@ -306,7 +306,7 @@ async function selectMove(run: Run, s: Store, meta: Map<MovedTable, TableMeta>, 
   for (const t of TEAM_TABLES) rows.set(t, await all(t, inList("team", teams)));
   rows.set("scheduled_job_run", await all("scheduled_job_run", inList("job_id", ids(rows.get("scheduled_job")!))));
 
-  // Build rows, trials, agents and leases follow their ticket's item, by the same rules a scoped API token uses.
+
   const builds = await filterRows(await all("spinoff"), (r) =>
     spinoffRowInScope(s, scope, { ticket_ref: String(r.ticket_ref ?? ""), item_id: (r.item_id as string | null) ?? null }),
   );
@@ -336,7 +336,7 @@ async function selectMove(run: Run, s: Store, meta: Map<MovedTable, TableMeta>, 
   rows.set("agent", agents);
   rows.set("lease", await filterRows(await all("lease"), (r) => leaseInScope(s, scope, String(r.resource))));
 
-  // Repo-keyed rows follow the project's repo.
+
   const ofRepo = repoMatcher(projects);
   const tournaments = (await all("tournament")).filter((r) => ofRepo(r.repo));
   rows.set("tournament", tournaments);
@@ -351,7 +351,7 @@ async function selectMove(run: Run, s: Store, meta: Map<MovedTable, TableMeta>, 
   return { projects, rows, dropped, refusals, notes };
 }
 
-// --- hashing ----------------------------------------------------------------------------------------------
+
 
 function hashColumnsFor(table: MovedTable, columns: string[]): string[] {
   if (table === "tag") return ["name"];
@@ -398,7 +398,7 @@ function liveKey(table: MovedTable, entry: ManifestTable, row: Row): string[] {
   return entry.key.map((c) => (table === "item_tag" && c === "tag_name" ? String(row.tag_name) : String(row[`key_${c}`])));
 }
 
-// --- files ------------------------------------------------------------------------------------------------
+
 
 function tableFile(dir: string, table: string): string {
   return join(dir, `${table}.json`);
@@ -468,7 +468,7 @@ function requirePostgres(store: Store): void {
   throw new AppError(`ob project-move moves projects between Postgres servers; this tracker is ${kind}`);
 }
 
-// --- export -----------------------------------------------------------------------------------------------
+
 
 export async function exportMove(store: Store, projectIds: string[], outDir: string, now: () => Date = () => new Date()): Promise<StepResult> {
   requirePostgres(store);
@@ -490,7 +490,7 @@ export async function exportMove(store: Store, projectIds: string[], outDir: str
     if (refusals.length > 0) throw refused(outDir, "export", ["nothing was exported:", ...refusals]);
 
     const tagNames = tagNamesOf(sel.rows.get("tag")!);
-    // A build row with no item recorded is bound by its ticket ref; record the item it names now, as the tracker may change.
+
     const buildItems: Record<string, string> = {};
     for (const build of sel.rows.get("spinoff")!) {
       if (build.item_id) continue;
@@ -569,7 +569,7 @@ function refused(dir: string, step: string, [head, ...reasons]: string[]): AppEr
   return new AppError(text);
 }
 
-// --- import -----------------------------------------------------------------------------------------------
+
 
 async function uniqueIndexes(run: Run, table: MovedTable): Promise<string[][]> {
   const rows = await run(sql`SELECT array_to_json(array_agg(a.attname::text ORDER BY k.ord))::text AS cols
@@ -685,7 +685,7 @@ export async function importMove(store: Store, dir: string): Promise<StepResult>
   return finish(dir, "import", { ok: verified.ok, report: [...lines, "", verified.report].join("\n") });
 }
 
-// --- verify -----------------------------------------------------------------------------------------------
+
 
 async function verifyAgainst(store: Store, manifest: Manifest): Promise<StepResult> {
   return inTransaction(store, true, async (run) => {
@@ -708,7 +708,7 @@ export async function verifyMove(store: Store, dir: string): Promise<StepResult>
   return finish(dir, "verify", await verifyAgainst(store, readManifest(join(dir, "manifest.json"))));
 }
 
-// --- archive ----------------------------------------------------------------------------------------------
+
 
 /** Secrets never move, retired versions included: export and archive refuse while any row is left. */
 async function secretRefusals(run: Run, projectIds: readonly string[]): Promise<string[]> {
@@ -748,7 +748,7 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     const notMoving = present.filter((p) => p.status !== "moving").map((p) => `${p.id} is ${p.status ?? "active"}`);
     if (notMoving.length > 0) throw refused(dir, "archive", [`nothing was archived: archive takes only projects still moving (${notMoving.join(", ")})`]);
     const sel = await selectMove(run, s, meta, present.map((p) => String(p.id)));
-    // The selection is worked out again; anything it now refuses (a team that gained a project) archives nothing.
+
     const late = [...sel.refusals, ...(await secretRefusals(run, projectIds)), ...(await lostTeamRefusals(s, files.get("project_group")!, sel))];
     if (late.length > 0) throw refused(dir, "archive", ["nothing was archived:", ...late]);
     const tagNames = tagNamesOf(files.get("tag")!);
@@ -780,8 +780,8 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       left.push(...named("added after the export, left live", leftover.map(([k]) => k)), ...named("changed after the export, left live", changed), ...named("gone before the archive", gone));
     }
 
-    // A link to an item that stays, made after the export, stays live with its moved item. A link that was exported is
-    // already on the target, so it holds nothing live; it is settled with its items below.
+
+
     const linkKey = (l: Row) => JSON.stringify(keyOf(keyColumns("item_link"), l));
     const exportedLinks = new Set(manifest.tables.item_link!.keys.map((k) => JSON.stringify(k)));
     const knownCross = new Set(manifest.dropped.item_link.map(linkKey));
@@ -790,11 +790,11 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       staying.get("item_link")!.push(...newCross);
       left.push(`  item_link: ${newCross.length} link(s) to items that stay, added after the export, left live: ${first20(newCross.map((l) => keyOf(keyColumns("item_link"), l)))}`);
     }
-    // The links dropped at export go with their moved end, as the delete would cascade them anyway.
+
     const exportedItems = new Set(manifest.tables.item!.keys.map((k) => k[0]));
     for (const l of manifest.dropped.item_link) archive.get("item_link")!.set(linkKey(l), l);
 
-    // A row that stays keeps every row it points at, so the delete never cascades into a live row.
+
     const held: string[] = [];
     const queue: [MovedTable, Row][] = [...staying].flatMap(([t, rows]) => rows.map((r) => [t, r] as [MovedTable, Row]));
     const keyText = (t: MovedTable, row: Row) => keyOf(keyColumns(t).filter((x) => x !== "tag_name"), row).join("/");
@@ -812,9 +812,9 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
         if (parentRow) hold(parent, k, parentRow, `${child} ${keyText(child, row)}`);
       }
     }
-    // What is left live is whole: an item that stays keeps its details, refs, tags, events and build rows, and a
-    // scheduled job that stays keeps its runs. The live table says what stays, because an item now in another
-    // project, or a job now in another team, is no longer in the selection.
+
+
+
     const stayingIds = async (t: "item" | "scheduled_job"): Promise<Set<string>> => {
       const entry = manifest.tables[t]!;
       const exported = (await liveRows(run, t, entry)).map((r) => liveKey(t, entry, r)[0]!);
@@ -831,8 +831,8 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     };
     const stayingItems = await stayingIds("item");
     for (const t of [...DETAIL_TABLES, "item_tag", "event"] as const) await keepWith(t, "item", stayingItems, (r) => [r.item_id]);
-    // A build row with no item recorded belongs to the item the export resolved its ticket ref to, and to the item the
-    // ref names today: it stays live when either one does.
+
+
     await keepWith("spinoff", "item", stayingItems, async (r) =>
       r.item_id ? [r.item_id] : [manifest.build_items?.[String(r.id)], await ticketItemIdFor(s, String(r.ticket_ref))].filter((x) => x != null),
     );
@@ -843,14 +843,14 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       const k = JSON.stringify([p.key]);
       if (archive.get("ref_counter")!.delete(k)) held.push(`  ref_counter ${p.key}: kept live with project ${p.id}`);
     }
-    // A dropped link whose moved end stays live stays with it.
+
     const archivedItems = archive.get("item")!;
     const crossLinks = manifest.dropped.item_link.filter((l) =>
       [l.from_item, l.to_item].every((end) => !exportedItems.has(String(end)) || archivedItems.has(JSON.stringify([String(end)]))),
     );
     for (const l of manifest.dropped.item_link) if (!crossLinks.includes(l)) archive.get("item_link")!.delete(linkKey(l));
-    // An exported link is archived when either of its items is (the delete would cascade it anyway), and otherwise
-    // stays live with both. Each one with an item left live is reported.
+
+
     const links: string[] = [];
     const isArchived = (end: string) => archivedItems.has(JSON.stringify([end]));
     for (const [k, l] of archive.get("item_link")!) {

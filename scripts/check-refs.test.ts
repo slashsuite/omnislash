@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkBody, checkDiff, checkMessage, checkPaths, checkRange, MissingBaseError } from "./check-refs.ts";
 
-// Refs are built at run time so this file carries none for the check to find.
+
 const ref = (prefix: string, n: number) => `${prefix}-${n}`;
 const A = ref("OS", 365);
 const B = ref("OS", 366);

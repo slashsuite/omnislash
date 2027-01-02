@@ -30,8 +30,8 @@ import {
 } from "../src/t3/read.ts";
 import { healthNotReadReason, renderT3Open, renderT3Status, t3HealthOk, type T3DoctorReport } from "../src/commands/t3.ts";
 
-// ob 1124 — the ob ← T3 read surface. Offline by construction: every T3 call is a fake seam and every ob
-// row is an injected row source, so the suite needs no server, no credential and no database.
+
+
 
 const PROJECT: T3Project = {
   id: "proj-acme",
@@ -148,9 +148,9 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-// ---------------------------------------------------------------------------
-// The join: T3 thread ids onto ob's rows
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("indexT3Rows (1124)", () => {
   const builder: T3SpinoffRow = {
@@ -190,9 +190,9 @@ describe("indexT3Rows (1124)", () => {
     const index = indexT3Rows({
       spinoffs: [builder],
       agents: [
-        // the launcher registers the builder under its branch, with the thread in session_id
+
         { id: "1120", ticket: "1120", branch: "1120", worktree: builder.worktree, launcher: "t3", session_id: "mcp:e765b84e" },
-        // a legacy row under another launcher is not a thread id at all
+
         { id: "architect-acme", ticket: null, branch: "main", worktree: "/r", launcher: "headless", session_id: "ses_not-a-thread" },
       ],
     });
@@ -231,9 +231,9 @@ describe("threadIdForTicket (1124)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Reading the threads
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("readT3Threads (1124)", () => {
   const threads = [
@@ -341,7 +341,7 @@ describe("readT3View (1124)", () => {
   });
 
   test("a CONNECT failure is one line naming the remedy too — the block decorates it like the commands", async () => {
-    // No credential file: `T3Client.connected()` refuses before any network call, so this is offline.
+
     const prev = process.env.OB_T3_CREDENTIAL_FILE;
     process.env.OB_T3_CREDENTIAL_FILE = "/tmp/opencode/definitely-not-a-credential.json";
     cleanups.push(() => {
@@ -429,8 +429,8 @@ describe("thread lines (1124)", () => {
     expect(renderT3ThreadLine({ ...t, ob: null, pendingRequestCount: 2 })).toContain("pending 2");
   });
 
-  // 1163: the label is the ob ITEM the row serves, not the ref it was dispatched with. For a hand-charted
-  // ticket those differ (row 591: ref "1124", item 1134), and the number a human can act on is the item.
+
+
   test("a thread is labelled with the item its row records, falling back to the dispatch ref", () => {
     const base = { threadId: "mcp:x", kind: "builder" as const, branch: "1124", worktree: "/w", rowId: 591, agentId: "1124" };
     expect(threadObLabel({ ob: { ...base, ticket: "1124", itemId: "1134" } })).toBe("1134");
@@ -462,9 +462,9 @@ describe("thread lines (1124)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// projects + tree
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("t3 projects (1124)", () => {
   test("read live: repo identity, default model and script count", () => {
@@ -523,14 +523,14 @@ describe("t3 tree (1124)", () => {
     expect(text).toContain("the ob rows could not be read — the ob API is down");
     expect(text).toContain("could not read thread t-gone — not found");
     expect(text).toContain("1 project(s) hold more threads than one page");
-    // ...and an empty tree still says so rather than printing a bare header.
+
     expect(renderT3Tree([])).toContain("(no threads)");
   });
 });
 
-// ---------------------------------------------------------------------------
-// the command renderers
-// ---------------------------------------------------------------------------
+
+
+
 
 function doctor(over: Partial<T3DoctorReport> = {}): T3DoctorReport {
   return {
@@ -585,7 +585,7 @@ describe("renderT3Status (1124)", () => {
       ok: false,
     });
     expect(t3HealthOk(bad)).toBe(false);
-    // The reason the command passes is built from the FAILED STAGE, so -q prints something actionable.
+
     expect(healthNotReadReason(bad)).toContain("start T3 (`t3 serve`)");
     const report = { doctor: bad, view: unreadT3View(healthNotReadReason(bad)) };
     const text = renderT3Status(report, "human");
@@ -594,9 +594,9 @@ describe("renderT3Status (1124)", () => {
     expect(text).toContain("threads       not read");
     expect(text).toContain("fix the failed stage above");
     expect(text).not.toContain("(none)");
-    // -q must not go SILENT on an unhealthy transport: it prints the reason the threads are missing.
+
     expect(renderT3Status(report, "quiet")).toContain("start T3 (`t3 serve`)");
-    // ...and the json report still round-trips, with the health verdict in it.
+
     const parsed = JSON.parse(renderT3Status(report, "json")) as { doctor: { ok: boolean }; error: string };
     expect(parsed.doctor.ok).toBe(false);
     expect(parsed.error).toContain("start T3 (`t3 serve`)");
@@ -650,9 +650,9 @@ describe("renderT3Open (1124)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// the command path (in-process, no server)
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("ob t3 open (1124)", () => {
   test("a ticket with no stamped thread exits 1 naming the remedy", async () => {
@@ -731,7 +731,7 @@ describe("ob t3 subcommand surface (1124)", () => {
   });
 
   test("a transport failure names `ob t3 doctor` / `ob t3 login` in the message", async () => {
-    // No credential file at all: `T3Client.connected()` refuses before any network call.
+
     const prev = process.env.OB_T3_CREDENTIAL_FILE;
     process.env.OB_T3_CREDENTIAL_FILE = "/tmp/opencode/definitely-not-a-credential.json";
     cleanups.push(() => {
@@ -743,7 +743,7 @@ describe("ob t3 subcommand surface (1124)", () => {
   });
 
   test("a MID-READ transport failure carries the remedy too — not just the connect step", async () => {
-    // The seam connects, then the operation fails: this is the case `readT3Seam` alone cannot decorate.
+
     await expect(readT3Projects(fakeSeam([], { failProjects: "T3 server not reachable at http://127.0.0.1:9" }).seam)).rejects.toThrow(
       /not reachable.*ob t3 doctor/s,
     );

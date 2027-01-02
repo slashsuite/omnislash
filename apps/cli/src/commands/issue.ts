@@ -26,15 +26,15 @@ import {
 } from "../tracker-link.ts";
 import { DEFAULT_KEY, equivalentRefs, resolveItemId } from "../refs.ts";
 
-// 77: `ob issue`: the seam between ob item numbers and GitHub issue numbers.
-//   link/unlink  pair an EXISTING item with an EXISTING issue (the ob 55 vs gh#110 case: work that
-//                already had a GitHub ticket but was added to ob without --issue); unlink clears
-//                whichever reference the item holds, GitHub or Linear (138), and keeps the item
-//   list         the current pairs, so drift is visible at a glance
-//   landed       "is this already on main?", the pre-dispatch check that replaces remembering
-//   reconcile    candidate unlinked pairs for a HUMAN to confirm (never links anything itself)
-//   drift        open issues whose feature is already on main, and closed issues whose ob item is open
-// Only `link`'s effect and `ob close`'s mirror write anything; everything else here is read-only.
+
+
+
+
+
+
+
+
+
 
 /**
  * The checkout whose git state answers "already on main?". Two refusals, both because a wrong answer here
@@ -98,7 +98,7 @@ async function refsFor(ctx: Ctx, arg: string): Promise<{ refs: CheckedRef[]; ite
   arg = item.id;
   itemId = item.id;
   if (/^\d+$/.test(itemId)) refs.push({ namespace: "ob", number: Number(itemId), via: "asked" });
-  // 1949: the item's current ref and every alias a move left are the same ticket, so each is checked too.
+
   for (const r of await equivalentRefs(ctx.store, itemId)) {
     const m = ticketRefMention(r);
     if (m?.namespace === "ref") refs.push({ ...m, via: "asked" });
@@ -150,8 +150,8 @@ export function renderLanded(report: LandedReport, target: string, linked: boole
   lines.push(`${target}: ${ANSWER_HEADER[report.answer]}`);
   lines.push(`  checkout:    ${report.checkout} (${report.main})`);
   lines.push(`  checked as:  ${report.refs.length > 0 ? report.refs.join(", ") : "(nothing numeric to check)"}`);
-  // Only the signals that actually produced evidence. Listing all four under an ALREADY ON MAIN header read
-  // as "all four agree" when one had fired.
+
+
   lines.push(
     report.fired.length > 0
       ? `  signals hit: ${report.fired.join(", ")}  (of ${report.checked.join(", ")})`

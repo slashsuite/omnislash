@@ -1,4 +1,4 @@
-// OB-2007: the incident log. `ob wiki log` / `ob wiki incidents`, files in OB_WIKI_DIR (or the wiki/ of the checkout the cwd is in).
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +16,7 @@ beforeEach(() => {
   process.env.HOME = join(tmp, "home");
   process.env.OB_WIKI_DIR = join(tmp, "wiki");
   process.env.OB_REPOS_DIR = join(tmp, "repos");
-  // A real ~/.omnislash_wiki_dir on this machine must not change these results.
+
   process.env.OMNISLASH_WIKI_DIR_FILE = join(tmp, "no-wiki-dir-file");
   db = freshDbPath();
 });
@@ -24,7 +24,7 @@ afterEach(() => {
   delete process.env.OMNISLASH_WIKI_DIR_FILE;
   delete process.env.OB_WIKI_DIR;
   delete process.env.OB_REPOS_DIR;
-  // OS-280: a HOME left pointing at the removed tmp dir broke later files that spawn with cwd: homedir().
+
   if (realHome === undefined) delete process.env.HOME;
   else process.env.HOME = realHome;
   rmSync(tmp, { recursive: true, force: true });
@@ -70,14 +70,14 @@ describe("ob wiki log", () => {
     const ok = await runCli(db, ["wiki", "log", "homeassitant", "t", "--what", "w", "--new-area"]);
     expect(ok.code).toBe(0);
     expect(existsSync(logFile("homeassitant"))).toBe(true);
-    // once it has a file it needs no flag
+
     expect((await runCli(db, ["wiki", "log", "homeassitant", "again", "--what", "w"])).code).toBe(0);
   });
 
   test("usage errors write nothing", async () => {
     for (const args of [
-      ["wiki", "log", "network", "t"], // no --what
-      ["wiki", "log", "network", "--what", "w"], // no title
+      ["wiki", "log", "network", "t"],
+      ["wiki", "log", "network", "--what", "w"],
       ["wiki", "log", "network", "t", "--what", "w", "--date", "2026-13-40"],
       ["wiki", "log", "network", "t", "--what", "w", "--ticket", "nope"],
       ["wiki", "log", "../etc", "t", "--what", "w", "--new-area"],
@@ -155,7 +155,7 @@ describe("ob wiki check on incident logs", () => {
     expect(bad.out).toContain("no date here");
     expect(bad.out).toContain("no '- what:' line");
     expect(incidentProblems("## 2026-01-01: ok\n- what: x\n")).toEqual([]);
-    // a calendar date that does not exist is malformed; a `what` that runs onto the next line is fine
+
     expect(incidentProblems("## 2026-02-30: bad\n- what: x\n")).toHaveLength(1);
     expect(incidentProblems("## 2026-01-01: ok\n- what:\n  router crashed\n- cause: c\n")).toEqual([]);
     expect(incidentProblems("## 2026-01-01: empty\n- what:\n- cause: c\n")).toHaveLength(1);
@@ -172,7 +172,7 @@ describe("ob wiki <project> incidents line", () => {
     expect(out).toContain("- incidents: 1, latest 2026-11-03: csv broke (ob wiki incidents deploy)");
     const json = JSON.parse((await runCli(db, ["wiki", "deploy", "--json"])).out);
     expect(json.live.incidents).toMatchObject({ entries: 1 });
-    // an existing file with no entries yet still shows the line
+
     writeFileSync(logFile("deploy"), "# Incidents: deploy\n");
     expect((await runCli(db, ["wiki", "deploy"])).out).toContain("- incidents: 0 (ob wiki incidents deploy)");
   });
@@ -203,17 +203,17 @@ describe("which checkout is written", () => {
     delete process.env.OB_WIKI_DIR;
     const other = join(tmp, "other");
     mkdirSync(join(other, ".git"), { recursive: true });
-    mkdirSync(join(other, "wiki"), { recursive: true }); // OS-133: a wiki/ of its own takes only `wiki log`, never the reads
+    mkdirSync(join(other, "wiki"), { recursive: true });
     process.chdir(other);
     expect(wikiDir()).toBe(join(REPO, "wiki"));
   });
 
-  // OS-133: the core runs from omnislash, but an entry logged from omnibus belongs in omnibus's wiki.
+
   test("ob wiki log from a checkout with wiki/ writes that checkout's log, whatever checkout the core runs from", async () => {
     delete process.env.OB_WIKI_DIR;
     const omnibus = join(tmp, "omnibus");
     mkdirSync(join(omnibus, ".git"), { recursive: true });
-    mkdirSync(join(omnibus, "wiki"), { recursive: true }); // no README, no ob source: any checkout with a wiki counts
+    mkdirSync(join(omnibus, "wiki"), { recursive: true });
     mkdirSync(join(omnibus, "apps"), { recursive: true });
     process.chdir(join(omnibus, "apps"));
     const before = existsSync(join(REPO, "wiki", "incidents", "ops.md")) ? readFileSync(join(REPO, "wiki", "incidents", "ops.md"), "utf8") : null;
@@ -222,7 +222,7 @@ describe("which checkout is written", () => {
     const file = join(realpathSync(omnibus), "wiki", "incidents", "ops.md");
     expect(readFileSync(file, "utf8")).toContain("## 2026-11-21: sentinel entry\n");
     expect(r.out).toContain(file);
-    // the checkout the core runs from is untouched
+
     const after = existsSync(join(REPO, "wiki", "incidents", "ops.md")) ? readFileSync(join(REPO, "wiki", "incidents", "ops.md"), "utf8") : null;
     expect(after).toBe(before);
   });
@@ -231,7 +231,7 @@ describe("which checkout is written", () => {
     delete process.env.OB_WIKI_DIR;
     const sourceLog = join(REPO, "wiki", "incidents", "ops.md");
     const before = existsSync(sourceLog) ? readFileSync(sourceLog, "utf8") : null;
-    // a git checkout with no wiki/
+
     const bare = join(tmp, "nowiki");
     mkdirSync(join(bare, ".git"), { recursive: true });
     process.chdir(bare);
@@ -240,7 +240,7 @@ describe("which checkout is written", () => {
     expect(inRepo.err).toContain("ob wiki log writes into the checkout you stand in");
     expect(inRepo.err).toContain(`${realpathSync(bare)} has no wiki/`);
     expect(existsSync(join(bare, "wiki"))).toBe(false);
-    // no git checkout at all
+
     const loose = join(tmp, "loose");
     mkdirSync(loose, { recursive: true });
     process.chdir(loose);

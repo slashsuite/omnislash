@@ -1,6 +1,6 @@
-// Component tests (happy-dom). Named *.vitest.tsx so `bun test` never matches them; `vitest run` includes them (vitest.config.ts).
+
 // @vitest-environment happy-dom
-// OB-1944: useRealtime drops a snapshot older than the one it holds, and reconnects with a backoff.
+
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,7 +48,7 @@ describe("useRealtime ordering (OB-1944)", () => {
     const { result } = renderHook(() => useRealtime());
     act(() => last().push("2026-11-12T10:00:05.000Z", 5));
     expect(result.current.snap?.alertCount).toBe(5);
-    act(() => last().push("2026-11-12T10:00:01.000Z", 1)); // read earlier, delivered late
+    act(() => last().push("2026-11-12T10:00:01.000Z", 1));
     expect(result.current.snap?.alertCount).toBe(5);
     act(() => last().push("2026-11-12T10:00:09.000Z", 9));
     expect(result.current.snap?.alertCount).toBe(9);
@@ -59,7 +59,7 @@ describe("useRealtime ordering (OB-1944)", () => {
     act(() => last().push("2026-11-12T10:00:00.000Z", 0));
     act(() => result.current.adopt(snap("2026-11-12T10:00:10.000Z", 7)));
     expect(result.current.snap?.alertCount).toBe(7);
-    act(() => last().push("2026-11-12T10:00:08.000Z", 0)); // read before the write, delivered after
+    act(() => last().push("2026-11-12T10:00:08.000Z", 0));
     expect(result.current.snap?.alertCount).toBe(7);
     act(() => last().push("2026-11-12T10:00:12.000Z", 8));
     expect(result.current.snap?.alertCount).toBe(8);
@@ -82,7 +82,7 @@ describe("useRealtime reconnect backoff (OB-1944)", () => {
     renderHook(() => useRealtime());
     const waits: number[] = [];
     for (let i = 0; i < 7; i++) waits.push(dropAndMeasure());
-    // Measured on a 500 ms grid: the redial happens in the step that crosses the delay.
+
     expect(waits.map((w) => w / 1000)).toEqual([1, 2, 4, 8, 16, 30, 30]);
     act(() => last().open());
     expect(dropAndMeasure() / 1000).toBe(1);

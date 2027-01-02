@@ -7,9 +7,9 @@ const policy = 1;
 const maxBytes = 16 * 1024 * 1024;
 const digest = (data: string) => createHash("sha256").update(data).digest("hex");
 
-// Complete snapshot: every eligible ordered row pair absent from conflicts
-// was clean. Never publish a partial scan. Row keys include head and all
-// same-build inputs, so an eligibility change also invalidates the pair.
+
+
+
 export interface Snapshot {
   repo: string;
   base: string;
@@ -22,8 +22,8 @@ export interface Snapshot {
 
 type Entry = [team: string | null, snapshot: Snapshot];
 
-// A tick visits teams separately. Keep their latest scans together under
-// one checkout-wide limit, most recently checked first.
+
+
 function fits(entries: Entry[]): boolean {
   let heads = 0, rows = 0, pairs = 0;
   for (const [, s] of entries) {
@@ -66,8 +66,8 @@ export function conflictCache(common: string, repo: string, base: string, now: n
       writeFileSync(temp, digest(data) + data, { mode: 0o600, flag: "wx" });
       renameSync(temp, file);
     } catch {
-      // A read-only checkout still supports exhaustive checks.
-      try { unlinkSync(temp); } catch { /* no temporary file */ }
+
+      try { unlinkSync(temp); } catch {  }
     }
   }
   return { read, save };

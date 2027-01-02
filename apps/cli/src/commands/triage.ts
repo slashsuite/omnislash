@@ -5,9 +5,9 @@ import { closeLocally } from "./state.ts";
 import { print } from "../output.ts";
 import { displayRef } from "../refs.ts";
 
-// ob triage (issue #56): the cross-architect triage inbox. Architects running in OTHER repos hand
-// personal/tooling/cross-cutting work over with `ob add --triage`; the OmniSlash architect works the inbox
-// here. Bare `ob triage` lists what is awaiting triage; `clear`/`reject` take an item out of the inbox.
+
+
+
 
 /** The body snippet the inbox lists: the first line, ≤57 chars plus '...' when truncated. */
 export function triageSnippet(body: string | null): string {
@@ -23,13 +23,13 @@ export async function cmdTriage(ctx: Ctx): Promise<void> {
     let id = ctx.args[1];
     if (!id) throw new UsageError(`triage ${sub} requires an <id>`);
     id = (await requireItem(ctx, id)).id;
-    // reject closes the item (it will not be worked) through the same door as `ob close` (OB-1928): a
-    // validated move on the trail, the GitHub mirror, the spinoff land, and the close clears the flag.
+
+
     if (sub === "reject") {
       await closeLocally(ctx, id);
       return;
     }
-    // clear keeps it (it has been triaged).
+
     await clearTriage(ctx.store ?? ctx.db, id);
     await emitItem(ctx, id);
     return;
@@ -74,7 +74,7 @@ export async function cmdTriage(ctx: Ctx): Promise<void> {
   print(lines.join("\n"));
 }
 
-// One-line banner shown atop `ob next` / `ob status` when the inbox is non-empty (issue #56).
+
 export function triageBanner(count: number): string | null {
   if (count <= 0) return null;
   return `Triage inbox: ${count} item(s) awaiting triage - run \`ob triage\``;

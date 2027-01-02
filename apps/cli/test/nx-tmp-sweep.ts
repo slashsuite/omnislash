@@ -29,7 +29,7 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-// Everything Nx's `createTempNpmDirectory` + `<pm> add -D nx@latest` leaves in the dir, and nothing else.
+
 const PROBE_FILES = new Set(["bunfig.toml", "bun.lock", "bun.lockb", "package.json", "package-lock.json", "node_modules"]);
 
 function isNxProbe(dir: string): boolean {
@@ -68,7 +68,7 @@ export function sweepNxTmp(
       rmSync(path, { recursive: true, force: true });
       removed.push(path);
     } catch {
-      // vanished mid-sweep, or not ours to remove: leave it
+
     }
   }
   return removed;

@@ -27,7 +27,7 @@ function resolveCalendarTimeMin(opts: { timeMin?: string | undefined; since?: st
   return new Date(now.getTime() - DEFAULT_CALENDAR_WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
 }
 
-// --- pure, unit-testable helpers -------------------------------------------
+
 
 /** Resolve an event's start: dateTime (timed) → ISO; date (all-day) → the date; else null. */
 function eventStart(ev: CalendarEventResource): { ts: string | null; allDay: boolean } {
@@ -91,7 +91,7 @@ function calendarEventRow(
   };
 }
 
-// --- ingestion --------------------------------------------------------------
+
 
 /** Upsert one Calendar event (keyed on (calendar_id, id)) + mirror an `event` for cadence.
  *  Returns true when a NEW row was inserted, false when it updated an existing row. */
@@ -106,8 +106,8 @@ async function ingestEvent(
   const values = calendarEventRow(calendarId, ev, ts, end, allDay, person?.id ?? null);
 
   return store.txn("record the calendar event", async (tx) => {
-    // A retried transaction starts from nothing, so the flag is computed inside the body rather than
-    // carried in from outside it (317).
+
+
     const existing = (await tx.q
       .select({ id: tx.t.calendarEvent.id })
       .from(tx.t.calendarEvent)
@@ -135,8 +135,8 @@ async function ingestEvent(
           raw: values.raw,
         },
       });
-    // Cadence signal (122): a calendar event mapped to a person is a real contact-touch. recordEventFor
-    // is idempotent per (source,type,ts,payload), so re-syncing the same event does not duplicate it.
+
+
     if (ts) {
       await recordEventFor(tx, {
         ts,
@@ -156,14 +156,14 @@ async function ingestEvent(
 }
 
 async function buildClient(store: Store): Promise<GoogleClient> {
-  // Store-first (falls back to the legacy token file); throws a clean AppError when neither is present.
+
   const { token, persist } = await getGoogleToken(store);
   return new HttpGoogleClient(token, persist, { onInvalidGrant: googleInvalidGrantRecorder(store) });
 }
 
 export interface CalendarSyncResult {
-  events: number; // events seen this run
-  ingested: number; // NEW rows landed (post-dedup)
+  events: number;
+  ingested: number;
   calendars: string[];
 }
 
@@ -203,9 +203,9 @@ export async function syncCalendar(
   let seen = 0;
   let ingested = 0;
   for (const calendarId of calendarIds) {
-    // The cap is PER CALENDAR (1936). `seen` and `capped` used to be shared across the loop, so once one
-    // calendar hit `--max`, every calendar after it was skipped for the whole run and none of their new
-    // events landed. A capped calendar withholds only its OWN syncToken, and the loop carries on.
+
+
+
     let calendarSeen = 0;
     let capped = false;
     const key = cursorKey(calendarId);
@@ -219,7 +219,7 @@ export async function syncCalendar(
         resp = await c.calendarListEvents({ calendarId, syncToken, pageToken, timeMin });
       } catch (err) {
         if (err instanceof SyncTokenExpiredError) {
-          // stale token — restart this calendar with a full (bounded) resync
+
           syncToken = undefined;
           pageToken = undefined;
           nextSyncToken = undefined;
@@ -242,15 +242,15 @@ export async function syncCalendar(
       if (resp.nextSyncToken) nextSyncToken = resp.nextSyncToken;
     } while (pageToken);
 
-    // Withhold THIS calendar's syncToken when it is the one that capped, so its own next run re-fetches
-    // the un-processed tail. A calendar that finished is saved whatever the others did.
+
+
     if (nextSyncToken && !capped) await setCursorFor(store, key, nextSyncToken);
   }
 
   return { events: seen, ingested, calendars: calendarIds };
 }
 
-// --- read side --------------------------------------------------------------
+
 
 export interface AgendaRow {
   id: string;

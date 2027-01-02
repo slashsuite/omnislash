@@ -57,13 +57,13 @@ describe("addPerson / getPerson", () => {
     expect(got.relationship).toBe("colleague");
     expect(got.comms_style).toBe("affectionate");
     expect(got.comms_notes).toBe("Afrikaans mix, pet name skattie");
-    // resolvable by whatsapp_jid (the suggest path resolves the sender this way)
+
     expect(resolvePerson(db, "27000000003@s.whatsapp.net")?.id).toBe(p.id);
-    // free-text, not uniqueness-constrained; '' clears
+
     const updated = setPerson(db, p.id, { comms_style: "playful/flirty", comms_notes: "" });
     expect(updated.comms_style).toBe("playful/flirty");
     expect(updated.comms_notes).toBeNull();
-    expect(updated.relationship).toBe("colleague"); // untouched
+    expect(updated.relationship).toBe("colleague");
   });
 
   test("rejects a key handle already owned by someone else", () => {
@@ -112,7 +112,7 @@ describe("resolvePersonArg — name lookup (#37)", () => {
     const db = freshDb();
     addPerson(db, "Taylor Demo", { whatsapp_jid: "27000000003@s.whatsapp.net" });
     addPerson(db, "Sam Sample", { github_login: "sam-gh", role: "cto" });
-    addPerson(db, "Taylor Smith", { email: "taylor.smith@example.com" }); // shares first name with Taylor Demo
+    addPerson(db, "Taylor Smith", { email: "taylor.smith@example.com" });
     return db;
   };
 
@@ -140,21 +140,21 @@ describe("resolvePersonArg — name lookup (#37)", () => {
   test("substring / prefix match resolves a single person", () => {
     const db = seed();
     expect(resolvePersonArg(db, "Sample")?.real_name).toBe("Sam Sample");
-    expect(resolvePersonArg(db, "demo")?.real_name).toBe("Taylor Demo"); // prefix-ish substring, one hit
+    expect(resolvePersonArg(db, "demo")?.real_name).toBe("Taylor Demo");
   });
 
   test("exact full name wins even when it is also a substring of another name", () => {
     const db = freshDb();
     addPerson(db, "Sam", {});
     addPerson(db, "Sammy Davis", {});
-    // "Sam" is a substring of "Sammy Davis", but an exact match on "Sam" must win outright.
+
     expect(resolvePersonArg(db, "Sam")?.real_name).toBe("Sam");
   });
 
   test("ambiguous name throws UsageError listing every candidate", () => {
     const db = seed();
     try {
-      resolvePersonArg(db, "Taylor"); // matches both Taylor Demo and Taylor Smith
+      resolvePersonArg(db, "Taylor");
       throw new Error("expected resolvePersonArg to throw");
     } catch (e) {
       expect(e).toBeInstanceOf(UsageError);
@@ -189,8 +189,8 @@ describe("setPerson", () => {
     const p = addPerson(db, "A", { role: "pm", github_login: "a-gh", email: "a@x.dev" });
     const updated = setPerson(db, p.id, { role: "cto", email: "" });
     expect(updated.role).toBe("cto");
-    expect(updated.email).toBeNull(); // cleared
-    expect(updated.github_login).toBe("a-gh"); // untouched
+    expect(updated.email).toBeNull();
+    expect(updated.github_login).toBe("a-gh");
     expect(updated.updated_at >= p.updated_at).toBe(true);
   });
 

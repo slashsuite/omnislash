@@ -4,15 +4,15 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-// 1703: the pre-push hook runs the land guard on every push to main. A real `git push` through a real
-// remote, so the hook sees the same stdin git gives it. The hook and the guard are copied into the throwaway
-// repo at their repo-relative paths, because the hook resolves the guard from its own checkout root.
+
+
+
 
 const ROOT = join(import.meta.dir, "../../..");
 const HOOK = ".githooks/pre-push";
 const GUARD = "platform/cli-coord/src/land-guard.ts";
 const VALIDATOR = "platform/cli-coord/src/conventional-commit.ts";
-// OB-1992: the guard's clean-repo leak check, and what it reads.
+
 const CLEAN = "platform/cli-coord/src/clean-repo.ts";
 const VOCAB = "platform/cli-coord/src/spinoff-vocab.ts";
 
@@ -46,11 +46,11 @@ function push(branch = "main") {
 }
 
 beforeEach(() => {
-  // The guard asks `ob night status` first; a missing binary warns and goes on, so the developer's own lock never decides.
+
   prevObBin = process.env.OB_BIN;
   process.env.OB_BIN = "/nonexistent/ob-for-pre-push-tests";
   const base = mkdtempSync(join(tmpdir(), "pre-push-1703-"));
-  // Named omnislash: this hook is omnislash's, and any other origin is a clean repo whose subjects carry no ref (OB-1992).
+
   origin = join(base, "omnislash.git");
   work = join(base, "work");
   must(base, "init", "-q", "--bare", "-b", "main", origin);
@@ -66,7 +66,7 @@ beforeEach(() => {
   chmodSync(join(work, HOOK), 0o755);
   must(work, "remote", "add", "origin", origin);
 
-  // main: add a.txt, then edit it. The second commit is what a later restore would undo.
+
   put("a.txt", "v1\n");
   commit("feat(ob 1): add a");
   put("a.txt", "v2\n");
@@ -90,7 +90,7 @@ describe("pre-push land guard (1703)", () => {
   });
 
   test("a push to main that restores a file a recent commit changed is refused", () => {
-    put("a.txt", "v1\n"); // the pre-image of "fix(ob 1): edit a"
+    put("a.txt", "v1\n");
     commit("feat(ob 2): restore a");
     const p = push();
     expect(p.status).not.toBe(0);
@@ -105,7 +105,7 @@ describe("pre-push land guard (1703)", () => {
   });
 
   test("a push to main that could not be checked is refused, naming --no-verify (OB-1925)", () => {
-    // The remote's main is a sha this clone does not have: the guard cannot read it, exit 2, push refused.
+
     const hook = join(work, HOOK);
     const local = must(work, "rev-parse", "HEAD");
     const missing = "1".repeat(40);
@@ -135,7 +135,7 @@ describe("pre-push land guard (1703)", () => {
     expect(push().status).toBe(0);
   });
 
-  // OB-1925: a PATH holding only git, so `command -v bun` fails. The hook runs under /bin/sh, given this PATH.
+
   function bunlessEnv(): { PATH: string } {
     const bin = join(dirname(work), "bin");
     mkdirSync(bin);

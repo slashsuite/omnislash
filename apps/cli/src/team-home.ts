@@ -1,6 +1,6 @@
-// A team's home: the local git repo its role threads (architect, sentinel, muse) open in, at `~/dev/<team>/home`, beside
-// the member checkouts. Nothing about it is stored on the server, because teams are shared between machines and a path
-// is not. The repo is the team's home when its own git config has `ob.team=<team>`; a worktree of it shares that config.
+
+
+
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -122,7 +122,7 @@ export function writeTeamHome(team: TeamView, checkouts: Record<string, string>)
   if (after !== before) writeFileSync(agents, after);
   const claude = join(path, "CLAUDE.md");
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
-  // Forced: a global gitignore may list either name.
+
   git(path, ["add", "-f", "--", ...HOME_FILES]);
   const changed = git(path, ["diff", "--cached", "--quiet", "--", ...HOME_FILES], [0, 1]) === 1;
   if (changed) git(path, ["commit", "-q", "-m", "chore: update the team home", "--", ...HOME_FILES]);
@@ -133,6 +133,6 @@ function isEmptyDir(path: string): boolean {
   try {
     return readdirSync(path).length === 0;
   } catch {
-    return false; // a file, or a directory this user cannot read
+    return false;
   }
 }

@@ -11,7 +11,7 @@ import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { freshPgDatabase, type PgDatabase } from "../../../apps/cli/test/pg/harness.ts";
 
 function connection(db: PgDatabase) {
-	// Bun's URL parser requires a hostname after ob@. Keep both host forms on the socket.
+
 	const url = db.url.replace("@/", `@${encodeURIComponent(db.options.path)}/`);
 	const env = pgDumpEnv(url);
 	expect(env).toEqual({ PGHOST: db.options.path, PGUSER: "ob", PGDATABASE: db.name });
@@ -87,7 +87,7 @@ test("custom dump restores data, migration history and encrypted secrets atomica
 			}
 		}
 
-		// Leave the directory of contents readable, but cut into the final data block.
+
 		truncateSync(dest, statSync(dest).size - 16);
 		expect(run(["pg_restore", "--list", dest], connection(source).env).ok).toBe(true);
 		const rejected = await empty();

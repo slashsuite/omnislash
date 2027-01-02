@@ -1,7 +1,7 @@
-// OB-2271: `ob tournament` records persona tournaments: add, candidate, record a match file, pick, list, show.
-// The local half runs through `runCli` on a throwaway SQLite store; the API half sends the CLI's own requests
-// through `createObApi` on a real Postgres store (the ob 325 harness), so the route, the handler and the client
-// are one path. Candidates and personas are invented.
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -73,7 +73,7 @@ async function flow(run: Run): Promise<void> {
   expect((await run(["tournament", "candidate", id, "t2"])).code).toBe(0);
   expect((await run(["tournament", "candidate", id, "t2b", "--revises", "t2"])).code).toBe(0);
 
-  // Three matches, a Final and a Rematch; t3 and t4 are not registered and are created by the record.
+
   for (const m of [
     match("R1-1", "R1", "t1", "t2", "t1"),
     match("R1-2", "R1", "t3", "t4", "t3", { tally: { t3: 1.5, t4: 0.5 } }),
@@ -86,7 +86,7 @@ async function flow(run: Run): Promise<void> {
     expect(r.out).toContain(`recorded ${m.round} '${m.name}'`);
   }
 
-  // A repeated name is refused (exit 1) unless --replace, which keeps the match's place.
+
   const dup = await run(["tournament", "record", id, "--match", file(match("R1-2", "R1", "t3", "t4", "t4"))]);
   expect(dup.code).toBe(1);
   expect(dup.err).toContain("already has match 'R1-2'; pass --replace");
@@ -106,7 +106,7 @@ async function flow(run: Run): Promise<void> {
   expect(v.candidates[2]!.revises).toBe("t2");
   expect(v.candidates[3]!.label).toBeNull();
   expect(v.matches.map((m) => m.name)).toEqual(["R1-1", "R1-2", "SF-1", "Final", "Rematch"]);
-  // The replaced R1-2 is the new file: winner t4, no tally.
+
   expect(v.matches[1]).toMatchObject({ winner: "t4", tally: null });
   expect(v.matches[1]!.calls).toHaveLength(2);
   expect(v.matches[0]!.calls[1]).toEqual({
@@ -127,7 +127,7 @@ async function flow(run: Run): Promise<void> {
   expect(plain.out).toContain("finalists: t2b v t1 (from Rematch 'Rematch')");
   expect(plain.out).toContain("pick: t2b");
 
-  // A tally survives on a match that was not replaced.
+
   const add2 = await run(["tournament", "add", "--subject", "Ground", "--repo", "other-repo", "--criteria", "contrast,warmth"]);
   const id2 = add2.out.trim();
   expect((await run(["tournament", "record", id2, "--match", file(match("Final", "Final", "g1", "g2", "g2", { tally: { g1: 0, g2: 2 } }))])).code).toBe(0);
@@ -142,7 +142,7 @@ async function flow(run: Run): Promise<void> {
   expect((await run(["tournament", "list", "--repo", "other-repo", "-q"])).out.trim()).toBe(id2);
   expect((await run(["tournament", "list"])).out).toContain(`${id}\tacme-site\tpicked t2b\tNight theme (AC-9)\t5 candidates, 5 matches`);
 
-  // Done when 2: each refusal names its reason, and none writes.
+
   const refuse = async (body: unknown, needle: string, code = 2) => {
     const r = await run(["tournament", "record", id2, "--match", file(body)]);
     expect(r.code, `${needle}: ${r.err}`).toBe(code);
@@ -169,7 +169,7 @@ async function flow(run: Run): Promise<void> {
   expect(after.matches.map((m) => m.name)).toEqual(["Final"]);
   expect(after.candidates.map((c) => c.key)).toEqual(["g1", "g2"]);
 
-  // Other refusals: an unread flag (before anything is sent), an unknown tournament, an unknown pick.
+
   const unread = await run(["tournament", "show", id, "--replace"]);
   expect(unread.code).toBe(2);
   expect(unread.err).toContain("tournament show does not take --replace");
@@ -215,7 +215,7 @@ describe("the contract (OB-2271)", () => {
   });
 });
 
-// --- over the API -----------------------------------------------------------------------------------------
+
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";

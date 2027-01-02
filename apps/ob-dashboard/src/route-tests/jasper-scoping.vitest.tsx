@@ -1,7 +1,7 @@
-// Route component tests (happy-dom). Named *.vitest.tsx so the repo-root `bun test` never matches them.
+
 // @vitest-environment happy-dom
-// The Scoping page: freeze requires confirmation, each failing check shows its gaps, the coverage draft label
-// follows the coverage state, and scope shows its counts.
+
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ScopingPage } from "../components/jasper/ScopingPage.tsx";

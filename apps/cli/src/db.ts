@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { AppError } from "./errors.ts";
-// The contention vocabulary lives next to the write seam it also serves (317); openDb's own retry
-// loop and every command's writes then agree on what "busy" means.
+
+
 import { isBusyFailure, matchesSqliteError, sqliteReason } from "./db/busy.ts";
-// 337: the configured engine, from the one module that parses it. store-kind.ts deliberately depends on
-// nothing but errors.ts so this import cannot become the cycle db.ts <-> db/store.ts would be.
+
+
 import { resolveStoreKind, SQLITE_ESCAPE_HATCH, STORE_ENV } from "./db/store-kind.ts";
 import { POSTGRES_SERVABLE_COMMANDS } from "./db/servable.ts";
 
@@ -26,10 +26,10 @@ export function resolveDbPath(flagDb?: string): string {
   return defaultDbPath();
 }
 
-// Historical pre-drizzle migration chain (v1→v18). RETAINED (and exported) after the move to
-// drizzle-kit/migrate() (099) because: the DB-migration safety-net replays it to reconstruct a
-// genuine pre-drizzle v18 DB, and LEGACY_SCHEMA_VERSION (below) is derived from its length. It is no
-// longer executed by openDb — the drizzle 0000 baseline (generated FROM this chain's final state) is.
+
+
+
+
 const MIGRATIONS: string[] = [
   `
   CREATE TABLE item (
@@ -132,7 +132,7 @@ const MIGRATIONS: string[] = [
 
   CREATE VIRTUAL TABLE item_fts USING fts5(item_id UNINDEXED, title, body);
   `,
-  // v2 — measurement layer: epic snapshots, alert acks, event indexes
+
   `
   CREATE TABLE epic_snapshot (
     epic_ref    TEXT NOT NULL,
@@ -151,7 +151,7 @@ const MIGRATIONS: string[] = [
   CREATE INDEX idx_event_source_type_ts ON event(source, type, ts);
   CREATE INDEX idx_epic_snapshot ON epic_snapshot(epic_ref, snapshot_at);
   `,
-  // v3 — richer entities (roadmap/decision/learning) + workflow reference data
+
   `
   CREATE TABLE roadmap_detail (
     item_id     TEXT PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
@@ -204,7 +204,7 @@ const MIGRATIONS: string[] = [
 
   CREATE INDEX idx_stakeholder_scope ON stakeholder(scope, scope_ref);
   `,
-  // v4 — persist PR review comment bodies (durable, searchable review corpus)
+
   `
   CREATE TABLE pr_comment (
     id          TEXT PRIMARY KEY,   -- GitHub GraphQL node id (idempotent upsert)
@@ -224,7 +224,7 @@ const MIGRATIONS: string[] = [
   CREATE INDEX idx_pr_comment_author ON pr_comment(author);
   CREATE VIRTUAL TABLE pr_comment_fts USING fts5(id UNINDEXED, body);
   `,
-  // v5 — person identity registry: one human across GitHub/Linear/Slack, hand-maintained (033-037)
+
   `
   CREATE TABLE person (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -246,7 +246,7 @@ const MIGRATIONS: string[] = [
   CREATE UNIQUE INDEX idx_person_linear ON person(linear_user_id) WHERE linear_user_id IS NOT NULL;
   CREATE UNIQUE INDEX idx_person_slack  ON person(slack_user_id)  WHERE slack_user_id  IS NOT NULL;
   `,
-  // v6 — agent activity registry: who's working on what right now, report-in via ob agent (043-045)
+
   `
   CREATE TABLE agent (
     id           TEXT PRIMARY KEY,
@@ -261,7 +261,7 @@ const MIGRATIONS: string[] = [
 
   CREATE INDEX idx_agent_heartbeat ON agent(heartbeat_at);
   `,
-  // v7 — epic scope audit: gaps + audit runs (epic-scope-audit skill, 051-054)
+
   `
   CREATE TABLE audit_run (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -288,7 +288,7 @@ const MIGRATIONS: string[] = [
   CREATE UNIQUE INDEX idx_gap_epic_key ON gap(epic_ref, title_key);
   CREATE INDEX idx_audit_run_epic ON audit_run(epic_ref, run_at);
   `,
-  // v8 — spinoff launch queue: ob spinoff enqueues, the launchd daemon drains in-session. (055-057)
+
   `
   CREATE TABLE spinoff (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -308,17 +308,17 @@ const MIGRATIONS: string[] = [
   -- no double-pending launch for the same ticket; drain claims pending→launching transactionally
   CREATE UNIQUE INDEX idx_spinoff_active ON spinoff(ticket_ref) WHERE status IN ('pending', 'launching');
   `,
-  // v9 — agent reason note (058): a short "why" alongside status (esp. the manual-review outcome)
+
   `
   ALTER TABLE agent ADD COLUMN note TEXT;
   `,
-  // v10 — spinoff epic (061): group/colour a spun-off tab by its epic
+
   `
   ALTER TABLE spinoff ADD COLUMN epic TEXT;
   `,
-  // v11 — epic registry (063/064): epics first-class + hard-FK the epic_ref columns onto epic(epic_ref).
-  // Runs with foreign_keys OFF (see migrate) so the table rebuilds — needed because SQLite can't add a
-  // FK to an existing column — are safe. Backfill an epic row per distinct existing ref first.
+
+
+
   `
   CREATE TABLE epic (
     epic_ref   TEXT PRIMARY KEY,
@@ -404,7 +404,7 @@ const MIGRATIONS: string[] = [
   ALTER TABLE spinoff_new RENAME TO spinoff;
   CREATE UNIQUE INDEX idx_spinoff_active ON spinoff(ticket_ref) WHERE status IN ('pending', 'launching');
   `,
-  // v12 — epic rescope log (066): scope-change events with why-done + why-missed, FK'd to epic
+
   `
   CREATE TABLE scope_change (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -417,13 +417,13 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_scope_change_epic ON scope_change(epic_ref, at);
   `,
-  // v13 — agent epic (069): group ob status work by epic. ADD COLUMN can carry a FK (nullable, no
-  // default) without a table rebuild. create-before-ref via ensureEpic in registerAgent.
+
+
   `
   ALTER TABLE agent ADD COLUMN epic TEXT REFERENCES epic(epic_ref);
   `,
-  // v14 — ticket→epic mapping (070): a cache of each Cue ticket's epic (nearest registered ancestor),
-  // synced from Linear's parent chain, so PRs/agents resolve to an epic. FK'd (create-before-ref).
+
+
   `
   CREATE TABLE ticket_epic (
     ticket_ref TEXT PRIMARY KEY,
@@ -432,20 +432,20 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_ticket_epic_epic ON ticket_epic(epic_ref);
   `,
-  // v15 — epic progress (072): cached rollup of the epic's leaf-issue states (done/total + by_state),
-  // synced from Linear's child tree. JSON blob {total, done, by_state, synced_at}.
+
+
   `
   ALTER TABLE epic ADD COLUMN progress TEXT;
   `,
-  // v16 — epic-ref namespace reconciliation (076): snapshots are re-keyed to CUE epics (snapshotEpics),
-  // so purge the legacy project-UUID snapshot rows + their orphan registry rows. UUIDs carry lowercase
-  // hex; CUE keys are all-caps + digits, so GLOB '*[a-z]*' matches only the UUID refs.
+
+
+
   `
   DELETE FROM epic_snapshot WHERE epic_ref GLOB '*[a-z]*';
   DELETE FROM epic WHERE epic_ref GLOB '*[a-z]*';
   `,
-  // v17 — epic progress history (078): daily done/total time-series per epic (type-based, from the
-  // rollup) so reports can show a progress DELTA over a window. PK (epic_ref, date) = one row/day.
+
+
   `
   CREATE TABLE epic_progress_snapshot (
     epic_ref TEXT NOT NULL REFERENCES epic(epic_ref),
@@ -457,8 +457,8 @@ const MIGRATIONS: string[] = [
   );
   `,
 
-  // v18 — standup store (086): the generated standup (from the scheduled skill run) + the user's edit,
-  // one row per day. Effective text = edited_md ?? generated_md. status: generated → edited → posted.
+
+
   `
   CREATE TABLE standup (
     date         TEXT PRIMARY KEY,
@@ -472,53 +472,53 @@ const MIGRATIONS: string[] = [
   `,
 ];
 
-// The schema version the historical MIGRATIONS chain produced (v18). Kept as a coherence marker in
-// PRAGMA user_version so a fresh drizzle-built DB and an adopted legacy DB report the same version.
+
+
 const LEGACY_SCHEMA_VERSION = MIGRATIONS.length;
 
-// drizzle-kit still GENERATES the migrations, and they live next to this file (src/db/migrations):
-// meta/_journal.json plus one <tag>.sql each. Resolved off import.meta.url so it works when ob runs
-// from source. applyMigrations (below) reads them in drizzle's own format; only the APPLYING moved
-// in-house (223).
+
+
+
+
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL("./db/migrations", import.meta.url));
 
-// drizzle's bookkeeping table, kept byte-for-byte compatible (same name, same DDL, same rows) so a DB
-// this code has touched is still a DB drizzle's own migrate() would understand.
+
+
 const DRIZZLE_BOOKKEEPING = "__drizzle_migrations";
 
 function hasTable(db: Database, name: string): boolean {
   return db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1").get(name) != null;
 }
 
-// ── applying migrations (223) ──────────────────────────────────────────────────────────────────────
-//
-// WHY THIS IS NOT drizzle's migrate() ANY MORE. On 2026-08-16 the live tracker became unopenable for
-// six minutes: `credential_check` (0026) existed and was empty while 0026 was NOT recorded in
-// __drizzle_migrations, so every `ob` re-ran 0026, hit "table already exists", and failed. Forever:
-// nothing in that loop can ever make progress, and a half-recorded database is not self-healing.
-//
-// drizzle's sync migrator (sqlite-core/dialect.js) does wrap the DDL and its bookkeeping INSERT in one
-// transaction, and DDL is transactional in SQLite, so a plain race cannot split them -- measured here
-// as 128 concurrent openers over 8 rounds against a writer plus mid-migration SIGKILLs, with zero half
-// states. But two things it does are still wrong for a database that 13 daemons hit continuously:
-//
-//   1. It reads "what is the newest applied migration" OUTSIDE the transaction that then applies one,
-//      and it opens that transaction with a deferred BEGIN. So every concurrent opener independently
-//      decides the same migration is outstanding and they all attempt the DDL; all but one lose, and
-//      the losers surface a deterministic "already exists" that is really just contention. Deciding
-//      INSIDE a BEGIN IMMEDIATE makes the decision and the apply one critical section, so a loser
-//      simply waits on the write lock (covered by busy_timeout) and then sees the work already done.
-//   2. It has no way back out of the orphan shape, whatever produced it -- a migration whose objects
-//      are all present but which is not recorded. Since drizzle keys "applied" on created_at alone and
-//      never on the hash, a database can reach that shape from outside this code path entirely (an
-//      earlier-generated variant of the same migration applied against it, a restored backup, a
-//      hand-repair) and there is no sequence of `ob` commands that recovers. repairOrphan below is
-//      that way out, and it refuses to guess: it adopts a migration only when EVERY statement in it is
-//      already satisfied, and reports a genuinely partial one instead.
-//
-// The guarantee: after any openDb, the database is either fully migrated or exactly as it was before.
-// A migration that cannot proceed rolls back and fails loudly naming its tag, and never persists a
-// state a later open cannot get out of.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 export interface Migration {
   tag: string;
@@ -594,7 +594,7 @@ function rollbackQuietly(db: Database): void {
   try {
     db.exec("ROLLBACK;");
   } catch {
-    // the statement that failed may already have rolled the transaction back; nothing to undo then.
+
   }
 }
 
@@ -645,8 +645,8 @@ function migrationIsWhollyRedundant(db: Database, m: Migration): boolean {
     let sawObject = false;
     for (const statement of m.statements) {
       if (statement.trim().length === 0) continue;
-      // A data statement (a backfill, 1949) creates no object, so it says nothing about whether this
-      // migration's objects are present. The pg chain's alreadyApplied skips them the same way.
+
+
       if (isDataStatement(statement)) continue;
       try {
         runStatement(db, statement);
@@ -656,7 +656,7 @@ function migrationIsWhollyRedundant(db: Database, m: Migration): boolean {
         sawObject = true;
       }
     }
-    // A migration of data statements only proves nothing, so it is never adopted unrun.
+
     return sawObject;
   } finally {
     rollbackQuietly(db);
@@ -685,7 +685,7 @@ function repairOrphan(db: Database, m: Migration): boolean {
   const hasData = m.statements.some(isDataStatement);
   let repaired = false;
   withWriteLock(db, () => {
-    if (isRecorded(db, m)) return; // another opener repaired it while we probed
+    if (isRecorded(db, m)) return;
     if (hasData && !replay) {
       throw new MigrationError(
         m.tag,
@@ -694,8 +694,8 @@ function repairOrphan(db: Database, m: Migration): boolean {
         ),
       );
     }
-    // The probe skipped the data statements, so a backfill whose DDL is present may never have run: re-run
-    // it where that is known to be safe.
+
+
     if (replay) for (const statement of m.statements) if (isDataStatement(statement)) runStatement(db, statement);
     recordApplied(db, m);
     repaired = true;
@@ -707,8 +707,8 @@ function repairOrphan(db: Database, m: Migration): boolean {
   return true;
 }
 
-// The workspace migration starts with DROP INDEX, so replay cannot prove redundancy by
-// "already exists" errors. Check its full result under the same lock as the journal write.
+
+
 function workspaceMigrationApplied(db: Database, m: Migration): boolean {
   const indexSql = m.statements[2]!.trim().replace(/;$/, "");
   return db.query(`
@@ -722,13 +722,13 @@ function workspaceMigrationApplied(db: Database, m: Migration): boolean {
 /** Apply every outstanding migration, one transaction each, deciding under the write lock. `migrations`
  *  is the test seam (OB-1913); openDb always passes the real chain. */
 export function applyMigrations(db: Database, migrations: Migration[] = readMigrations()): void {
-  // Outside the per-migration transaction, exactly as drizzle does it, and safe to race on: it is
-  // CREATE TABLE IF NOT EXISTS, so concurrent openers converge on the same empty bookkeeping table.
+
+
   ensureMigrationJournal(db);
   for (const m of migrations) {
     try {
       withWriteLock(db, () => {
-        if (isRecorded(db, m)) return; // already applied, or applied by whoever held the lock before us
+        if (isRecorded(db, m)) return;
         if (m.tag === "0039_initiative_workspace" && workspaceMigrationApplied(db, m)) {
           recordApplied(db, m);
           console.error(`ob: repaired migration ${m.tag}: workspace column and replacement index already present.`);
@@ -738,36 +738,36 @@ export function applyMigrations(db: Database, migrations: Migration[] = readMigr
           if (statement.trim().length === 0) continue;
           runStatement(db, statement);
         }
-        // After the statements, so an orphan (which fails on "already exists" and is repaired below)
-        // prints only the repair note, as pg does.
+
+
         noteGap(db, m);
         recordApplied(db, m);
       });
     } catch (err) {
-      if (isBusyFailure(err)) throw err; // contention: openDb's retry loop owns this one
+      if (isBusyFailure(err)) throw err;
       if (!isObjectAlreadyPresent(err) || !repairOrphan(db, m)) throw new MigrationError(m.tag, err);
     }
   }
 }
 
-// Baseline adoption for an EXISTING pre-drizzle DB (the user's live DB at merge: built by the legacy
-// MIGRATIONS chain, so it has real tables + data but no drizzle bookkeeping). We record the 0000
-// baseline as already-applied so applyMigrations SKIPS it: a migration is applied when a row carries its
-// own journal `when` or its hash (isRecorded, OB-1913), so seeding a row with 0000's `when` makes 0000 a
-// no-op and it never recreates the live tables. No-op
-// for a fresh/empty DB (applyMigrations then builds 0000) and for an already-drizzle-managed DB
-// (bookkeeping already present).
+
+
+
+
+
+
+
 function adoptDrizzleBaselineIfLegacy(db: Database): void {
-  if (hasTable(db, DRIZZLE_BOOKKEEPING)) return; // already managed by drizzle
-  if (!hasTable(db, "item")) return; // fresh/empty DB — let applyMigrations create everything from 0000
+  if (hasTable(db, DRIZZLE_BOOKKEEPING)) return;
+  if (!hasTable(db, "item")) return;
   const baseline = migrationJournal()[0];
   if (!baseline) throw new Error("drizzle journal has no baseline (0000) entry");
-  // hash exactly as drizzle's readMigrationFiles does (sha256 of the raw .sql file), so the seeded row is
-  // indistinguishable from a genuine one: both its `when` and its hash mark 0000 applied (isRecorded).
+
+
   const sqlText = readFileSync(join(MIGRATIONS_FOLDER, `${baseline.tag}.sql`), "utf8");
   const hash = createHash("sha256").update(sqlText).digest("hex");
-  // Under the write lock, and re-checked inside it (223): two openers that both found no bookkeeping
-  // a moment ago must not both seed a baseline row, or the DB carries a duplicate 0000 for good.
+
+
   withWriteLock(db, () => {
     ensureMigrationJournal(db);
     if (newestApplied(db) >= 0) return;
@@ -782,11 +782,11 @@ function migrationJournal(): { tag: string; when: number }[] {
   return journal.entries;
 }
 
-// The `when` half of applyMigrations' rule, asked cheaply (OB-1913): outstanding iff some journal `when`
-// has no row. No hashing of files on every open; a hash-only match just means applyMigrations runs and
-// finds nothing to do. "Nothing outstanding" means applyMigrations would be a no-op. Worth short-circuiting because it otherwise opens a write
-// transaction on EVERY `ob` invocation even with nothing to apply, and that transaction is what dozens
-// of concurrent `ob` processes were queueing behind (149).
+
+
+
+
+
 function migrationsOutstanding(db: Database): boolean {
   if (!hasTable(db, DRIZZLE_BOOKKEEPING)) return true;
   const rows = db.query(`SELECT created_at FROM "${DRIZZLE_BOOKKEEPING}"`).all() as { created_at: number | string | null }[];
@@ -889,19 +889,19 @@ export function openReadOnly(path: string): Database {
 }
 
 export function openDb(path: string, opts: OpenDbOptions = {}): Database {
-  // 337, BEFORE anything else: refuse to open a sqlite file at all when Postgres is the authoritative
-  // store, unless the caller is one of the few that genuinely means the file. See
-  // unportedCommandMessage. This is first because a guard that runs after the handle exists is not a
-  // guard -- the migrations and the WAL switch below are themselves writes to the file.
+
+
+
+
   if (!opts.deliberateSqlite && resolveStoreKind() === "postgres") {
     throw new AppError(unportedCommandMessage(opts.what ?? "this command", path));
   }
-  // 198: a missing file used to be created and migrated by whatever command touched it first. On a
-  // machine whose real database is named by OMNISLASH_DB (the server), any command run WITHOUT that
-  // variable therefore got a fresh empty tracker at the default path, which answered cheerfully and
-  // accepted writes: a second database on the writer machine, and the decoy is the one a later
-  // variable-less command finds. Opening an existing database is unchanged, and creation still happens
-  // whenever it was asked for ('ob init', the opt-in env var, or a caller that passes create).
+
+
+
+
+
+
   if (!opts.create && process.env[DB_CREATE_ENV] !== "1" && !existsSync(path)) {
     throw new AppError(missingDbMessage(path));
   }
@@ -911,32 +911,32 @@ export function openDb(path: string, opts: OpenDbOptions = {}): Database {
     let db: Database | undefined;
     try {
       db = new Database(path, { create: true });
-      // busy_timeout FIRST: it is the retry budget every statement below inherits, and setting it after
-      // journal_mode left the WAL switch itself running with a 0ms budget (149).
+
+
       db.exec("PRAGMA busy_timeout = 5000;");
       db.exec("PRAGMA journal_mode = WAL;");
       db.exec("PRAGMA foreign_keys = ON;");
       const synchronous = process.env[DB_SYNCHRONOUS_ENV]?.toUpperCase();
       if (synchronous !== undefined && SYNCHRONOUS_MODES.has(synchronous)) db.exec(`PRAGMA synchronous = ${synchronous};`);
       adoptDrizzleBaselineIfLegacy(db);
-      // Fresh DB: applies 0000 (full v18 schema incl. the fts5 virtual tables). Existing legacy DB: 0000
-      // was adopted above, so this is a no-op (and would apply any FUTURE migrations). Each migration
-      // runs in its own transaction; 0000 is pure DDL so the ambient foreign_keys pragma is irrelevant.
+
+
+
       if (migrationsOutstanding(db)) applyMigrations(db);
-      // Keep the legacy version marker coherent across both paths (fresh + adopted both report v18).
-      // Written only when it differs (OB-1913): the write takes the write lock, and an open with nothing
-      // to do must not queue behind another writer.
+
+
+
       const version = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
       if (version !== LEGACY_SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${LEGACY_SCHEMA_VERSION};`);
       return db;
     } catch (err) {
       db?.close();
       lastError = err;
-      // Retry CONTENTION and nothing else (223). SQLITE_BUSY on `PRAGMA journal_mode = WAL` is the one
-      // that needs it: busy_timeout does not cover the journal_mode pragma, which returns BUSY rather
-      // than blocking. Everything else is deterministic and will fail identically six times over, which
-      // is exactly what buried a migration failure behind a "concurrent access" headline for six
-      // minutes; a MigrationError already carries the tag and the sqlite reason, so surface it now.
+
+
+
+
+
       if (!isBusyFailure(err)) throw err;
       Bun.sleepSync(OPEN_RETRY_BASE_MS * (attempt + 1) + Math.floor(Math.random() * OPEN_RETRY_BASE_MS));
     }

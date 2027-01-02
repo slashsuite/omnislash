@@ -1,5 +1,5 @@
-// --model refusals: the split client checks the named model before the server queues anything, and a
-// refusal of a model the dispatch named says what is wrong with that model and points at the flag.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

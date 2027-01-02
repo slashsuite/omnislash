@@ -1,17 +1,17 @@
-// One regular builder per repo, so two builders do not race the same files.
-//
-// A builder row holds `repo:<project id>` from its claim to its handoff. The key is the project of the row's item,
-// never the row's repo path: a path names a checkout on one machine and a slug on another, while the project id is
-// what a scoped token's grant names. The slot is taken at the claim, in the same transaction as the row's
-// `ticket:` and `worktree:` leases, under the builder's id, and the builder's heartbeat keeps it alive. The handoff,
-// a failed launch, reclaim, land and abandon free it. A dispatch that finds the slot held by another builder is
-// refused before any row exists, naming the holder; `--parallel '<why>'` dispatches anyway, takes no slot, and puts
-// the reason on the Decisions trail.
-//
-// Exempt, with no key and no refusal: a flake fix (it runs beside the repo's builder and has its own machine-wide
-// slot), a spike (it writes no product code) and leg b of a model trial while leg a is live (leg a holds the slot for
-// the pair, so the pair counts as one builder; when leg a fails to launch, leg b is the single build and takes it).
-// A row whose item has no project takes no slot.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import type { Database } from "bun:sqlite";
 import { and, eq } from "drizzle-orm";
@@ -36,7 +36,7 @@ async function itemRepoSlotKey(db: Database | Store, itemId: string | null | und
   const item = await getItem(db, itemId);
   if (!item?.project_id || item.priority === PRIORITY_FLAKE) return null;
   const tags = await getTags(db, item.id);
-  // A spike reads and a demo serves a pinned copy; neither builds, so neither takes the slot.
+
   if (isSpikeTagged(tags) || isDemoTagged(tags)) return null;
   return repoSlotKey(item.project_id);
 }
@@ -126,8 +126,8 @@ export async function repoSlotKeyFor(
   const itemId = await rowItemId(db, row);
   const key = await itemRepoSlotKey(db, itemId);
   if (!key || includeOverrides) return key;
-  // A voided pair's leg b builds alone under the `--parallel` its own leg a was dispatched with: the newest leg a
-  // queued before it, never an older pair's.
+
+
   const partner = legA.filter((a) => a.id < row.id).reduce<number | null>((max, a) => (max === null || a.id > max ? a.id : max), null);
   return (await rowOverridesRepoSlot(db, itemId!, partner === null ? [row.id] : [row.id, partner])) ? null : key;
 }

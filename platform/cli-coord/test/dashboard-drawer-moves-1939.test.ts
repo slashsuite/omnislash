@@ -1,5 +1,5 @@
-// OB-1939: the dashboard drawer's transitions. The dashboard's transitionItem body is
-// applyItemTransition(store, data); it runs here on a fresh store, so no server, no network.
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
@@ -39,7 +39,7 @@ describe("dashboard drawer transitions (OB-1939)", () => {
   });
 
   test("unblock restores the status the trail says it was blocked from", async () => {
-    const { db, id } = await blockedTask(); // blocked from in_progress
+    const { db, id } = await blockedTask();
     await applyItemTransition(asStore(db), { id, action: "unblock" });
     const it = (await getItem(db, id))!;
     expect(it.status).toBe("in_progress");

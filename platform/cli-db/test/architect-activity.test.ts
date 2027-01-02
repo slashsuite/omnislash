@@ -64,7 +64,7 @@ async function seedLaunch(s: Store) {
   await s.q.insert(s.t.spinoff).values(launch);
 }
 
-// Commit on the other connection between directory capture and the write transaction.
+
 function beforeWrite(s: Store, change: () => Promise<unknown>): Store {
   return { ...s, txn: async (what, body) => {
     await change();
@@ -72,8 +72,8 @@ function beforeWrite(s: Store, change: () => Promise<unknown>): Store {
   } };
 }
 
-// Intercept the actual joined read on the transaction connection. The other writer
-// commits immediately before or after the statement, while the alert is uncommitted.
+
+
 function aroundSnapshot(s: Store, when: "before" | "after", change: () => Promise<unknown>,
   read: "notice" | "discovery" | "release" = "notice"): Store {
   return { ...s, txn: (what, body) => s.txn(what, async tx => {
@@ -99,7 +99,7 @@ function aroundSnapshot(s: Store, when: "before" | "after", change: () => Promis
   }) };
 }
 
-// Wait for actual contention on this transaction, without relying on a timing delay.
+
 async function waitForBlockedWriter(tx: Store) {
   const deadline = performance.now() + 3000;
   while (performance.now() < deadline) {
@@ -164,7 +164,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     const stores: Store[] = [];
     async function open() {
       const store = await openStore(opts);
-      // Let the other connection commit on this event loop while the store retries contention.
+
       store.sqlite?.exec("PRAGMA busy_timeout = 0");
       stores.push(store);
       return store;
@@ -372,8 +372,8 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     ]);
   }), spawnBudget(3));
 
-  // Postgres barriers prove the second write actually waited, even if the first
-  // has not yet published a candidate. SQLite runs the same serialized histories.
+
+
   async function race(a: Store, b: Store, first: (s: Store) => Promise<void>, second: (s: Store) => Promise<void>) {
     if (kind === "sqlite") { await first(a); await second(b); return; }
     const { done } = await a.txn("hold first writer", async tx => {
@@ -492,7 +492,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     await addTags(a, "review", ["for-owner"]);
     await q.insert(t.itemRef).values([{ ref: "APP-19", item_id: "renamed", created_at: start }, { ref, item_id: "42", created_at: start }]);
     await q.insert(t.spinoff).values([
-      { ...launch, item_id: "building" }, // A recorded ID wins over a stale ref for another task.
+      { ...launch, item_id: "building" },
       { ...launch, item_id: null, ticket_ref: "APP-20" },
       { ...launch, item_id: null, ticket_ref: "app-19" },
     ]);
@@ -567,8 +567,8 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       await held(a);
       await closeItem(a, "43");
       await addLink(a, "43", "blocks", "42");
-      // Hold the target first, then wait for the reopening writer to own the
-      // blocker. Inserting the reciprocal edge must lock that blocker too.
+
+
       const insert = async (tx: Store) => {
         await tx.q.update(tx.t.item).set({ title: "committed" }).where(eq(tx.t.item.id, "42"));
         await addLink(tx, "42", "blocks", "43");
@@ -659,7 +659,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
             if (++reads > 1) return;
             switch (change) {
               case "owner": {
-                // Isolate the tag insert. addTags also touches the locked item.
+
                 const [tag] = await b.q.insert(b.t.tag).values({ name: "needs-owner" }).returning();
                 return b.q.insert(b.t.itemTag).values({ itemId: "42", tagId: tag!.id });
               }
@@ -815,7 +815,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
         if (action === "read") await markRoleMessagesRead(b, "alpha", "architect", [id!], "run");
         else await b.q.update(b.t.roleMessage).set({ withdrawn_at: end });
       };
-      // SQLite serializes writes before observation. PostgreSQL can lose the claim after it.
+
       expect(await alert(kind === "postgres" ? aroundSnapshot(a, "after", change) : beforeWrite(a, change))).toBeNull();
       expect(await alert(b)).toBeNull();
       expect(await listRoleMessages(a, "alpha", "architect")).toEqual([]);
@@ -878,7 +878,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     await q.update(t.spinoff).set({ launched_at: start });
     await q.update(t.agent).set({ heartbeat_at: end });
     await pending();
-    await q.delete(t.agent); // Same key via launch time, but no heartbeat.
+    await q.delete(t.agent);
     await pending();
     await register(b, start);
     await q.insert(t.spinoff).values({ ...launch, branch: "other" });
@@ -887,7 +887,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     await pause(b);
     await pending();
     await sendRoleMessage(b, { ...legacyTick, role: "sentinel", clientKey: "resume:1:2:1" });
-    // A fully restored assignment is indistinguishable from continuous ownership.
+
     expect(await alert(a)).toBeNull();
     expect((await readArchitectMessage(b, "alpha", id!))?.intent).toBe("work");
     expect((await architectActivity(b, "alpha")).revision).toBe(1);
@@ -1030,7 +1030,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     test(`${change} committed ${when} the stale observation`, () => fixture(async (a, b) => {
       await seedLaunch(a);
       const write = () => change === "register" ? Promise.resolve(register(b, new Date().toISOString())) : pause(b);
-      // SQLite's BEGIN IMMEDIATE admits the other connection only outside this transaction.
+
       const id = kind === "postgres" ? await alert(aroundSnapshot(a, when, write))
         : await alert(when === "before" ? beforeWrite(a, write) : a);
       if (kind === "sqlite" && when === "after") await write();

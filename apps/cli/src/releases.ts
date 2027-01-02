@@ -67,7 +67,7 @@ export function openRelease(s: Store, initiativeKey: string, { stage = 1, at = n
   });
 }
 
-// Guard both fields because the stage determines whether closing needs a reason.
+
 async function change(s: Store, id: string, target: number | string, patch: (row: Release) => Partial<Release> | undefined) {
   const r = s.t.initiativeRelease;
   const [row] = await s.q.select().from(r).where(eq(r.id, id));

@@ -2,18 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Plain code-unit order of the string form, what a bare sort() gives.
+
 const byCodeUnit = (x: string | null, y: string | null) => (String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0);
 
-// ob 1103 — the T3 V2 surface-contract fixtures.
-//
-// These are captured live from T3 Code 0.1.0 by `apps/cli/src/t3/surface-probe.ts`
-// (transcript: docs/t3-surface-contract-probe.md). The launcher ticket tests against these fakes
-// instead of a live T3, so the fixtures' SHAPE is a contract in its own right: this suite fails
-// when a fixture is truncated, renamed, or stops answering the question it was captured for.
-//
-// It asserts the facts 1103 measured out of the launch tool's own schema and the captured reads.
-// Nothing here needs a T3 server or a credential.
+
+
+
+
+
+
+
+
+
 
 const DIR = join(import.meta.dir, "fixtures", "t3");
 
@@ -54,8 +54,8 @@ describe("ob 1103 — the T3 surface-contract fixtures", () => {
     expect(read.thread.title).toBe("P0.2 probe · worktree bind");
     expect(read.recentRuns[0].runId).toBeString();
 
-    // The refusals are measurements too: a bad path is refused, the branch arg is NOT validated,
-    // and a dirty / already-bound worktree is not refused at all.
+
+
     expect(fixture("refusal-bad-path.json").result.error).toContain("worktreePath must be one of the project's git worktrees");
     expect(fixture("refusal-branch-mismatch.json").result.ok).toBe(true);
     expect(fixture("refusal-already-bound.json").result.ok).toBe(true);
@@ -84,7 +84,7 @@ describe("ob 1103 — the T3 surface-contract fixtures", () => {
     expect(r.counts.includeSubagentsTrue).toBe(r.counts.default);
     expect(r.counts.includeSubagentsFalse).toBeLessThan(r.counts.includeSubagentsTrue);
     expect(r.architectThreads[0].title).toBe("acme · architect");
-    // The pin is a write-only assertion from this surface: no read returns it.
+
     expect(Object.keys(r.architectRead.thread)).not.toContain("pinned");
   });
 
@@ -108,8 +108,8 @@ describe("ob 1103 — the T3 surface-contract fixtures", () => {
     expect(fixture("settle-archive.json").result.afterArchive.archived).toBe(true);
     expect(fixture("settle-archive.json").result.worktreeOnDiskAfter).toBe(true);
 
-    // T3's auto-settle knobs are all pull-request-keyed: a squash-landed branch with no PR settles
-    // nothing, so `ob close` is the only merge-driven settle in this repo.
+
+
     const auto = fixture("auto-settle-settings.json").result.autoSettle;
     expect(auto.sidebarAutoSettleOnMerge.key).toBe("sidebarAutoSettleOnMerge");
     expect(auto.sidebarAutoSettleAfterDays.key).toBe("sidebarAutoSettleAfterDays");
@@ -123,7 +123,7 @@ describe("ob 1103 — the T3 surface-contract fixtures", () => {
     expect(r.read.runtimeMode).toBe("approval-required");
     expect(r.listed.requestIds).toEqual([]);
     expect(r.afterInterruptSettle.settled).toBe(true);
-    // A plan does not gate the run on this build.
+
     expect(fixture("plan-mode.json").result.thread.pendingRequestCount).toBe(0);
     expect(fixture("plan-mode.json").result.thread.status).toBe("completed");
   });

@@ -18,12 +18,12 @@ import {
 } from "../src/whatsapp/describe.ts";
 import { suggestWhatsappReply, type ClaudeRunner } from "../src/whatsapp/suggest.ts";
 
-// Ticket 378 — mlx-vlm becomes the DEFAULT WhatsApp image describer. NO real mlx_vlm.generate, no
-// model download, no network: every engine is exercised through the injectable spawn seam (a fake proc
-// returning canned stdout/stderr/exit), and the settings are real config rows on a fresh store. Covers
-// engine selection, argv construction, banner-stripping, empty output, non-zero exit, timeout kill,
-// missing binary, the model-missing error path, the claude opt-in, and the suggest path with the new
-// default engine.
+
+
+
+
+
+
 
 const PG_BUDGET = spawnBudget(2);
 
@@ -61,7 +61,7 @@ function fakeProc(
     exited: Promise.resolve(exitCode),
     exitCode,
     signalCode,
-    stdin: { write: () => {}, end: () => {} }, // no-op by default; claude tests override to capture
+    stdin: { write: () => {}, end: () => {} },
   };
 }
 
@@ -130,7 +130,7 @@ describe("default mlx-vlm engine (378)", () => {
     expect(res).toEqual({ ok: true, text: "A photo of a leaking sink, water pooling on the floor." });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.cmd).toEqual([
-      process.execPath, // vision_bin_path row (the withExistingBin stand-in for the default bin)
+      process.execPath,
       "--model",
       VISION_MODEL_DEFAULT,
       "--prompt",
@@ -153,7 +153,7 @@ describe("default mlx-vlm engine (378)", () => {
     const engine = await defaultVisionEngine(db, spawn);
     const res = await engine.describe(IMG, "image/jpeg");
     expect(res.ok).toBe(true);
-    expect(calls[0]!.cmd[0]).toBe(process.execPath); // vision_bin_path row, not the default bin
+    expect(calls[0]!.cmd[0]).toBe(process.execPath);
     expect(calls[0]!.cmd[2]).toBe("mlx-community/moondream2");
     expect(calls[0]!.opts!.timeout).toBe(5000);
     await lease.release();
@@ -329,11 +329,11 @@ describe("suggest path with the new DEFAULT engine (378)", () => {
     let runs = 0;
     const run: ClaudeRunner = async () => {
       runs++;
-      return "Thanks for the photo!"; // canned draft — suggest never shells out to claude here
+      return "Thanks for the photo!";
     };
     const draft = await suggestWhatsappReply(db, { chatJid: chat, run });
-    // The vision pre-flight failed gracefully: the draft still landed, the image is a placeholder,
-    // and the suggest itself produced exactly one canned output (no real process was ever started).
+
+
     expect(draft).toBe("Thanks for the photo!");
     expect(runs).toBe(1);
     const stored = (

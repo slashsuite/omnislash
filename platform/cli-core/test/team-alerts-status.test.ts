@@ -35,7 +35,7 @@ async function seedProjects() {
     kind: "side",
     remote: "https://github.com/acme/orphan.git",
   });
-  // Detach orphan from the default test team so it sits in OTHER_GROUP.
+
   await store.q.update(store.t.project).set({ team_name: null }).where(eq(store.t.project.id, "orphan"));
   return { db, store };
 }
@@ -46,16 +46,16 @@ describe("team metadata on alerts, status, and realtime snapshot", () => {
     const now = "2026-12-16T12:00:00.000Z";
     const tenDaysAgo = "2026-12-06T12:00:00.000Z";
 
-    // Rule 2 (aging): slash team, teamless project (OTHER_GROUP), and no project (null).
+
     const slashAging = await createItem(store, { type: "task", title: "slash aging", projectId: "omnislash", priority: 2 });
     const orphanAging = await createItem(store, { type: "task", title: "orphan aging", projectId: "orphan", priority: 2 });
     const projectlessAging = await createItem(store, { type: "task", title: "projectless aging", priority: 2 });
 
-    // Rule 4 (blocked): personal team.
+
     const personalBlocked = await createItem(store, { type: "task", title: "personal blocked", projectId: "budget", priority: 2 });
     await setBlocked(store, personalBlocked, "open", "waiting on bank", "bank");
 
-    // Rule 1 (PR unreviewed): item with no project_id whose PR URL resolves via repo remote to slash.
+
     const prItem = await createItem(store, { type: "task", title: "ready PR", priority: 2 });
     await store.q.update(store.t.item).set({ status: "ready" }).where(eq(store.t.item.id, prItem));
     await store.q
@@ -67,7 +67,7 @@ describe("team metadata on alerts, status, and realtime snapshot", () => {
       await store.q.update(store.t.item).set({ updated_at: tenDaysAgo }).where(eq(store.t.item.id, id));
     }
 
-    // Rule 3 (stale branch): slash repo, teamless repo, and unknown repo.
+
     await store.q.insert(store.t.event).values([
       {
         ts: tenDaysAgo,
@@ -89,7 +89,7 @@ describe("team metadata on alerts, status, and realtime snapshot", () => {
       },
     ]);
 
-    // Rule 12 (main red): personal repo + unmatched repo.
+
     await store.q.insert(store.t.ciMainNotice).values([
       {
         run_id: "1001",
@@ -117,7 +117,7 @@ describe("team metadata on alerts, status, and realtime snapshot", () => {
       },
     ]);
 
-    // Rule 13 (schedule failing): role job (team: slash) and command job (team: null).
+
     const at = new Date("2026-12-10T08:00:00.000Z");
     const roleJob = await createScheduledJob(store, {
       name: "slash-daily",
@@ -142,7 +142,7 @@ describe("team metadata on alerts, status, and realtime snapshot", () => {
       { job_id: cmdJob.id, started_at: "2026-12-15T02:00:00.000Z", finished_at: "2026-12-15T02:01:00.000Z", status: "failed", exit_code: 1 },
     ]);
 
-    // Rule 11 (credential invalid): global -> team null.
+
     await store.q.insert(store.t.credentialCheck).values({
       name: "github",
       checked_at: tenDaysAgo,
@@ -167,7 +167,7 @@ describe("team metadata on alerts, status, and realtime snapshot", () => {
     expect(byKey.get(`schedule_failing:backup-cmd`)).toBeNull();
     expect(byKey.get(`credential_invalid:github`)).toBeNull();
 
-    // Realtime snapshot computes total alertCount and per-team alertCountsByTeam.
+
     const snap = await snapshotFrom(store, noFrontier);
     expect(snap.alertCount).toBe(alerts.length);
     expect(snap.alertCountsByTeam).toEqual({

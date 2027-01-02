@@ -143,10 +143,10 @@ function hydrateSymlinks(packageRoot: string): void {
     const targetPath = join(packageRoot, target);
     if (existsSync(targetPath)) continue;
     try {
-      // Relative, so the tree survives being moved.
+
       symlinkSync(relative(dirname(join(packageRoot, source)), join(packageRoot, source)), targetPath);
     } catch {
-      // raced with another test process doing the same thing, or already there as a broken link
+
     }
   }
 }
@@ -184,7 +184,7 @@ export function resolvePgBinDir(): string {
       return binDir;
     }
   } catch {
-    // not installed for this platform: fall through to the machine's own
+
   }
   const which = Bun.spawnSync(["/usr/bin/which", "initdb"], { stdout: "pipe", stderr: "ignore" });
   const found = which.stdout.toString().trim();
@@ -296,11 +296,11 @@ function sweepRoot(root: string, graceMs: number, orphanMs: number, swept: strin
         try {
           process.kill(pid, "SIGQUIT");
         } catch {
-          // exited between the ps and the signal
+
         }
-        // Wait for it to actually go. A shutting-down postmaster keeps writing its data directory, and
-        // removing the tree underneath it leaves files it recreates after the walk -- measured: the orphan
-        // was killed but its directory survived the rm.
+
+
+
         const deadline = Date.now() + 5_000;
         while (Date.now() < deadline) {
           try {
@@ -314,7 +314,7 @@ function sweepRoot(root: string, graceMs: number, orphanMs: number, swept: strin
       rmSync(dir, { recursive: true, force: true });
       swept.push(dir);
     } catch {
-      // a sibling run removing the same entry, or one that vanished mid-sweep
+
     }
   }
 }
@@ -329,10 +329,10 @@ function sweepRoot(root: string, graceMs: number, orphanMs: number, swept: strin
 export function startCluster(): Cluster {
   const binDir = resolvePgBinDir();
   const root = makeClusterRoot();
-  // Short on purpose: every byte here comes off the socket path's 103-byte budget.
+
   const dir = join(root, `${CLUSTER_DIR_PREFIX}${randomUUID().replace(/-/g, "").slice(0, 12)}`);
   const data = join(dir, "data");
-  // The socket lives in a short sibling of the data directory rather than inside it, for the same reason.
+
   const socketDir = join(dir, "s");
   const sock = socketPath(socketDir);
   if (sock.length > MAX_SOCKET_PATH) {
@@ -341,7 +341,7 @@ export function startCluster(): Cluster {
     );
   }
   mkdirSync(socketDir, { recursive: true });
-  // Written BEFORE initdb, so a cluster killed mid-build is already identifiable as this process's.
+
   writeFileSync(join(dir, OWNER_FILE), `${process.pid}\n`);
 
   const init = Bun.spawnSync(
@@ -360,7 +360,7 @@ export function startCluster(): Cluster {
       data,
       "-k",
       socketDir,
-      // No TCP listener at all: the only way in is the socket above.
+
       "-h",
       "",
       "-c",
@@ -375,8 +375,8 @@ export function startCluster(): Cluster {
     { stdout: "ignore", stderr: "pipe" },
   );
 
-  // A postmaster that refuses to start says why on stderr and then exits; without this the only symptom is
-  // a socket that never appears, which is how a 117-byte socket path presented itself.
+
+
   let log = "";
   void (async () => {
     try {
@@ -384,7 +384,7 @@ export function startCluster(): Cluster {
         log += new TextDecoder().decode(chunk);
       }
     } catch {
-      // the stream closes when the postmaster is killed
+
     }
   })();
 
@@ -397,11 +397,11 @@ export function startCluster(): Cluster {
     try {
       proc.kill("SIGQUIT");
     } catch {
-      // already exited
+
     }
-    // Wait for it. A shutting-down postmaster is still writing its data directory, so removing the tree
-    // first leaves files behind that it recreates after the walk -- measured: the directory survived the
-    // rm. SIGQUIT is Postgres's immediate shutdown, so this is milliseconds.
+
+
+
     await proc.exited;
     rmSync(dir, { recursive: true, force: true });
   };

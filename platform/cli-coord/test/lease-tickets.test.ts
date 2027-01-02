@@ -41,13 +41,13 @@ import {
 import { registerAgent } from "../src/agent.ts";
 import { claimTicketLease, finishAgent } from "../src/agent-register.ts";
 
-// Plain code-unit order of the string form, what a bare sort() gives.
+
 const byCodeUnit = (x: string | null, y: string | null) => (String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0);
 
-// #97: tickets/worktrees/apps lease like ports (decision #37). Two concurrent architect sessions had no
-// mutual exclusion over a ticket or its worktree; one removed a worktree, deleted its branch and landed
-// the ticket while another was mid-review + mid-gate on it. These tests pin the key shapes, the
-// contention rule (live vs expired vs free), and the guards on the DESTRUCTIVE paths.
+
+
+
+
 
 function pastIso(secondsAgo: number): string {
   return new Date(Date.now() - secondsAgo * 1000).toISOString();
@@ -90,8 +90,8 @@ describe("lease key classes (#97): pure", () => {
   });
 
   test("worktreeLeaseKey resolves symlinks so /var and /private/var name ONE key (macOS: $PWD vs git)", () => {
-    // The real defect this fixes: a lease taken on `$PWD` (/var/folders/...) did not guard the same tree
-    // that `git worktree list --porcelain` reports (/private/var/folders/...), so cleanup removed it anyway.
+
+
     const dir = mkdtempSync(join(tmpdir(), "ob-lease-"));
     const resolved = realpathSync(dir);
     expect(worktreeLeaseKey(dir)).toBe(`worktree:${resolved}`);
@@ -104,8 +104,8 @@ describe("lease key classes (#97): pure", () => {
     expect(normalizeLeaseResource("ticket:CUE-1234")).toBe("ticket:cue-1234");
     expect(normalizeLeaseResource("app:Widget")).toBe("app:widget");
     expect(normalizeLeaseResource("worktree:/nope/w/")).toBe("worktree:/nope/w");
-    expect(normalizeLeaseResource("port:3000")).toBe("port:3000"); // untouched
-    expect(normalizeLeaseResource("whatever")).toBe("whatever"); // unknown class passes through
+    expect(normalizeLeaseResource("port:3000")).toBe("port:3000");
+    expect(normalizeLeaseResource("whatever")).toBe("whatever");
   });
 
   test("appLeaseKey names a single-instance GUI app (incident 1: two sessions drove one instance)", () => {
@@ -128,22 +128,22 @@ describe("lease key classes (#97): pure", () => {
 describe("contention rule (#97): held-by-live vs expired-reclaimable vs free", () => {
   test("liveHold reports a live holder, ignores an expired one, and null when free", async () => {
     const db = freshDb();
-    seedLease(db, "ticket:96", "architect-a", 900, pastIso(10)); // beaten 10s ago, ttl 900 -> live
-    seedLease(db, "ticket:97", "architect-b", 1, pastIso(600)); // beaten 600s ago, ttl 1 -> expired
+    seedLease(db, "ticket:96", "architect-a", 900, pastIso(10));
+    seedLease(db, "ticket:97", "architect-b", 1, pastIso(600));
     const live = (await liveHold(db, "ticket:96"));
     expect(live?.holder).toBe("architect-a");
     expect(live?.ttl_s).toBe(900);
-    expect((await liveHold(db, "ticket:97"))).toBeNull(); // expired -> reclaimable
-    expect((await liveHold(db, "ticket:99"))).toBeNull(); // free
+    expect((await liveHold(db, "ticket:97"))).toBeNull();
+    expect((await liveHold(db, "ticket:99"))).toBeNull();
   });
 
   test("foreignHold: a live OTHER holder blocks; self and expired do not", async () => {
     const db = freshDb();
     seedLease(db, "worktree:/w/96", "architect-a", 900, pastIso(5));
     expect((await foreignHold(db, ["worktree:/w/96"], ["architect-b"]))?.holder).toBe("architect-a");
-    expect((await foreignHold(db, ["worktree:/w/96"], ["architect-a"]))).toBeNull(); // ours
-    expect((await foreignHold(db, [null, "worktree:/free"], ["architect-b"]))).toBeNull(); // nulls + free ignored
-    // once expired, the same key no longer blocks anyone
+    expect((await foreignHold(db, ["worktree:/w/96"], ["architect-a"]))).toBeNull();
+    expect((await foreignHold(db, [null, "worktree:/free"], ["architect-b"]))).toBeNull();
+
     db.query("UPDATE lease SET ttl_s = 1, heartbeat_at = ?, acquired_at = ? WHERE resource = 'worktree:/w/96'").run(
       pastIso(600),
       pastIso(600),
@@ -162,7 +162,7 @@ describe("contention rule (#97): held-by-live vs expired-reclaimable vs free", (
     const r = (await acquireLeases(db, ["ticket:96", "worktree:/w/96"], "architect-b", 900));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.hold).toMatchObject({ resource: "worktree:/w/96", holder: "architect-a" });
-    // ticket:96 was NOT half-acquired by architect-b
+
     expect((await leaseStatus(db)).map((l) => l.resource)).toEqual(["worktree:/w/96"]);
   });
 
@@ -170,14 +170,14 @@ describe("contention rule (#97): held-by-live vs expired-reclaimable vs free", (
     const db = freshDb();
     expect((await acquireLeases(db, ["ticket:96", "worktree:/w/96", null], "architect-a", 900)).ok).toBe(true);
     expect((await leaseStatus(db)).map((l) => l.resource)).toEqual(["ticket:96", "worktree:/w/96"]);
-    expect((await acquireLeases(db, ["ticket:96"], "architect-a", 900)).ok).toBe(true); // own -> refresh
+    expect((await acquireLeases(db, ["ticket:96"], "architect-a", 900)).ok).toBe(true);
     db.query("UPDATE lease SET ttl_s = 1, heartbeat_at = ?, acquired_at = ? WHERE resource = 'ticket:96'").run(
       pastIso(600),
       pastIso(600),
     );
-    expect((await acquireLeases(db, ["ticket:96"], "architect-b", 900)).ok).toBe(true); // expired -> reclaimable
+    expect((await acquireLeases(db, ["ticket:96"], "architect-b", 900)).ok).toBe(true);
     expect((await liveHold(db, "ticket:96"))?.holder).toBe("architect-b");
-    expect((await acquireLeases(db, [null], "architect-b", 900)).ok).toBe(true); // nothing to take
+    expect((await acquireLeases(db, [null], "architect-b", 900)).ok).toBe(true);
   });
 
   test("releaseLeasesByHolder / heartbeatLeasesByHolder act on the whole holder's set", async () => {
@@ -188,14 +188,14 @@ describe("contention rule (#97): held-by-live vs expired-reclaimable vs free", (
     expect(beaten).toEqual({ beat: ["ticket:96", "worktree:/w/96"], reacquired: [] });
     expect((await heartbeatLeasesByHolder(db, "nobody"))).toEqual({ beat: [], reacquired: [] });
     expect((await releaseLeasesByHolder(db, "a1"))).toEqual(["ticket:96", "worktree:/w/96"]);
-    expect((await leaseStatus(db)).map((l) => l.resource)).toEqual(["ticket:97"]); // a2 untouched
+    expect((await leaseStatus(db)).map((l) => l.resource)).toEqual(["ticket:97"]);
     expect((await releaseLeasesByHolder(db, "a1"))).toEqual([]);
   });
 });
 
-// --- the destructive paths -------------------------------------------------
-// A fixture git seam mirroring spinoff.test.ts's: read-only queries answered from a model, mutations
-// recorded. NO real git ever runs, so "did it try to remove the worktree?" is directly observable.
+
+
+
 interface GitModel {
   worktrees: Array<{ path: string; branch: string | null }>;
   merged: string[];
@@ -230,7 +230,7 @@ function fakeGit(model: GitModel) {
   return { mutations, restore };
 }
 
-// Named omnislash (OB-1992): these suites test omnislash's branch-named builders; any other name is a clean repo.
+
 const REPO = "/r/omnislash";
 const WT96 = `${REPO}.build-96`;
 const model = (): GitModel => ({
@@ -249,8 +249,8 @@ describe("cleanup guard (#97): never remove a worktree / delete a branch under a
     (await registerAgent(db, { id: "architect-omnislash", ticket: "CUE-1", worktree: WT96, ttlS: 900 }));
     const keys = (await cleanupLeaseKeys(db, "build-96", WT96));
     expect(keys).toContain(`worktree:${WT96}`);
-    expect(keys).toContain("ticket:96"); // via the spinoff queue
-    expect(keys).toContain("ticket:cue-1"); // via the live agent registry (adopted worktree, #61)
+    expect(keys).toContain("ticket:96");
+    expect(keys).toContain("ticket:cue-1");
   });
 
   test("a live foreign worktree lease SKIPS the removal with a 'held by' reason and issues no git mutation", async () => {
@@ -340,7 +340,7 @@ describe("cleanup guard (#97): never remove a worktree / delete a branch under a
 
   test("a LIVE lease held by the branch's own agent also blocks cleanup (that agent is still working)", async () => {
     const db = freshDb();
-    (await acquireLeases(db, [worktreeLeaseKey(WT96)], "build-96", 900)); // the branch id IS the agent's holder id
+    (await acquireLeases(db, [worktreeLeaseKey(WT96)], "build-96", 900));
     const { mutations, restore } = fakeGit(model());
     try {
       const res = (await cleanupWorktrees(db, { repo: REPO }));
@@ -353,7 +353,7 @@ describe("cleanup guard (#97): never remove a worktree / delete a branch under a
 
   test("removing a worktree clears its stale lease rows (no litter blocking a future tree at that path)", async () => {
     const db = freshDb();
-    seedLease(db, `worktree:${WT96}`, "build-96", 1, pastIso(600)); // expired -> reclaimable
+    seedLease(db, `worktree:${WT96}`, "build-96", 1, pastIso(600));
     seedLease(db, "ticket:96", "build-96", 1, pastIso(600));
     const { restore } = fakeGit(model());
     try {
@@ -393,7 +393,7 @@ describe("reconcile guard (#97): a ticket is not marked landed under a foreign l
     const rec = (await reconcileSpinoffs(db, () => true, undefined, () => 3));
     expect(rec.merged).toEqual(["#96"]);
     expect(rec.blocked).toEqual([]);
-    expect((await leaseStatus(db))).toHaveLength(0); // agent done -> its ticket + worktree are free again
+    expect((await leaseStatus(db))).toHaveLength(0);
   });
 
   test("once the architect releases, the next reconcile lands it", async () => {
@@ -415,7 +415,7 @@ describe("drain guard (#97): a leased ticket stays PENDING, it never fails", () 
     expect(r.launched).toEqual([]);
     expect(r.failed).toEqual([]);
     expect(r.blocked).toEqual([{ ticket: "#96", resource: "ticket:96", holder: "architect-reviewing" }]);
-    expect(r.remaining_pending).toBe(1); // still pending, not failed, so it self-heals on a later drain
+    expect(r.remaining_pending).toBe(1);
   });
 });
 
@@ -432,9 +432,9 @@ describe("CLI: register implies the ticket lease, done releases it (#97)", () =>
     const second = await runCli(dbPath, ["agent", "register", "--id", "a2", "--ticket", "#96"]);
     expect(second.code).toBe(1);
     expect(second.err).toContain("held by a1");
-    expect(JSON.parse((await runCli(dbPath, ["agents", "--json"])).out)).toHaveLength(1); // a2 not registered
+    expect(JSON.parse((await runCli(dbPath, ["agents", "--json"])).out)).toHaveLength(1);
 
-    // the same agent re-registering (the heartbeat form, no --ticket) refreshes its own lease
+
     expect((await runCli(dbPath, ["agent", "register", "--id", "a1", "--status", "readying"])).code).toBe(0);
     expect(JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out)).toHaveLength(1);
 
@@ -456,7 +456,7 @@ describe("CLI: register implies the ticket lease, done releases it (#97)", () =>
 
   test("agents on DIFFERENT tickets coexist (the registry is not a per-worktree mutex)", async () => {
     const dbPath = freshDbPath();
-    expect((await runCli(dbPath, ["agent", "register", "--id", "architect-omnislash"])).code).toBe(0); // no ticket, claims nothing
+    expect((await runCli(dbPath, ["agent", "register", "--id", "architect-omnislash"])).code).toBe(0);
     expect((await runCli(dbPath, ["agent", "register", "--id", "a1", "--ticket", "#96"])).code).toBe(0);
     expect((await runCli(dbPath, ["agent", "register", "--id", "a2", "--ticket", "#97"])).code).toBe(0);
     expect(JSON.parse((await runCli(dbPath, ["agents", "--json"])).out)).toHaveLength(3);
@@ -523,12 +523,12 @@ describe("CLI: ob lease --holder / heartbeat / release --force (#97)", () => {
   });
 });
 
-// #75: the documented gate flow was not performable. `ob lease acquire ticket:<n> --holder
-// architect-omnislash` followed by the documented `ob lease release ticket:<n>` printed "not held by
-// <pid>@<host>, nothing released (use --force ...)" and left the lease held for its whole TTL, and while
-// the architect held that ticket, `ob agent register --ticket <n>` for a builder was refused outright. Both
-// failure messages named only `--force`, i.e. the one move decisions #56/#97 forbid, so the tool taught
-// the forbidden habit to anyone who just forgot a flag. These tests pin both halves and the new text.
+
+
+
+
+
+
 describe("recordedHold + the not-yours message text (#75): pure", () => {
   test("recordedHold names the holder of a LIVE row and of an EXPIRED one alike", async () => {
     const db = freshDb();
@@ -536,14 +536,14 @@ describe("recordedHold + the not-yours message text (#75): pure", () => {
     seedLease(db, "ticket:97", "architect-gone", 1, pastIso(600));
     expect((await recordedHold(db, "ticket:96"))).toMatchObject({ holder: "architect-omnislash", expired: false });
     expect((await recordedHold(db, "ticket:97"))).toMatchObject({ holder: "architect-gone", expired: true });
-    expect((await recordedHold(db, "ticket:98"))).toBeNull(); // liveHold's null means "free"; this one means "no row"
+    expect((await recordedHold(db, "ticket:98"))).toBeNull();
   });
 
   test("holderRemedy leads with --holder <recorded> and demotes --force to the dead-holder case", () => {
     const live = holderRemedy("ob lease release ticket:96", "architect-omnislash");
     expect(live).toContain("--holder architect-omnislash");
     expect(live).toContain("ONLY if that holder is gone");
-    expect(live.indexOf("--holder")).toBeLessThan(live.indexOf("--force")); // the safe move comes FIRST
+    expect(live.indexOf("--holder")).toBeLessThan(live.indexOf("--force"));
     expect(holderRemedy("ob lease release ticket:96", "architect-gone", true)).toContain("--force is safe on this one");
   });
 
@@ -561,13 +561,13 @@ describe("CLI (#75): a --holder acquire is released by a --holder release", () =
     const dbPath = freshDbPath();
     expect((await runCli(dbPath, ["lease", "acquire", "ticket:75", "--holder", "architect-test", "--ttl", "1800"])).code).toBe(0);
 
-    // the exact defect: `ob lease release ticket:75` with no --holder defaults to <pid>@<host>
+
     const defaulted = await runCli(dbPath, ["lease", "release", "ticket:75"]);
-    expect(defaulted.code).toBe(1); // NOT a silent no-op: "release on land" must not look like it worked
+    expect(defaulted.code).toBe(1);
     expect(defaulted.out).toContain("ticket:75 is held by architect-test");
     expect(defaulted.out).toContain("not " + leaseHolderId());
     expect(defaulted.out).toContain("'ob lease release ticket:75 --holder architect-test'");
-    expect(JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out)).toHaveLength(1); // still held
+    expect(JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out)).toHaveLength(1);
 
     const proper = await runCli(dbPath, ["lease", "release", "ticket:75", "--holder", "architect-test"]);
     expect(proper.code).toBe(0);
@@ -612,14 +612,14 @@ describe("CLI (#75): 'agent register --holder' registers UNDER a lease the calle
     expect(reg.code).toBe(0);
     expect(JSON.parse((await runCli(dbPath, ["agents", "--json"])).out)).toHaveLength(1);
 
-    // the hold is still the ARCHITECT's, with its own long TTL: the builder must not shorten or steal it
+
     const after = JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out);
     expect(after).toHaveLength(1);
     expect(after[0].holder).toBe("architect-omnislash");
     expect(after[0].ttl_s).toBe(1800);
     expect(after[0].acquired_at).toBe(before.acquired_at);
 
-    // and the architect still releases it itself (the builder's `agent done` has nothing to release)
+
     const done75 = JSON.parse((await runCli(dbPath, ["agent", "done", "75-lease-release-holder", "--json"])).out);
     expect(done75.released).toEqual([]);
     expect(done75.kept).toEqual(["ticket:75"]);
@@ -641,9 +641,9 @@ describe("CLI (#75): 'agent register --holder' registers UNDER a lease the calle
   test("--holder naming a holder that does NOT hold the ticket claims it as the agent (no free pass)", async () => {
     const dbPath = freshDbPath();
     await runCli(dbPath, ["lease", "acquire", "ticket:75", "--holder", "architect-other", "--ttl", "1800"]);
-    // "architect-omnislash" holds nothing here, so naming it grants nothing: the live foreign hold still wins
+
     expect((await runCli(dbPath, ["agent", "register", "--id", "b1", "--ticket", "75", "--holder", "nobody"])).code).toBe(1);
-    // with the ticket free, the agent claims it under its OWN id, exactly as before #75
+
     await runCli(dbPath, ["lease", "release", "ticket:75", "--holder", "architect-other"]);
     expect((await runCli(dbPath, ["agent", "register", "--id", "b1", "--ticket", "75", "--holder", "nobody"])).code).toBe(0);
     expect(JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out)[0].holder).toBe("b1");
@@ -668,8 +668,8 @@ describe("CLI (#75): 'agent register --holder' registers UNDER a lease the calle
   });
 });
 
-// 341: `ob agent done` released ticket:337 out from under the architect mid-gate. A builder that
-// registered UNDER `--holder architect-omnislash` must not be able to drop that hold when it exits.
+
+
 describe("finishAgent (341): releases only leases this agent acquired", () => {
   test("an inherited architect ticket is kept; the builder's own worktree is released", async () => {
     const db = freshDb();
@@ -736,7 +736,7 @@ describe("CLI (341): agent done does not drop an inherited architect hold", () =
     ]);
     expect(reg.code).toBe(0);
 
-    // heartbeat-form register without --holder must not collide or steal
+
     const refresh = await runCli(dbPath, ["agent", "register", "--id", "337", "--status", "readying", "--note", "gating"]);
     expect(refresh.code).toBe(0);
 
@@ -810,10 +810,10 @@ describe("CLI (341): agent done does not drop an inherited architect hold", () =
 });
 
 describe("e2e (#97): REAL git, a leased worktree survives 'spinoff cleanup --force'", () => {
-  // The only test that drives real `git` (no `sh` seam) and the real CLI. It exists because the fake
-  // seam CANNOT catch the path-alias class of bug: `git worktree list --porcelain` prints the resolved
-  // /private/var path while `$PWD`/mktemp hands out the /var symlink, so a lease taken on one alias
-  // guarded nothing and cleanup deleted the tree anyway. Local git only: no network, no live DB.
+
+
+
+
   function git(cwd: string, ...args: string[]): void {
     const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "ignore", stderr: "pipe" });
     if (p.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${new TextDecoder().decode(p.stderr)}`);
@@ -834,7 +834,7 @@ describe("e2e (#97): REAL git, a leased worktree survives 'spinoff cleanup --for
       git(repo, "worktree", "add", "-q", wt, "-b", "build-96", "main");
 
       const dbPath = freshDbPath();
-      // the lease is taken on the /var alias; git will report /private/var, so one key must cover both
+
       const acq = await runCli(dbPath, ["lease", "acquire", `worktree:${wt}`, "--holder", "architect-reviewing", "--ttl", "1800"]);
       expect(acq.code).toBe(0);
 
@@ -842,7 +842,7 @@ describe("e2e (#97): REAL git, a leased worktree survives 'spinoff cleanup --for
       const g = JSON.parse(guarded.out);
       expect(g.removed).toEqual([]);
       expect(g.skipped[0].reason).toContain("held by architect-reviewing");
-      expect(existsSync(wt)).toBe(true); // the tree the architect is reviewing is STILL THERE
+      expect(existsSync(wt)).toBe(true);
 
       await runCli(dbPath, ["lease", "release", `worktree:${wt}`, "--holder", "architect-reviewing"]);
       const swept = JSON.parse((await runCli(dbPath, ["spinoff", "cleanup", "--repo", repo, "--json"])).out);
@@ -854,22 +854,22 @@ describe("e2e (#97): REAL git, a leased worktree survives 'spinoff cleanup --for
   });
 });
 
-// #136: the spinoff path had the same shape #75 fixed for `agent register`. The documented gate flow has
-// the architect hold `ticket:<n>` for its review and THEN dispatch a builder for that same ticket, so a
-// architect-held row was the one row its own drain could not launch: milder than the register bug (the row
-// stayed pending and was reported, so it self-healed once the hold lapsed), but the same defect, and it
-// meant the gate flow and the dispatch flow could never overlap. A hold by ANOTHER live session must
-// still leave the row pending and reported (#97), which is what these tests pin either side of.
+
+
+
+
+
+
 describe("launchClaimKeys (#136): a launch claims every key EXCEPT the ones its holder already holds", () => {
   test("a live hold by `under` is skipped; a foreign one, an expired one and a free key are all claimed", async () => {
     const db = freshDb();
-    seedLease(db, "ticket:136", "architect-omnislash", 1800, pastIso(10)); // live, ours
-    seedLease(db, "ticket:137", "architect-other", 1800, pastIso(10)); // live, foreign
-    seedLease(db, "ticket:138", "architect-omnislash", 1, pastIso(600)); // ours but EXPIRED: protects nothing
+    seedLease(db, "ticket:136", "architect-omnislash", 1800, pastIso(10));
+    seedLease(db, "ticket:137", "architect-other", 1800, pastIso(10));
+    seedLease(db, "ticket:138", "architect-omnislash", 1, pastIso(600));
     const keys = ["ticket:136", "ticket:137", "ticket:138", "ticket:139", null];
 
     expect((await launchClaimKeys(db, keys, "architect-omnislash"))).toEqual(["ticket:137", "ticket:138", "ticket:139", null]);
-    expect((await launchClaimKeys(db, keys, ""))).toEqual(keys); // no holder named: the unchanged default claims all
+    expect((await launchClaimKeys(db, keys, ""))).toEqual(keys);
   });
 });
 
@@ -897,12 +897,12 @@ describe("drain --holder (#136): an architect drains the ticket it is holding fo
   test("the architect's own hold blocks the drain WITHOUT the flag, and is compatible WITH it", async () => {
     const db = freshDb();
     const wt = mkdtempSync(join(tmpdir(), "ob-136-wt-"));
-    const wtKey = worktreeLeaseKey(wt); // resolved while the dir still exists (the cleanup below removes it)
+    const wtKey = worktreeLeaseKey(wt);
     await pendingRow(db, wt);
     (await acquireLeases(db, [ticketLeaseKey("#136")], "architect-omnislash", 1800));
     const before = (await leaseStatus(db)).find((l) => l.resource === "ticket:136")!;
 
-    // the defect: the documented gate flow's own hold read as contention
+
     expect((await drainSpinoffs(db)).blocked).toEqual([
       { ticket: "#136", resource: "ticket:136", holder: "architect-omnislash" },
     ]);
@@ -918,16 +918,16 @@ describe("drain --holder (#136): an architect drains the ticket it is holding fo
     }
     expect(r.launched).toEqual(["#136"]);
     expect(r.blocked).toEqual([]);
-    expect(launches).toHaveLength(1); // the launch really went through the launcher
+    expect(launches).toHaveLength(1);
     expect((await listSpinoffs(db, "launched")).map((s) => s.ticket_ref)).toEqual(["#136"]);
 
-    // the architect's hold is LEFT EXACTLY AS IT IS: not re-taken by the agent, TTL not shortened
+
     const after = (await leaseStatus(db)).find((l) => l.resource === "ticket:136")!;
     expect(after.holder).toBe("architect-omnislash");
     expect(after.ttl_s).toBe(1800);
     expect(after.acquired_at).toBe(before.acquired_at);
     expect(after.heartbeat_at).toBe(before.heartbeat_at);
-    // and the key it did NOT hold is claimed under the agent id (the branch), as always
+
     expect((await leaseStatus(db)).find((l) => l.resource === wtKey)?.holder).toBe("build-136");
   });
 
@@ -940,13 +940,13 @@ describe("drain --holder (#136): an architect drains the ticket it is holding fo
     const { restore } = fakeLaunchSh();
     let r: Awaited<ReturnType<typeof drainSpinoffs>>;
     try {
-      r = (await drainSpinoffs(db, "architect-omnislash")); // a holder that is NOT the one holding it
+      r = (await drainSpinoffs(db, "architect-omnislash"));
     } finally {
       restore();
       rmSync(wt, { recursive: true, force: true });
     }
     expect(r.launched).toEqual([]);
-    expect(r.failed).toEqual([]); // pending + reported, never failed (#97)
+    expect(r.failed).toEqual([]);
     expect(r.blocked).toEqual([{ ticket: "#136", resource: "ticket:136", holder: "architect-other" }]);
     expect((await listSpinoffs(db, "pending"))).toHaveLength(1);
     expect((await leaseStatus(db)).find((l) => l.resource === "ticket:136")?.holder).toBe("architect-other");
@@ -959,11 +959,11 @@ describe("drain --holder (#136): an architect drains the ticket it is holding fo
     (await registerAgent(db, { id: "build-96", ticket: "#96", worktree: WT96, branch: "build-96", ttlS: 900 }));
     (await acquireLeases(db, [ticketLeaseKey("#96")], "architect-omnislash", 1800));
 
-    expect((await reconcileSpinoffs(db, () => true, undefined, () => 3)).merged).toEqual([]); // a THIRD party would block it
+    expect((await reconcileSpinoffs(db, () => true, undefined, () => 3)).merged).toEqual([]);
     const rec = (await reconcileSpinoffs(db, () => true, undefined, () => 3, "architect-omnislash"));
     expect(rec.merged).toEqual(["#96"]);
     expect(rec.blocked).toEqual([]);
-    // landing releases the AGENT's leases; the architect's own hold is left for the architect to release
+
     expect((await leaseStatus(db)).map((l) => l.holder)).toEqual(["architect-omnislash"]);
   });
 
@@ -980,12 +980,12 @@ describe("drain --holder (#136): an architect drains the ticket it is holding fo
     }));
     await runCli(dbPath, ["lease", "acquire", "ticket:136", "--holder", "architect-omnislash", "--ttl", "1800"]);
 
-    // OB-1796: this test is about the holder, not the scope; the row's repo is a fake, so drain every repo.
+
     const blocked = await runCli(dbPath, ["spinoff", "drain", "--all"]);
     expect(blocked.out).toContain("⏸ #136: left queued, ticket:136 held by architect-omnislash");
 
-    // The launch goes through the REAL t3 launcher here, with only T3 itself faked: the brief is the
-    // thread's opening message and the thread is bound to the row's worktree.
+
+
     const { launches, restore } = fakeLaunchSh();
     let drained: Awaited<ReturnType<typeof runCli>>;
     try {
@@ -996,10 +996,10 @@ describe("drain --holder (#136): an architect drains the ticket it is holding fo
     }
     expect(launches).toHaveLength(1);
     expect(JSON.stringify(launches[0]!.workspaceStrategy)).toContain(wt);
-    expect(launches[0]!.message).toContain("b"); // the brief reaches the agent as its opening prompt
+    expect(launches[0]!.message).toContain("b");
     expect(drained.out).toContain("launched 1");
     expect(drained.out).not.toContain("⏸");
-    // the hold survives its own drain: the architect is still gating, and releases it itself on land
+
     const leases = JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out);
     expect(leases.find((l: { resource: string }) => l.resource === "ticket:136").holder).toBe("architect-omnislash");
   });
@@ -1063,7 +1063,7 @@ describe("ob spinoff <ref> under a foreign hold refuses before it queues (1589)"
     expect(r.code).toBe(0);
     expect(launches).toHaveLength(1);
     const rows = JSON.parse((await runCli(dbPath, ["spinoff", "list", "--json"])).out);
-    expect(rows.map((s: { status: string }) => s.status)).toEqual(["building"]); // the list's word for launched
+    expect(rows.map((s: { status: string }) => s.status)).toEqual(["building"]);
     expect(rows[0].t3_thread_id).toBeTruthy();
     const leases = JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out);
     expect(leases.find((l: { resource: string }) => l.resource === "ticket:136").holder).toBe("architect-omnislash");
@@ -1075,7 +1075,7 @@ describe("a late release", () => {
     const store = sqliteStoreFor(freshDb());
     const key = "role-delivery:t:architect";
     await acquireLease(store, key, "first", 300);
-    // The first hold lapsed, and the second call takes it between the release's read and its delete.
+
     const q = new Proxy(store.q, {
       get(target, prop) {
         if (prop === "delete") store.sqlite!.query("update lease set holder = 'second'").run();

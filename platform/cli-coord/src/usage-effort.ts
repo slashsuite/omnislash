@@ -87,7 +87,7 @@ function scope(row: Response | Turn) {
   return turn;
 }
 
-// Rebuild in fixed key order so JSON keys capture exact provenance regardless of input order.
+
 function fact(row: EffortFact): EffortFact {
   shape(row, ["provider", "model", "scope", "observedAtMs", "source", "nativeField", "nativeValue",
     "role", "stage", "complexity", "eventKind"]);

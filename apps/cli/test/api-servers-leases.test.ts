@@ -1,5 +1,5 @@
-// Which server each lease goes to when a servers file names a home and a team server: machine leases (cpu, port,
-// flake) stay on home, a ticket lease follows its ticket, a repo lease follows the server listing that project.
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { freshDbPath, runCli } from "./helpers.ts";
 import { twoServers, type TwoServers } from "./support/two-servers.ts";

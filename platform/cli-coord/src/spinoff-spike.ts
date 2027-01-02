@@ -1,16 +1,16 @@
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import type { SpinoffRow } from "./commands/spinoff.ts";
 
-// Spikes (OB-1826): a bounded investigation run when a ticket cannot score 7 on the measure-twice check
-// (OB-1825) because what is missing takes running something to find out. A spike is an ordinary ticket
-// tagged `spike`, linked to the ticket it serves. It may edit, test and run commands in its worktree, and it
-// never commits code: its answers go on the parent with `ob note`. It may commit documentation (OB-2227), a
-// report under `docs/`, which it ships as a PR the architect merges like a chart.
-//
-// A spike has no commit to gate and no PR to land, so none of the build lifecycle fits it, and a new status
-// word would be a migration for one case (the reason spinoff-abandon.ts gives). It reuses the abandon
-// pattern: the end is an ordinary `failed` row whose error carries a marker prefix, which `spinoff mix`
-// reads. Handoff leaves the row `launched` (so it can never reach `gateable`), and `ob close` retires it.
+
+
+
+
+
+
+
+
+
+
 
 const SPIKE_TAG = "spike";
 const SPIKE_PREFIX = "spike:";
@@ -74,7 +74,7 @@ export function sectionItems(body: string | null | undefined, title: string): st
   for (const raw of (body ?? "").split(/\r?\n/)) {
     const line = raw.replace(NOTE_STAMP, "");
     if (/^#{1,2}\s/.test(line)) {
-      // A suffix after the title still counts (`## Done when (live)`, `## Done when: all green`), as it did before.
+
       inside = new RegExp(`^${want}(?![\\w-])`).test(line.replace(/^#+\s+/, "").trim().toLowerCase());
       continue;
     }
@@ -186,7 +186,7 @@ export function formatSpikeReport(
  * No line, or a last line with open findings, is refused. Pure.
  */
 export function spikeClaimsReviewMissing(note: string | null | undefined): string | null {
-  // The last line is the verdict: a note or report may quote an earlier round's line before the final one.
+
   const m = [...(note ?? "").matchAll(/claims-review:\s*(\d+) cut, (\d+) open/g)].at(-1);
   if (!m) return "spike handoff needs a 'claims-review: N cut, 0 open' line in --note (run the claims review in ob-skeptical-review first). Nothing was handed off";
   const open = Number(m[2]);

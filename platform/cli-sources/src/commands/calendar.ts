@@ -35,7 +35,7 @@ export async function cmdCal(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "agenda" || sub === undefined) {
-    // `ob cal` with no subcommand == today's agenda (also exposed as top-level `ob agenda`).
+
     return cmdAgenda(ctx);
   }
 

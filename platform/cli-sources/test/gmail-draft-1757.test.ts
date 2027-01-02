@@ -1,5 +1,5 @@
-// ob 1757 -- Gmail drafts: create a DRAFT, send only an existing draft, and only with confirm. A fake
-// GmailDraftClient stands in for Google, so nothing here touches the network.
+
+
 import { describe, expect, test } from "bun:test";
 import { UsageError } from "../../../apps/cli/src/errors.ts";
 import { buildRawMessage, createGmailDraft, sendGmailDraft } from "../src/gmail-draft.ts";

@@ -15,8 +15,8 @@ import {
   sendWhatsapp,
 } from "../src/whatsapp/send.ts";
 
-// OB-1909: a bridge 5xx is remembered as `send_unknown`, so an identical send in the next 24 h refuses until
-// the human checks the chat and passes --resend. NO network (injected fetch), NO live DB (a fresh store).
+
+
 
 const TO = "27000000003@s.whatsapp.net";
 
@@ -69,7 +69,7 @@ describe("sendWhatsapp remembers an unknown outcome (OB-1909)", () => {
     await sendWhatsapp(db, { to: TO, body: "hi", confirm: true, fetch: t.fetch }).catch(() => {});
     await sendWhatsapp(db, { to: TO, body: "hi", confirm: true, resend: true, fetch: t.fetch });
     expect(t.calls()).toBe(2);
-    // the newest attempt is now a `sent`, so a plain identical send goes through
+
     await sendWhatsapp(db, { to: TO, body: "hi", confirm: true, fetch: t.fetch });
     expect(t.calls()).toBe(3);
     close();

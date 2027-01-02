@@ -1,9 +1,9 @@
-// `ob role tick` (OS-67): a 15 minute client job that writes what needs a team's architect into its inbox and delivers
-// it with `deliverToRole`. When nothing changed it does nothing: no T3 call, no run.
-//
-// The findings are read from the store only (`tickFindings`), here for the store and on the server for the API client.
-// Each finding is one inbox message whose `client_key` carries the finding's stamp, so an unchanged finding writes
-// nothing on the next pass and a changed one (a newer heartbeat, an edited item) writes again.
+
+
+
+
+
+
 import { isDeepStrictEqual } from "node:util";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -87,7 +87,7 @@ function staleFinding(row: Builder, agent: Beat | null, now: Date): TickFinding 
   };
 }
 
-// The store types both dialects as SQLite. BEGIN IMMEDIATE already protects its reads.
+
 async function locked<T>(tx: Store, query: PromiseLike<T>): Promise<T> {
   return tx.kind === "postgres" ? (query as unknown as { for(mode: "share"): Promise<T> }).for("share") : query;
 }
@@ -118,8 +118,8 @@ function recordedCheckout(repo: string, path: string | undefined) {
   }
 }
 
-// Directory resolution belongs outside the transaction. Keep all inputs to the match so a
-// move, rename, new competing project or changed checkout invalidates this evidence.
+
+
 async function captureBuilder(store: Store, team: string, hint: Hint) {
   if (!await getTeam(store, team)) throw new UnknownTeamError(team);
   const rows = await builders(store, hint.ref);
@@ -140,12 +140,12 @@ async function captureBuilder(store: Store, team: string, hint: Hint) {
   return { row, rows, agent, project, all, mapping, trusted };
 }
 
-// Abort even the initial activity insert when the last observation no longer matches.
+
 class ObservationChanged extends Error {}
 
-// Read the same identity evidence to choose the item to lock and again at the
-// observation boundary. A lock on the old item cannot protect an absent link,
-// another item's ticket path or a newly assigned alias.
+
+
+
 function refEvidence({ q, t, unionAll }: Store, ref: string) {
   const { item: i, itemRef: r, linearRef: l, config: c } = t;
   if (parseIssueRef(ref) !== null) {
@@ -169,7 +169,7 @@ function refEvidence({ q, t, unionAll }: Store, ref: string) {
   );
 }
 
-// Follow dispatch precedence without falling back to the stored item ID.
+
 function originalItem(ref: string, rows: { source: string; owner: string; detail: string | null }[]) {
   const issue = parseIssueRef(ref);
   const raw = ref.trim();
@@ -190,8 +190,8 @@ function originalItem(ref: string, rows: { source: string; owner: string; detail
 }
 
 async function tickMessage({ q, t }: Store, team: string, ref: string, key: string) {
-  // Older scoped clients had their sender rewritten to the token user. The text
-  // includes elapsed minutes, so neither field identifies an observation.
+
+
   const [m] = await q.select().from(t.roleMessage).where(eq(t.roleMessage.client_key, key));
   if (m && (m.team !== team || m.role !== "architect" || m.kind !== "message" || m.ref !== ref)) {
     throw new AppError("Message key conflict");
@@ -208,7 +208,7 @@ async function observeBuilder(tx: Store, team: string, captured: Captured, resol
   const { id, ticket_ref: ref } = captured.row;
   const { agent: a, roleMessage: m, project: p, config: c } = t;
   const identity = refEvidence(tx, ref).as("identity");
-  // Append facts instead of multiplying every project by every notice and link.
+
   const facts = unionAll(
     q.select({
       source: sql<string>`'project'`.as("source"), owner: sql<string>`${p.id}`.as("owner"),
@@ -242,7 +242,7 @@ async function observeBuilder(tx: Store, team: string, captured: Captured, resol
 }
 
 export async function recordStaleBuilder(db: Database | Store, team: string, hint: Hint): Promise<number | null> {
-  // Dispatch can keep a free-form legacy ref. Match it verbatim, including internal spaces.
+
   const at = hint.stamp.slice("building@".length);
   if (!hint.ref.trim() || /[\p{Cc}\p{Cs}]/u.test(hint.ref) || !/^building@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(hint.stamp) ||
     !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at.replace(/(:\d\d)Z$/, "$1.000Z")) {
@@ -267,7 +267,7 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
       const itemId = row.item_id ?? resolved;
       const [item] = itemId ? await locked(tx, q.select({ project: t.item.project_id }).from(t.item).where(eq(t.item.id, itemId))) : [];
       if ((row.item_id && !item) || (item && item.project !== project.id)) return null;
-      // Read without locking the message. The conditional claim comes after the activity lock.
+
       const prior = await tickMessage(tx, team, row.ticket_ref, key);
       if (prior && (!prior.stale_occurrence || prior.from_actor !== TICK_FROM || prior.read_at !== null ||
         prior.withdrawn_at !== null || prior.architect_intent !== null || prior.project_id !== null || prior.item_id !== null)) return null;
@@ -285,8 +285,8 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
       const input = { team, role: "architect", from: TICK_FROM, kind: "message", ref: finding.ref, body: finding.body, clientKey: key } as const;
       if (!scope) return insertStaleAlert(tx, input, null);
 
-      // Compare the canonical encoding directly. Even a first heartbeat equal to
-      // the launch stamp changes the occurrence, as does a different assigned agent.
+
+
       const occurrence = JSON.stringify([1, team, scope.projectId, scope.itemId, row.id, row.agent_id,
         agent?.id ?? null, row.launched_at, agent?.heartbeat_at ?? null, finding.ref]);
       if (prior && prior.stale_occurrence !== occurrence) return null;
@@ -305,7 +305,7 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
             eq(m.created_at, prior.created_at), eq(m.body, prior.body),
             isNull(m.architect_intent), isNull(m.project_id), isNull(m.item_id), isNull(m.read_at), isNull(m.withdrawn_at),
           )).returning({ id: m.id });
-          // Roll back the event and revision before reporting a lost claim as a no-op.
+
           if (!updated.length) throw new ObservationChanged();
         }, scope);
         return null;
@@ -318,8 +318,8 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
     });
   } catch (error) {
     if (error instanceof ObservationChanged) return null;
-    // A legacy sender may have won since the key check. Inspect the winner only after
-    // rolling back the transaction, including the event and revision.
+
+
     if (error instanceof MessageKeyConflict && await tickMessage(store, team, hint.ref, key)) return null;
     throw error;
   }
@@ -338,7 +338,7 @@ export async function tickFindings(db: Database | Store, team: string, now: Date
   const { members, checkouts, live, teamLive } = await teamRows(s, team);
   const out: TickFinding[] = [];
 
-  // A `building` row (stored `launched`) whose builder has not beaten for an hour.
+
   for (const row of teamLive) {
     if (!isBuilder(row)) continue;
     const agent = row.agent_id ? await getAgent(s, row.agent_id) : null;
@@ -347,7 +347,7 @@ export async function tickFindings(db: Database | Store, team: string, now: Date
   }
 
   for (const project of members) {
-    // OS-134: a paused or archived project is not watched: no flake or idle-repo finding for it.
+
     if (isProjectHeld(project)) continue;
     const { items, focusProject, raises } = await nextWorklist(s, { project: project.id });
     for (const item of items) {
@@ -369,7 +369,7 @@ export async function tickFindings(db: Database | Store, team: string, now: Date
       try {
         await refuseUncheckedDispatch(s, ref);
       } catch (err) {
-        // A refusal means it would not dispatch; anything else (the store failing) fails the pass, never hides the finding.
+
         if (err instanceof AppError) continue;
         throw err;
       }

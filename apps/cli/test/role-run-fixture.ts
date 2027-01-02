@@ -1,6 +1,6 @@
-// OS-56: a handoff delivers into the target role's run, starting one when none is open. The tests written for the
-// seat send keep their meaning by giving each bound seat an open run on its thread: the note then queues into the
-// same thread it always went to.
+
+
+
 import type { Database } from "bun:sqlite";
 import { listAgents } from "../../../platform/cli-coord/src/agent.ts";
 import type { Store } from "../src/db/store.ts";
@@ -22,7 +22,7 @@ export async function openRunsOnSeats(db: Database | Store): Promise<void> {
   for (const a of await listAgents(db)) {
     const role = teamRoleOf(a.id);
     if (!role || !a.session_id) continue;
-    // A seat whose team is not in the store (a test that binds rows only) gets no run.
+
     await openLiveRoleRun(db, a.id.slice(role.length + 1), role, a.session_id).catch((err: unknown) => {
       if (!(err instanceof UnknownTeamError)) throw err;
     });

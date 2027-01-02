@@ -1,6 +1,6 @@
-// OS-170: `ob machine audit` lists items and spinoff rows in states their machine lacks, spinoff rows parked in
-// `launching`/`launched`, and the would-refuse events grouped. Read-only. Fresh SQLite file per test; the API
-// leg runs the real server over that store through an in-process transport, so no network is touched.
+
+
+
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,15 +70,15 @@ async function seed(d: Database) {
   const badRef = (await getItem(d, bad))!.ref ?? bad;
 
   const stale = await spinoffRow(s, "OS-1", "launched", daysAgo(10));
-  await spinoffRow(s, "OS-2", "launched", daysAgo(2)); // in a long-running state, but recent
-  await spinoffRow(s, "OS-3", "ready-for-gate", daysAgo(30)); // old, but not a long-running state
-  const odd = await spinoffRow(s, "OS-4", "building", daysAgo(1)); // not a spinoff machine state
+  await spinoffRow(s, "OS-2", "launched", daysAgo(2));
+  await spinoffRow(s, "OS-3", "ready-for-gate", daysAgo(30));
+  const odd = await spinoffRow(s, "OS-4", "building", daysAgo(1));
 
   const base = { machine: "task", from: "open", event: "to:merged", to: "merged", why: "machine", today: "allowed", message: "m" };
   await wouldRefuse(s, daysAgo(3), { ...base, id: good }, good);
   await wouldRefuse(s, daysAgo(1), { ...base, id: bad }, bad);
   await wouldRefuse(s, daysAgo(2), { machine: "spinoff", id: String(stale), rowId: stale, from: "launched", event: "claim", to: "launching", why: "machine", today: "allowed", message: "m" }, null);
-  await wouldRefuse(s, daysAgo(20), { ...base, id: good }, good); // before --since
+  await wouldRefuse(s, daysAgo(20), { ...base, id: good }, good);
   return { s, good, bad, badRef, stale, odd };
 }
 
@@ -117,9 +117,9 @@ describe("machineAudit (OS-170)", () => {
     const a = await machineAudit(ids.s, { now: NOW, since: daysAgo(7) });
     expectSeededAudit(a, ids);
     expect(a.stale.staleDays).toBe(7);
-    // Default since is seven days before now, so the 20-day-old event is left out.
+
     expect((await machineAudit(ids.s, { now: NOW })).wouldRefuse.count).toBe(3);
-    // A wider window takes it in, and --stale-days 1 takes the 2-day-old row too, oldest first.
+
     const wide = await machineAudit(ids.s, { now: NOW, since: daysAgo(30), staleDays: 1 });
     expect(wide.wouldRefuse.groups[0]!.count).toBe(3);
     expect(wide.stale.rows.map((r) => r.ticket)).toEqual(["OS-1", "OS-2"]);
@@ -208,7 +208,7 @@ describe("GET /machine/audit (OS-170)", () => {
     }
     expect(code).toBe(0);
     const json = JSON.parse(cap.out.join("\n")) as MachineAudit;
-    // The server's clock is the real one; the seed is relative to NOW, which is close enough for these rows.
+
     expect(json.unresolvable.items).toEqual([{ ref: ids.badRef, machine: "task", status: "qa_rework" }]);
     expect(json.wouldRefuse.groups[0]).toMatchObject({ count: 2, example: ids.bad });
 

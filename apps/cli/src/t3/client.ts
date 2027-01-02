@@ -51,9 +51,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { AppError } from "../errors.ts";
 
-// ---------------------------------------------------------------------------
-// Constants — the pinned surface
-// ---------------------------------------------------------------------------
+
+
+
 
 /** Where a locally-run T3 server listens unless `T3_BASE_URL` overrides it. */
 const T3_DEFAULT_BASE_URL = "http://127.0.0.1:3773";
@@ -128,9 +128,9 @@ export const T3_ACCESS = "full-access";
 /** TTL requested for the one-time pairing code used to approve consent. */
 const T3_PAIRING_TTL = "10m";
 
-// ---------------------------------------------------------------------------
-// Errors — named, with the upstream reason and a remedy
-// ---------------------------------------------------------------------------
+
+
+
 
 export type T3FailureKind =
   | "unreachable"
@@ -176,9 +176,9 @@ export function isT3Timeout(err: unknown): err is T3Error {
   return err instanceof T3Error && err.kind === "timeout";
 }
 
-// ---------------------------------------------------------------------------
-// Credential — shape, path, read/write, status
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface T3Credential {
   version: 1;
@@ -250,9 +250,9 @@ export function writeCredential(credential: T3Credential, env: NodeJS.ProcessEnv
   return path;
 }
 
-// ---------------------------------------------------------------------------
-// JWT payload — the credential is a bearer with a decodable claim
-// ---------------------------------------------------------------------------
+
+
+
 
 /** base64url decode (no padding required). Pure. */
 function base64UrlDecode(input: string): Buffer {
@@ -341,9 +341,9 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-// ---------------------------------------------------------------------------
-// HTTP plumbing
-// ---------------------------------------------------------------------------
+
+
+
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -361,7 +361,7 @@ async function readBody(res: Response): Promise<unknown> {
   const type = res.headers.get("content-type") ?? "";
   const text = await res.text();
   if (type.includes("text/event-stream")) {
-    // MCP may answer over SSE; take the last `data:` frame that parses.
+
     const frames = text
       .split("\n")
       .filter((l) => l.startsWith("data:"))
@@ -383,9 +383,9 @@ async function readBody(res: Response): Promise<unknown> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// mintCredential — the OAuth + pairing-code flow, from a script
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface MintOptions {
   baseUrl?: string;
@@ -449,7 +449,7 @@ export async function mintCredential(
     opts.onStep?.(line);
   };
 
-  // 1. Dynamic client registration (RFC 7591). The client id is stateless and signed.
+
   const redirectUri = "http://127.0.0.1:9/callback";
   const regRes = await fetchImpl(`${baseUrl}/oauth/mcp/register`, {
     method: "POST",
@@ -466,7 +466,7 @@ export async function mintCredential(
   }
   step(`registration: client registered at ${baseUrl} (${opts.clientName ?? "ob"})`);
 
-  // 2. PKCE.
+
   const codeVerifier = base64UrlEncode(randomBytes(32));
   const codeChallenge = base64UrlEncode(createHash("sha256").update(codeVerifier).digest());
 
@@ -480,7 +480,7 @@ export async function mintCredential(
     resource: `${baseUrl}/mcp`,
   };
 
-  // 3. Ask for the approval details (no browser session here → no csrfToken).
+
   const approvalRes = await fetchImpl(`${baseUrl}/oauth/mcp/approval`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -492,7 +492,7 @@ export async function mintCredential(
   }
   step(`consent: ${baseUrl} offered an approval page (no browser needed)`);
 
-  // 4. Approve with a one-time pairing code minted by the T3 CLI.
+
   const pairingCode = createPairing(opts.pairingTtl ?? T3_PAIRING_TTL, env);
   step(`consent: approved with a one-time pairing code (access=${access})`);
 
@@ -513,7 +513,7 @@ export async function mintCredential(
   if (!code) throw new T3Error("protocol", "consent redirect carried no authorization code");
   step("consent: authorization code issued");
 
-  // 5. Exchange the code (PKCE verifier proves we are the same client).
+
   const tokenRes = await fetchImpl(`${baseUrl}/oauth/mcp/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -562,9 +562,9 @@ export async function mintCredential(
   return { credential, path, steps };
 }
 
-// ---------------------------------------------------------------------------
-// T3Client — the tool surface
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface T3ClientDeps extends T3TransportDeps {
   baseUrl?: string;
@@ -728,7 +728,7 @@ export interface T3ThreadSummary {
 
 export const openThreads = { allProjects: true, settled: false, archived: false } as const;
 
-// This is a capability check, not a JSON Schema evaluator. Unknown constraints fail closed.
+
 function simpleSchema(schema: unknown, keywords: string[]): schema is Record<string, unknown> {
   const allowed = ["$schema", "type", "description", "title", "default", "examples", ...keywords];
   return !!schema && typeof schema === "object" && !Array.isArray(schema) &&
@@ -756,7 +756,7 @@ export function supportsOpenThreads(tools: T3Tool[]) {
   return Object.entries(openThreads).every(([key, value]) => acceptsFilter(schema.properties?.[key], value));
 }
 
-// Compact summaries may expose only settledAt. Never accept contradictory lifecycle fields.
+
 export function openSummary(row: Partial<T3ThreadSummary> | T3Thread) {
   return (row.settled === false || (!("settled" in row) && "settledAt" in row && row.settledAt === null)) &&
     (!("archived" in row) || row.archived === false) &&
@@ -916,8 +916,8 @@ export class T3Client {
     this.baseUrl = (deps.baseUrl ?? t3BaseUrl(this.env)).replace(/\/+$/, "");
     this.fetchImpl = deps.fetchImpl ?? ((input, init) => fetch(input, init));
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    // An explicit `credential: null` means "no credential" (the reachability probe); omitting the
-    // key means "read the stored one".
+
+
     this.credential = deps.credential !== undefined ? deps.credential : readCredential(this.env);
   }
 
@@ -1025,7 +1025,7 @@ export class T3Client {
     if (body.error) throw new T3Error("protocol", `MCP initialize error: ${body.error.message ?? "unknown"}`);
     this.serverVersion = body.result?.serverInfo?.version ?? null;
     signal?.throwIfAborted();
-    // The initialized notification closes the handshake; best-effort.
+
     await this.request("/mcp", {
       signal: signal ?? null,
       method: "POST",
@@ -1076,7 +1076,7 @@ export class T3Client {
     }
     if (!body.result) throw new T3Error("protocol", `${name}: empty MCP result (HTTP ${res.status})`);
     if (body.result.isError) {
-      // T3 puts `{_tag, code, message}` in the text content. Surface it verbatim.
+
       const text = body.result.content?.map((c) => c.text ?? "").join("") ?? "";
       let parsed: McpToolError = {};
       try {
@@ -1105,7 +1105,7 @@ export class T3Client {
     return body.result?.tools ?? [];
   }
 
-  // ── read surface ─────────────────────────────────────────────────────────
+
 
   environment(): Promise<T3Environment> {
     return this.callTool<T3Environment>("t3_environment_read");
@@ -1119,7 +1119,7 @@ export class T3Client {
 
   /** Every project, across all of `t3_project_list`'s pages. Throws rather than return part of the list. */
   async projects(): Promise<T3Project[]> {
-    // Keyed by id: the list is a live offset page, so a project added between two reads repeats one.
+
     const byId = new Map<string, T3Project>();
     let cursor: number | undefined;
     for (;;) {
@@ -1130,7 +1130,7 @@ export class T3Client {
       for (const p of page.projects ?? []) if (!byId.has(p.id)) byId.set(p.id, p);
       const next = page.nextCursor ?? null;
       if (next === null) return [...byId.values()];
-      // A cursor that does not move forward would page forever.
+
       if (!(next > (cursor ?? 0))) {
         throw new T3Error("refused", `t3_project_list returned cursor ${next} after ${cursor ?? 0}, so the project list cannot be read to the end`);
       }
@@ -1146,7 +1146,7 @@ export class T3Client {
     return this.callTool<T3Capabilities>("orchestrator_capabilities", search === undefined ? undefined : { search });
   }
 
-  // ── write surface — the four the map names ────────────────────────────────
+
 
   launch(input: T3LaunchInput): Promise<T3LaunchResult> {
     return this.callTool<T3LaunchResult>("t3_thread_launch", {
@@ -1258,16 +1258,16 @@ export class T3Client {
         action: "list",
         threadId,
         limit: QUEUE_PAGE_LIMIT,
-        // Omitted on the first page: `undefined` drops the key at the boundary, `null` would be refused.
+
         cursor: cursor ?? undefined,
       });
       out.push(...(res.items ?? []));
       cursor = res.nextCursor ?? null;
       if (cursor === null) {
-        // COMPLETE only when the whole thing came back in ONE page. The tool hands back a live OFFSET page,
-        // so a removal between two reads shifts every later offset: a second page can step over an item and
-        // still end with a null cursor. Pages beyond the first are read to withdraw what they can see and
-        // are never claimed as coverage.
+
+
+
+
         complete = page === 0;
         break;
       }
@@ -1294,9 +1294,9 @@ export class T3Client {
   }
 }
 
-// ---------------------------------------------------------------------------
-// turnAutoSettleOff: the one orchestration command MCP does not expose (OB-1845)
-// ---------------------------------------------------------------------------
+
+
+
 
 /** What ob asks `t3 auth session issue` for: the two scopes this needs, and only long enough to use them. */
 const T3_SESSION_SCOPES = ["orchestration:read", "orchestration:operate"];
@@ -1334,7 +1334,7 @@ function defaultIssueSessionBearer(env: NodeJS.ProcessEnv): string {
   if (result.error) {
     throw new T3Error("credential_missing", `could not run \`${bin} auth session issue\`: ${result.error.message}`, `install the T3 CLI or set ${T3_BIN_ENV}`);
   }
-  // stderr only: stdout is the bearer.
+
   if (result.status !== 0) {
     const detail = (result.stderr ?? "").trim().split("\n").pop() || "unknown error";
     throw new T3Error("credential_rejected", `\`${bin} auth session issue\` failed: ${detail}`);
@@ -1432,7 +1432,7 @@ export async function turnAutoSettleOff(threadId: string, deps: T3OrchestrationD
   try {
     socket = open(socketUrl);
   } catch {
-    // Not the runtime's message: it can quote the URL, and the URL holds the ticket.
+
     throw new T3Error("unreachable", "could not open the WebSocket to T3");
   }
   await dispatchOverSocket(socket, { type: "thread.auto-settle.set", commandId: randomUUID(), threadId, enabled: false }, timeoutMs);

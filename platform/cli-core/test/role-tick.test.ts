@@ -1,10 +1,10 @@
-// OS-67: `ob role tick` writes what needs a team's architect into its inbox (one row per finding, keyed so an unchanged
-// finding writes nothing) and delivers it with `deliverToRole`. No unread rows after the writes is one line and no T3
-// call. The good-night lock keeps the rows and starts and sends nothing.
-//
-// The CLI cases run locally against a throwaway SQLite store through `runCli`; the stale-builder case runs again over
-// the API on a real Postgres store (the harness role-deliver.test.ts uses). T3 is the fake seam. The findings reader is
-// also tested on its own with a fixed clock.
+
+
+
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +47,7 @@ let home: string;
 let prevHome: string | undefined;
 
 beforeEach(() => {
-  // The night lock is read from $HOME at call time: every case gets an empty home, so the desktop's own lock never leaks in.
+
   prevHome = process.env.HOME;
   home = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "ob-tick-home-"));
   process.env.HOME = home;
@@ -208,7 +208,7 @@ const staleBuilder = async (h: Harness) => {
   expect(first.code).toBe(0);
   expect(first.out).toContain("role tick t: wrote #1 stale-builder TP-1");
   expect(first.out).toContain("role tick t architect: run 1 opened, thread t3-1, with 1 message in its start brief");
-  // OS-57: the run delivery just opened is not end-checked in the same pass.
+
   expect(first.out).toContain("role tick t architect: kept (messages were just delivered to it)");
   const rows = await messages(h.store);
   expect(rows).toHaveLength(1);
@@ -219,7 +219,7 @@ const staleBuilder = async (h: Harness) => {
 
   const second = await h.run(["role", "tick"]);
   expect(second.code).toBe(0);
-  // OS-57: the end pass reads the open run (no context db under this HOME) and keeps it, mid-turn.
+
   expect(second.out.trim().split("\n")).toEqual([
     "role tick t: nothing new",
     "role tick t architect: context unknown for t3-1",
@@ -341,7 +341,7 @@ describe("ob role tick, locally", () => {
     const h = await local();
     t3();
     for (const p of ["tickq", "tickr"]) expect((await addProject(h.run, p, "--kind", "side", "--team", "t")).code).toBe(0);
-    // tickp: its only item is blocked. tickq: Drilled and Done when, but no check. tickr: dispatch-ready.
+
     const blocked = await dispatchReady(h.store, "tickp", "blocked work");
     expect((await h.run(["block", blocked, "--reason", "waiting"])).code).toBe(0);
     await createItem(h.store, { type: "task", title: "unchecked work", body: READY_BODY, projectId: "tickq" });
@@ -429,7 +429,7 @@ describe("ob role tick, locally", () => {
   test("a team whose checkout is not on this machine prints its skip line and the next team still runs", async () => {
     const h = await local();
     t3();
-    // `a` sorts before `t`, so the skipped team comes first and `t` still runs after it.
+
     expect((await addProject(h.run, "nowhere-os67", "--kind", "side", "--team", "a")).code).toBe(0);
     await building(h.store, "TP-1", ago(61));
     const res = await h.run(["role", "tick"]);
@@ -475,11 +475,11 @@ describe("ob role tick with a run open on another machine", () => {
     const h = await local();
     const f = t3();
     expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
-    // The run belongs to another machine whose T3 has the same loopback URL as this one.
+
     const [opened] = await runs(h.store);
     expect(opened!.t3_host).toBe(t3BaseUrl());
     await h.store.q.update(h.store.t.roleRun).set({ machine: "other-box" }).where(eq(h.store.t.roleRun.id, opened!.id));
-    // Its thread lives on the other box, so this T3 refuses to read it, as on the day of the incident.
+
     f.threads.splice(f.threads.findIndex((th) => th.threadId === opened!.thread_id), 1);
     await dispatchReady(h.store, "tickp", "ready work");
     const res = await h.run(["role", "tick"]);
@@ -652,7 +652,7 @@ test("only the scoped stale write can record work, with exactly the two lookup h
     expect(await post(hint)).toMatchObject({ status: 200, body: { id: 2 } });
     expect(await post(hint)).toMatchObject({ status: 200, body: { id: null } });
     expect((await architectActivity(store, "t")).revision).toBe(1);
-    // Old scoped clients sent through the inbox, which stamps the caller as sender.
+
     const beat = ago(65);
     await store.q.update(store.t.agent).set({ heartbeat_at: beat });
     const older = { ref, stamp: `building@${beat}` };
@@ -799,7 +799,7 @@ describe("ob role tick sends a role its planned next steps", () => {
     try {
       const res = await h.run(["role", "tick"]);
       expect(res.err).toContain("role tick t: steps: architect: T3 is out of reach");
-      // The findings pass still ran; the exit 1 is the end pass, which could not check the run either.
+
       expect(res.out).toContain("role tick t: nothing new");
       expect(res.out).toContain("role tick t architect: run 1 not checked (T3 is out of reach)");
       expect(res.code).toBe(1);
@@ -824,7 +824,7 @@ describe("ob role tick sends a role its planned next steps", () => {
     expect(res.out.trim()).toBe("role tick t: nothing new");
     expect(seam.calls).toEqual([]);
     expect(await messages(h.store)).toEqual([]);
-    // The brief still lists it, marked, until it is closed.
+
     expect((await h.run(["role", "next", "t", "architect"])).out).toContain("sent twice, not done");
   });
 
@@ -938,7 +938,7 @@ describe("tickFindings on a fixed clock", () => {
   });
 });
 
-// --- OS-213: a builder thread past 200k context ------------------------------------------------------------------
+
 
 /** The fake usage source: T3's state db under the case's $HOME, one provider turn per thread with its context. */
 function t3Usage(byThread: Record<string, number>): void {
@@ -1005,8 +1005,8 @@ describe("OS-213: builder context", () => {
   });
 });
 
-// The idle-project finding says an item "would dispatch today", so it applies the dispatch gate's usage lines: past
-// the pace line a medium item is refused, past the critical-only line everything but a critical item is.
+
+
 describe("the idle-project finding under the dispatch gate's usage lines", () => {
   let savedCache: string | undefined;
   beforeEach(() => {
@@ -1076,8 +1076,8 @@ describe("the idle-project finding under the dispatch gate's usage lines", () =>
   );
 });
 
-// A failed T3 send while pausing or resuming a conflict's loser: the row keeps its status, the sentinel has an unread
-// message saying what to do by hand, and the next pass is not stuck behind it. Real git on a throwaway bare origin.
+
+
 describe("role tick conflicts when the send to the loser's thread fails", () => {
   function git(dir: string, ...args: string[]): string {
     const r = Bun.spawnSync(["git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -1155,12 +1155,12 @@ describe("role tick conflicts when the send to the loser's thread fails", () => 
     expect(first.out).toContain(`role tick t: wrote #${posted[0]!.id} `);
     expect(posted[0]!.body).toContain("APP-1 (row 1) did not take ob's pause message: pause it by hand, and resume it after APP-2 lands.");
 
-    // Unchanged heads: the pair is not posted again and the failed send is not retried every tick.
+
     const second = await w.run(["role", "tick"]);
     expect(second.code).toBe(0);
     expect(await sentinel(w.store)).toHaveLength(1);
 
-    // Once the winner lands and the thread takes messages again, the loser is told to go on, as after a delivered pause.
+
     await winnerLands(w);
     failing.on = false;
     const third = await w.run(["role", "tick"]);
@@ -1188,7 +1188,7 @@ describe("role tick conflicts when the send to the loser's thread fails", () => 
     expect(resumed.out).toContain(`role tick t: wrote #${notice!.id} resume: APP-1 after APP-2`);
     expect(notice?.body).toContain("resume: APP-1 (row 1) can go on; APP-2 no longer running, but ob could not tell its builder: resume it by hand.");
 
-    // The pause is closed: a later tick neither resends nor posts the notice twice.
+
     failing.on = false;
     const after = await w.run(["role", "tick"]);
     expect(after.code).toBe(0);

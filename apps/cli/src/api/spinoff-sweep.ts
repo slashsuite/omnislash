@@ -1,4 +1,4 @@
-// `ob spinoff sweep` over the API: git, the processes and T3 are read here, the live rows come from every server.
+
 import { leaseHolderId } from "../../../../platform/cli-coord/src/lease.ts";
 import type { SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
 import { emitWorktreeSweep, sweepArgs, sweepWorktrees, type SweepSource } from "../../../../platform/cli-coord/src/worktree-sweep.ts";
@@ -37,10 +37,10 @@ function source(client: ApiClient, label: string, swept: boolean): SweepSource {
 
 export async function apiWorktreeSweep(ctx: ApiCtx): Promise<void> {
   const { servers } = ctx;
-  // OMNISLASH_API wins over the servers file, which would leave the rows of the servers it names unread.
+
   const unread = servers ? null : loadServersConfig();
   if (unread) throw new AppError(`spinoff sweep reads the rows of every server in ${unread.path}, and OMNISLASH_API hides that file: unset it and run again. Nothing was deleted`);
-  // `--server` picks whose projects are swept. The rows of both are read either way.
+
   const chosen = ctx.looped ? null : (servers?.labelOf(ctx.client) ?? null);
   const sources = servers
     ? servers.labels().map((label) => source(servers.client(label), servers.describe(label), chosen === null || chosen === label))

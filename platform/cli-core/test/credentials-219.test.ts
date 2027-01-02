@@ -25,11 +25,11 @@ import { AppError } from "../../../apps/cli/src/errors.ts";
 import { gmailDraftClientFor, listGmailDrafts } from "../../../platform/cli-sources/src/gmail-draft.ts";
 import type { GoogleFetch } from "../../../platform/cli-sources/src/google.ts";
 
-// ob 219. The tokens page exists because four credentials failed silently in two days and THREE of them
-// were credentials the encrypted store does not hold. So the inventory covers what ob depends on rather
-// than what `ob secret list` prints, and the line these tests hold above everything else is that a VALUE
-// never leaves the server: every payload assertion below is made on the SERIALIZED payload, because a
-// typed field is only as safe as the object behind it.
+
+
+
+
+
 
 const KEY = inMemoryMasterKey();
 
@@ -68,14 +68,14 @@ function fakeHttp(response: { status: number; body: unknown }, seen: Request[] =
 describe("the inventory covers what ob depends on, not what the store holds (219)", () => {
   test("every out-of-store credential that bit recently is on the list", async () => {
     const names = CREDENTIALS.map((c) => c.name);
-    expect(names).toContain("master-key"); // ob 182
-    expect(names).toContain("whatsapp"); // ob 274
+    expect(names).toContain("master-key");
+    expect(names).toContain("whatsapp");
     for (const stored of ["google", "github", "ha", "cloudflare-api-token", "cloudflare-account-id"]) {
       expect(names).toContain(stored);
     }
-    // A permanently absent entry nobody should ever fill in teaches the reader to ignore this page:
-    // 208 retired the Slack job; 425 dropped router-password and claude
-    // (API host has no CLI; laptop login is not this inventory). 619 dropped Linear ingest.
+
+
+
     expect(names).not.toContain("slack");
     expect(names).not.toContain("router-password");
     expect(names).not.toContain("claude");
@@ -141,7 +141,7 @@ describe("the inventory covers what ob depends on, not what the store holds (219
     expect(byName.get("google")!.refresh).toBe("oauth");
     expect(byName.get("whatsapp")!.refresh).toBe("qr");
     expect(byName.get("master-key")!.refresh).toBe("keychain");
-    // Only a paste-refreshable store credential offers the write path.
+
     const lease = await freshPgStore();
     const db = lease.store;
     const rows = await credentialInventory(db, probes());
@@ -319,11 +319,11 @@ describe("the write path (219)", () => {
   });
 });
 
-// 1347. `ob creds check whatsapp` is the readout the Hermes doctor keys off, and for 13 days it answered
-// UNKNOWN over a log that named the cause on its newest lines. These tests are the acceptance criterion:
-// a refused client reports the CAUSE and the rebuild, a dead device reports the re-link, a fresh
-// connected bridge reports ok, and a stale login line is never read as current state. Hermetic: the
-// bridge's files, process and socket are all the injected `bridgeDeps` seam.
+
+
+
+
+
 describe("`creds check whatsapp` names the CAUSE, not just the silence (ob 1347)", () => {
   const DAY = 24 * 3600_000;
   const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -355,7 +355,7 @@ describe("`creds check whatsapp` names the CAUSE, not just the silence (ob 1347)
     const store = sqliteStoreFor(freshDb());
     return runCredentialCheck(store, "whatsapp", {
       masterKey: KEY,
-      // The bridge runs on another host, so the pidfile/log/store are never this machine's files.
+
       bridgeDeps: {
         readPidfile: () => 783255,
         isAlive: (p) => p === 783255,
@@ -382,7 +382,7 @@ describe("`creds check whatsapp` names the CAUSE, not just the silence (ob 1347)
     expect(row.detail).toMatch(/whatsmeow/);
     expect(row.detail).toMatch(/bridge build script/);
     expect(row.detail).not.toMatch(/UNKNOWN/);
-    // The re-link remedy - the one that would throw a working pairing away - must not be what is offered.
+
     expect(row.detail).not.toMatch(/scan the QR/);
     expect(row.detail).not.toMatch(/move .* aside/);
   });
@@ -426,9 +426,9 @@ describe("`creds check whatsapp` names the CAUSE, not just the silence (ob 1347)
 
 describe("a failed check surfaces on the alert list (219, rule 11)", () => {
   const NOW = "2026-08-16T12:00:00.000Z";
-  // computeAlerts is still a SQLite reader (commands/alerts.ts is not ported), and rule 11 is what these
-  // tests are about, so they write their credential_check rows through a SQLite-backed store rather than
-  // splitting the row and the read across two engines. The credentials module takes any Store.
+
+
+
   const credAlerts = async (db: Database) =>
     (await computeAlerts(sqliteStoreFor(db), { focusProject: null, now: NOW })).filter(
       (a) => a.rule === 11,
@@ -450,7 +450,7 @@ describe("a failed check surfaces on the alert list (219, rule 11)", () => {
     const store = sqliteStoreFor(db);
     await recordCredentialCheck(store, "github", { ok: true, detail: "authenticated to GitHub as alex-example" }, NOW);
     expect((await credAlerts(db))).toEqual([]);
-    // ha is not stored and has never been checked: the page shows that, the alert list does not.
+
     expect((await credAlerts(db)).find((a) => a.entity === "ha")).toBeUndefined();
   }, PG_BUDGET);
 
@@ -462,10 +462,10 @@ describe("a failed check surfaces on the alert list (219, rule 11)", () => {
     expect((await filterSnoozed(sqliteStoreFor(db), (await credAlerts(db))))).toEqual([]);
 
     await recordCredentialCheck(store, "github", { ok: false, detail: "GitHub answered HTTP 401" }, "2026-08-16T11:30:00.000Z");
-    expect((await filterSnoozed(sqliteStoreFor(db), (await credAlerts(db))))).toEqual([]); // same failure, still snoozed
+    expect((await filterSnoozed(sqliteStoreFor(db), (await credAlerts(db))))).toEqual([]);
 
     await recordCredentialCheck(store, "github", { ok: false, detail: "GitHub answered HTTP 500" }, "2026-08-16T11:45:00.000Z");
-    expect((await filterSnoozed(sqliteStoreFor(db), (await credAlerts(db))))).toHaveLength(1); // failing differently is worth saying
+    expect((await filterSnoozed(sqliteStoreFor(db), (await credAlerts(db))))).toHaveLength(1);
   }, PG_BUDGET);
 
   test("fixing the credential clears the alert", async () => {

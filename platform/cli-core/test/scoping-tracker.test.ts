@@ -45,7 +45,7 @@ test("a misdirected first add rolls back the tracker, item, planning details and
     const s = sqliteStoreFor(db);
     const { directory, personId } = await preparePackage(s);
     const target = await emptyScoping(s, directory, "live");
-    // Simulate a different lookup result after the locked project check.
+
     db.exec(`CREATE TRIGGER redirect AFTER INSERT ON item WHEN NEW.project_id = 'jasper-live'
       BEGIN UPDATE item SET project_id = 'intake' WHERE id = NEW.id; END`);
     const counts = () => ["project", "item", "planning_detail", "event"].map(table =>

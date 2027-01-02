@@ -181,7 +181,7 @@ describe("assessGateable injected name-only lists (454)", () => {
 describe("readChangedPaths injects name-only lists (454)", () => {
   test("uses main...branch when main exists", () => {
     const restore = __setSh((cmd) => {
-      if (cmd.includes("--is-ancestor")) return { ok: true, err: "", out: "" }; // (1490) origin/main is behind local main: local wins
+      if (cmd.includes("--is-ancestor")) return { ok: true, err: "", out: "" };
       if (cmd.includes("rev-parse")) return { ok: true, err: "", out: "abc\n" };
       if (cmd.includes("diff") && cmd.some((c) => String(c).includes("main...454"))) {
         return { ok: true, err: "", out: "apps/widget/src/App.swift\n" };
@@ -421,7 +421,7 @@ test("a shared verdict survives checkout failures and only a verified local diff
     git(repo, "worktree", "remove", join(dir, "duplicate"));
     git(local, "commit", "--allow-empty", "-m", "ahead");
     await refused("Stale");
-    // Git retains the registration even if a different repository replaces its directory.
+
     renameSync(local, join(dir, "moved"));
     git(dir, "clone", "-b", "topic", remote, local);
     await refused("repository or branch mismatch");

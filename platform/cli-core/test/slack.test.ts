@@ -15,16 +15,16 @@ import { CREDENTIAL_NAMES } from "../../../apps/cli/src/credentials.ts";
 import { KNOWN_SECRET_NAMES } from "../../../apps/cli/src/secrets.ts";
 import { DEFAULTS } from "../../../apps/cli/src/settings.ts";
 
-// ob 208. Scheduled Slack ingestion is retired, and this file is the two halves of that: the poll and
-// its credential are gone and cannot come back by accident, and the rows it once wrote are still
-// readable.
-//
-// The defect was not a missing credential. The connector read a Slack user token from ~/.slack_token,
-// a file that has never existed in any copy of this database, so `com.omnislash.slack-sync` failed on
-// every run from the day it was configured (ob 218 reported it as JOB FAILING with 60-plus consecutive
-// failures, correctly). Work Slack is read-only awareness under the messaging footprint and that
-// awareness comes from the claude.ai Slack connector at the point of use, so there was never a token to
-// mint: the job itself was the thing that should not exist.
+
+
+
+
+
+
+
+
+
+
 
 const SRC = join(import.meta.dir, "../../../apps/cli/src");
 /** slack is a bundled command plugin: these tests turn it on through the shared fixture plugins file. */
@@ -161,9 +161,9 @@ describe("the scheduled poll is retired (208)", () => {
     expect(Object.keys(DEFAULTS)).not.toContain("slack_token_path");
     for (const file of sourceFiles(SRC)) {
       const text = readFileSync(file, "utf8");
-      // The retirement note in commands/slack.ts explains the path this repo no longer reads, which is
-      // why the pattern is a READ of it rather than the word: a config key, a token file being opened,
-      // or the advice to store one.
+
+
+
       expect(text, `${file} still reads a Slack token path`).not.toMatch(/slack_token_path|readSlackToken/);
       expect(text, `${file} still tells someone to store a Slack token`).not.toMatch(/secret set slack/);
     }

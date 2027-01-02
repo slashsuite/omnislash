@@ -32,8 +32,8 @@ describe("isValidStatus", () => {
   });
 });
 
-// OS-172: the edges are the item machines (platform/state-machine), read here through validNextStatuses,
-// which feeds the item detail's `valid_next`. The full edge list is pinned in platform/state-machine's parity test.
+
+
 describe("validNextStatuses", () => {
   test("linear_ref moves", () => {
     expect(validNextStatuses("linear_ref", null, "open")).toEqual(["in_progress", "ready", "done", "blocked"]);
@@ -45,7 +45,7 @@ describe("validNextStatuses", () => {
     expect(validNextStatuses("task", "side", "in_progress")).toContain("ready");
     expect(validNextStatuses("task", "side", "ready")).toContain("merged");
     expect(validNextStatuses("task", "side", "merged")).toContain("done");
-    // qa states remain out of the basic vocab
+
     expect(validNextStatuses("task", "side", "ready")).not.toContain("qa_ready");
   });
   test("a stored status the machine does not know has no moves, and does not throw", () => {

@@ -1,33 +1,33 @@
-// ob 337: how a copy of the database is TAKEN, now that Postgres is the database.
-//
-// WHY THIS IS ITS OWN MODULE, AND WHY IT WAS THE PIECE THAT BLOCKED THE CUTOVER.
-//
-// `ob backup` and `ob db snapshot` are the only two commands whose whole job is to produce a second copy
-// of the database, and both were written against SQLite so completely that the engine was not even
-// named: `VACUUM INTO` is a SQLite statement with no Postgres form at all. A cutover that left them
-// unported would not have FAILED -- that was the entire problem. `ob backup` would have kept running
-// monthly, kept uploading a release, kept exiting 0, and kept backing up the SQLite file that Postgres
-// had replaced. The monthly job would report success while the thing being protected drifted further
-// from the thing being copied, and it would be found the way ob 237 was found: at restore time.
-//
-// THE FORM, and why it is this one. `pg_dump --format=custom` is the same choice
-// the database host's own dump script already made, and for its reason: a custom-format dump
-// is the one `pg_restore` can pull a SINGLE table out of, which is what a "one table got wrecked"
-// incident actually needs. A plain .sql dump can only be replayed whole. Artifacts are named `.dump`, not
-// `.sqlite`, and that is not cosmetic: a restore begins with a human finding a file in a GitHub release a
-// year later and deciding what to do with it, so the name has to carry the format.
-//
-// WHAT THIS IS AND IS NOT, same as the server-side script. The dump is the copy that survives a bad
-// migration, a bad write or a dropped table, and it restores by `pg_restore`. It does NOT survive losing
-// the volume -- that is the host-side vzdump onto a separate disk -- and it is not point-in-time
-// recovery, which is the basebackup plus the WAL archive on the database host.
-//
-// HOW THE CONNECTION REACHES pg_dump, and why not through the argv. `resolvePgUrl()` returns a url with
-// a password in it, and an argv is world-readable in `ps` for as long as the dump runs -- on the machine
-// that also serves the dashboard. libpq reads the same connection from PGHOST/PGPORT/PGUSER/PGPASSWORD/
-// PGDATABASE, so the parts travel as ENV and the argv carries no connection information whatsoever. Both
-// halves are pure functions here, so the whole decision is testable without a server, which is what lets
-// this be gated without ever connecting to the database host.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { AppError } from "../errors.ts";
 import { resolvePgUrl, STORE_ENV } from "./store.ts";
 
@@ -71,8 +71,8 @@ export function pgDumpEnv(url: string): Record<string, string> {
 	if (parsed.port) env.PGPORT = parsed.port;
 	if (parsed.username) env.PGUSER = decodeURIComponent(parsed.username);
 	if (parsed.password) env.PGPASSWORD = decodeURIComponent(parsed.password);
-	// A unix-socket connection is spelled `?host=/var/run/postgresql` by libpq, which URL parsing leaves
-	// in the query string rather than in hostname. It wins: a socket path is never a TCP host.
+
+
 	const socket = parsed.searchParams.get("host");
 	if (socket) env.PGHOST = socket;
 	return env;

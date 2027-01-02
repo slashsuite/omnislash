@@ -1,5 +1,5 @@
-// `ob inflight`: every live builder and every live `ticket:` and `repo:` lease, with its project, the user who
-// dispatched it, the thread it came from and its age. Locally against fresh SQLite databases; no network.
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -59,7 +59,7 @@ describe("ob inflight (local)", () => {
     expect([...byRes.keys()].sort()).toEqual([`ticket:${al}`, `ticket:${be}`, `ticket:${owner}`, "repo:alpha", "repo:beta"].sort());
     expect(byRes.get("repo:alpha")).toMatchObject({ class: "repo", project: "AL", user: "alice", thread: "thread-a" });
     expect(byRes.get(`ticket:${be}`)).toMatchObject({ class: "ticket", project: "BE", user: "bob", thread: "thread-b" });
-    // An architect's hold has no live row behind it, so no user or thread.
+
     expect(byRes.get(`ticket:${owner}`)).toMatchObject({ holder: "architect-x", project: "AL", user: null, thread: null });
     for (const e of [...v.rows, ...v.leases]) expect(Object.keys(e)).toEqual(expect.arrayContaining(["project", "user", "thread", "age_s"]));
   });

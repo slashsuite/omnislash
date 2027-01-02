@@ -15,10 +15,10 @@ import { ALL_TEAMS, resolveScope } from "../../../../platform/dashboard-kit/src/
 import { providedStore } from "../../provided-store.ts";
 import { inFlight, landed, machineStamp, phaseOf, placeOpen, placeRow, type MachineItem, type MachineRow, type MachineView } from "../lib/machine.ts";
 
-// OS-165: the Machine page's one read. The in-flight spinoff rows, each placed on its role state (lib/machine.ts
-// placeRow, section 7 of the role machine doc), then every open ticket with no row in flight on its planning state
-// (placeOpen, OS-241) in `ob next` order, and the stamp the page compares the live snapshot against. Read-only.
-// The verdict (recorded, else the branch's State: line) is read only for building rows, for partial (see placeRow).
+
+
+
+
 
 /**
  * A building row's verdict: the recorded one, else, for a repo whose verdict lives in git, the branch's State: line,
@@ -95,8 +95,8 @@ export async function machineView(ask: { team?: string | undefined } = {}): Prom
     }),
   }));
 
-  // OS-241: the open tickets no row is working, in `ob next` order (held projects left out, as `ob next` does). A
-  // merged ticket not yet closed is done, not back in planning.
+
+
   const busy = new Set([...allFlying.map(({ item }) => item.id), ...landed(spinoffs, items)]);
   const open = (await nextWorklist(store, allowed ? { allowedProjects: allowed } : {})).items.filter((i) => !busy.has(i.id));
   const openTags = await tagsForItems(store, open.map((i) => i.id));

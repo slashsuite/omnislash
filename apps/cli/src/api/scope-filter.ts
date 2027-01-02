@@ -1,10 +1,10 @@
-// OS-179: which rows a scoped API token reaches beyond items: spinoff rows, agents, leases and teams.
-//
-// Every rule ends at an item's project. A spinoff row is in scope when its ticket's item is; a builder agent
-// when its ticket is; a team role agent when its team is; a lease when the ticket, worktree or row it names
-// is. A team is in scope when it has projects and every one of them is in scope. Anything that names no
-// item (a machine slot such as `cpu:browser`, an agent with no ticket) is outside every scope, so a scoped
-// token cannot see it or write to it. Out of scope reads exactly like missing: the callers answer 404.
+
+
+
+
+
+
+
 import { ticketItemIdFor } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { leaseKeyClass, worktreeLeaseKey } from "../../../../platform/cli-coord/src/lease.ts";
 import { listAgents, type AgentRow } from "../../../../platform/cli-coord/src/agent.ts";

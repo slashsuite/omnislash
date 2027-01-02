@@ -27,7 +27,7 @@ async function progress(store: Store, items: Row[]) {
       complexity: run.complexity, tier: run.tier, trial_leg: run.trial_leg,
       status: run.status, error: run.error, verdict: run.verdict, reason: run.verdict_reason,
     }).from(run).where(or(inArray(run.item_id, ids), inArray(run.ticket_ref, batch.map(r => r.ref ?? r.id)))) as Run[];
-    // A stale reference must never override a recorded item identity.
+
     const byRef = new Map(batch.map(r => [r.ref ?? r.id, r.id]));
     const latest = new Map<string, Run>();
     const matched = runs.filter(r => !r.item_id || ids.includes(r.item_id))
@@ -36,11 +36,11 @@ async function progress(store: Store, items: Row[]) {
       const id = run.item_id ?? byRef.get(run.ticket_ref);
       if (id && (latest.get(id)?.id ?? -1) < run.id) latest.set(id, run);
     }
-    // The dispatch rating survives closure. Its phase and agent do not.
+
     const live = inFlight(matched,
       batch.map(r => ({ ...r, ref: r.ref ?? r.id, closed: !!computeProgress([r]).done })));
-    // The machine returns newest first. An outstanding merge call on either
-    // live leg takes precedence over the other leg's work.
+
+
     const byId = new Map<string, Run>();
     for (const { item, row } of live) {
       if (!byId.has(item.id) || row.phase === "owner_merge_call") byId.set(item.id, row);

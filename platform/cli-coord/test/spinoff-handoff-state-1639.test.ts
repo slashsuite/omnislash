@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCommitState } from "../src/commands/spinoff.ts";
 
-// 1639: the handoff note quoted the OLDEST commit's State: line. `git log` is newest-first, so the
-// verdict is the first match, not the last. Real git in a temp repo, because the order is git's, not ours.
+
+
 
 function git(cwd: string, ...args: string[]): void {
   const p = Bun.spawnSync(

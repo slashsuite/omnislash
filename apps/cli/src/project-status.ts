@@ -1,14 +1,14 @@
-// OS-134: a project's lifecycle status, `active` (the default), `paused` or `archived`. Modelled on stage.ts
-// (OB-2103): stored on `project.status`, set with `ob project edit <p> --status <s>` or its aliases
-// `ob project pause|resume|archive <p>`.
-//
-// What each status does:
-// - `paused`: `ob spinoff`, `ob spinoff queue` and `ob spinoff drain` refuse the project's tickets (naming the
-//   status) unless `--allow-paused '<why>'`, whose reason goes on the ticket's Decisions trail; `ob next`, the
-//   team brief's next items and `ob role tick` leave the project out. `ob project list` shows it, marked.
-// - `archived`: all of `paused`, and `ob project list` hides it unless `--all`.
-// - `moving`: all of `paused`, and the API refuses every write to the project's rows (409 `project_moving`)
-//   while `ob project-move` copies it to another server. Reads still answer.
+
+
+
+
+
+
+
+
+
+
+
 
 const PROJECT_STATUSES = ["active", "paused", "archived", "moving"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];

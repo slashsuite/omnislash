@@ -6,23 +6,23 @@ import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { bridgeConfig, bridgeStatus, startBridge, type BridgeDeps } from "./bridge.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 
-// ── the pairing QR, off a file instead of off a log (274) ──────────────────────────────────────────
-// Re-linking WhatsApp used to mean tailing `whatsapp-bridge.log` for an ASCII QR: only readable from a
-// terminal ON the box, and the code rotates every ~20 seconds, so a screenshot is stale before it is
-// shared. Generating a PNG from the log was tried and failed, and the reason matters: whatsmeow's own
-// "Client/QRChannel Emitting QR code <payload>" line TRUNCATES the payload, so the log does not contain
-// a scannable code at all. It has to be written from the SOURCE value, at the moment the bridge receives
-// it, which is why the seam is a file the bridge writes rather than anything parsed back out of a log.
-//
-// The bridge's HTTP API cannot serve this either: it has no QR endpoint, and it is not listening until
-// after login, which is exactly the window a pairing QR is needed in. Both processes now live on the same
-// box (the API host), so a file in the bridge's own `store/` is the clean seam.
-//
-// The FILE is written by the Go bridge (a patch the bridge build script applies). This module is
-// only ever a READER: it never writes the file, never deletes it, and never logs the payload. The
-// payload is a pairing secret — whoever scans it links a
-// device to the account — so it leaves here exactly once, to the caller that renders it as an image, and
-// nothing on the way puts it in a log line or an error message.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The QR file's own shape, as the bridge writes it. `code` is present only on a "code" event. */
 interface QrFile {
@@ -161,7 +161,7 @@ export function readWhatsappQr(
   try {
     parsed = JSON.parse(raw) as QrFile;
   } catch {
-    // Deliberately not quoting the body: a half-written file could contain part of the payload.
+
     return { ...base, state: "unreadable", insecure_mode, detail: `${path} is not the JSON the bridge writes` };
   }
   if (!parsed || typeof parsed !== "object") {
@@ -208,8 +208,8 @@ export function readWhatsappQr(
     };
   }
   if (age_s === null) {
-    // No stamp means freshness cannot be judged, and a QR whose age is unknown is not one to promise is
-    // scannable — but it is still the newest thing the bridge wrote, so it is offered, labelled honestly.
+
+
     return {
       ...base,
       state: "expired",
@@ -247,25 +247,25 @@ export function readWhatsappQr(
   };
 }
 
-// ── causing a QR, not just reading one (274 follow-up) ────────────────────────────────────────────
-// The panel above was display-only, and that made it unusable for the thing it exists for: with no
-// qr.json there was nothing on the page to click, and the only way to make a QR appear was a terminal
-// command — which is exactly the problem the ticket set out to remove.
-//
-// So there is one action, and it is deliberately the NARROWEST one that works: start the bridge when it
-// is DOWN. whatsmeow opens its QR channel on startup when the store holds no usable device, so that
-// single step is what produces a code.
-//
-// Everything else REFUSES, and says why, rather than doing something clever:
-//
-//  - A healthy session is left alone. Restarting a working bridge produces no QR at all (it just
-//    reconnects) and would interrupt ingestion for nothing.
-//  - A running-but-unauthenticated bridge (the "invalid use of deleted device" case) needs its pairing
-//    store MOVED ASIDE before a QR can be issued. That is a destructive step on the file that holds the
-//    session, and a web button is the wrong place for it, so the refusal hands back the bridge's own
-//    remedy text and the human does it deliberately.
-//
-// No pairing happens here either way: this opens the window, and only a phone can walk through it.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Refused, with the reason a human needs. Never a silent no-op. */
 interface PairingRefused {
@@ -305,10 +305,10 @@ export async function beginPairing(
           ` instead of asking for one — and would interrupt ingestion for nothing`,
       };
     }
-    // Already asking to be paired. This is NOT a problem to be fixed, and it must not be described as one:
-    // the pairing window is open right now and the current code is on the page that just asked. Saying
-    // "starting again changes nothing, move your pairing store aside" over a live QR would be the panel
-    // talking nonsense at somebody holding a phone.
+
+
+
+
     if (status.log === "awaiting-qr") {
       return {
         ok: false,
@@ -318,10 +318,10 @@ export async function beginPairing(
           ` shown, its window has closed: stop the bridge and start it again to reopen one`,
       };
     }
-    // A refused CLIENT (405 "Client outdated", 1347) is NOT a dead session, and this is the one place
-    // that would have talked somebody into throwing a working pairing away: the bridge cannot connect,
-    // so it never reaches the point of asking for a QR, and re-pairing cannot change the version
-    // WhatsApp accepts. The rebuild remedy is the whole answer.
+
+
+
+
     if (status.health === "unauthenticated" && status.log === "client-outdated") {
       return {
         ok: false,
@@ -331,8 +331,8 @@ export async function beginPairing(
           ` nothing. ${status.remedy ?? "Update whatsmeow and rebuild the bridge."}`,
       };
     }
-    // A dead session (deleted-device / logged-out): a QR cannot be issued until the stored device is out of
-    // the way, and moving the file that holds the session is not a thing a web button should do.
+
+
     if (status.health === "unauthenticated") {
       return {
         ok: false,
@@ -355,10 +355,10 @@ export async function beginPairing(
   try {
     started = startBridge(cfg, bridgeDeps);
   } catch (err) {
-    // A refused start (a foreign listener on the port, a missing binary) is a REASON, not a crash: this
-    // function returns refusals so the panel can render them as text, and a thrown error reads as a
-    // broken button. 1936 is the case that surfaced it: a stranger on the port is no longer `running`, so
-    // pairing falls through to `start`, whose refusal names the pid and its executable.
+
+
+
+
     if (!(err instanceof AppError)) throw err;
     return { ok: false, reason: err.message };
   }

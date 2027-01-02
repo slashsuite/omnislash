@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sweepNxTmp } from "./nx-tmp-sweep.ts";
 
-// 1373: a killed Nx daemon leaks ~72MB of nx@latest into /tmp/tmp-<pid>-*/ until /tmp fills. OmniSlash runs
-// moon now (OB-2033), but the other repos on this machine still run Nx, so the sweep stays.
+
+
 const roots: string[] = [];
 afterAll(() => {
   for (const r of roots) rmSync(r, { recursive: true, force: true });

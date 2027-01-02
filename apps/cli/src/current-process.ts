@@ -61,7 +61,7 @@ function clean(input: Evidence): Evidence {
   const { noExceptions, noHandoffs } = input;
   valid(typeof noExceptions === "boolean" && typeof noHandoffs === "boolean");
   valid(Array.isArray(input.steps));
-  // Omit blank names so revisions without phases compare exactly as before.
+
   const steps = rows(
     input.steps.map((row) => ({ phase: "", ...row })),
     ["path", "step", "lane", "phase"],
@@ -76,7 +76,7 @@ function clean(input: Evidence): Evidence {
   valid(!(noExceptions && exceptions.length) && !(noHandoffs && handoffs.length));
   return { steps, exceptions, noExceptions, handoffs, noHandoffs, fields };
 }
-// Step order carries meaning. Map rows identify fields independently of display order.
+
 function comparable({ fields, ...walk }: Evidence, sharedOnly = false) {
   const rows = fields.map(field => JSON.stringify(sharedOnly ? [field.name, field.source] : field));
   return JSON.stringify({ ...walk, fields: rows.sort() });

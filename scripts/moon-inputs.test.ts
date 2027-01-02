@@ -20,7 +20,7 @@ const workspace = Bun.YAML.parse(read(".moon/workspace.yml")) as {
 const projects = Object.entries(workspace.projects);
 const owner = (path: string) => projects.find(([, dir]) => path.startsWith(dir + "/"))?.[0] ?? "repo";
 
-// Ask Moon to expand inheritance, task overrides and workspace-relative paths.
+
 type Inputs = { args?: string[]; deps?: { target: string }[]; inputFiles?: Record<string, unknown>; inputGlobs?: Record<string, unknown> };
 const { tasks } = JSON.parse(output("bunx", "moon", "query", "tasks")) as {
   tasks: Record<string, Record<string, Inputs>>;
@@ -67,8 +67,8 @@ function scan(file: string) {
   const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest);
   const deps: string[] = [];
   const paths = new Set<string>();
-  // Resolve literal paths and simple aliases rooted at the module, without
-  // treating a fixture named "root" as a checkout.
+
+
   const aliases = new Map([["import.meta.dir", dirname(file)], ["import.meta.dirname", dirname(file)]]);
   function pathOf(expr: ts.Expression): string | undefined {
     if (ts.isStringLiteralLike(expr)) return expr.text;
@@ -122,7 +122,7 @@ function scan(file: string) {
 
 test("Moon covers project sources, transitive imports and external reads", () => {
   for (const file of sources) scan(file);
-  // Directory walks, helper functions and paths assembled at runtime.
+
   const extra: Record<string, string[]> = {
     cli: [".github/workflows/*.yml", ".moon/workspace.yml", "gate.json", "platform/cli-*/src/**/*"],
     "cli-db": ["ops/postgres/**/*"],
@@ -168,8 +168,8 @@ test("Moon covers project sources, transitive imports and external reads", () =>
       for (const file of dependencies(preloads)) check(file);
       for (const file of leaf ? required : sources.filter(f => owner(f) === id)) {
         for (const path of reads.get(file)!) if (owner(path) !== id || id === "repo") {
-          // Importing the command table only constructs liveDeps callbacks. Only
-          // the review runner test calls them. gate-log injects its own doubles.
+
+
           if (file === "apps/cli/src/review-run.ts" && path.startsWith("skills/ob-skeptical-review/") &&
               !(id === "cli" && name === "test-tools")) continue;
           if (owner(file) === id || path.startsWith("skills/")) check(path);

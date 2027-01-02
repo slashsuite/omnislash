@@ -1,4 +1,4 @@
-// Why a live role thread may not be disturbed: `busyReason` reads one thread header and its queue count. Pure.
+
 import { describe, expect, test } from "bun:test";
 import { busyReason } from "../../../apps/cli/src/role-busy.ts";
 

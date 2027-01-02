@@ -1,5 +1,5 @@
-// `ob spinoff sweep` end to end, against the local store and over the API. HOME is a temp folder in every test, so the
-// only checkouts the command can find are the fixture repos made here.
+
+
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,7 +137,7 @@ for (const over of ["the local store", "the API"] as const) {
       await acquireLease(s, `worktree:${at("leased")}`, "worker", 900);
     });
     const h = over === "the API" ? host() : null;
-    // The second sweep would delete what the first one unleased.
+
     for (let i = 0; i < 2; i++) expect((await runCli(dbPath, ["spinoff", "sweep", "--project", PROJECT], h ? { api: h.api, cwd: home } : {})).code).toBe(0);
     h?.close();
     expect([existsSync(at("old")), existsSync(at("leased"))]).toEqual([false, true]);

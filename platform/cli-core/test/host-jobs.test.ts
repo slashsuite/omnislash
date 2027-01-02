@@ -110,7 +110,7 @@ test("failure and recovery hooks preserve job status and disclose only fixed dia
     const start = service.match(/^ExecStart=\/usr\/local\/bin\/(.+)$/m)![1]!;
     const job = run(start.split(" "), { STATUS: String(status) });
     const hook = job.code ? "ExecStopPost" : "ExecStartPost";
-    // systemd ignores the reporter exit only with the leading minus.
+
     const line = service.split(hook + "=")[1]!.split("\n")[0]!;
     const command = line.replace(/^-?\/usr\/local\//, root + "/usr/local/");
     const report = run(command.split(" "), {

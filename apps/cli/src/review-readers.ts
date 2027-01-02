@@ -1,20 +1,20 @@
-// OB-2173: which skeptical-review readers run, on which model, per complexity range (OS-175; per tier before).
-//
-// One setting, `review_readers`, in the SERVER's config table (since OS-145 also a models profile's `review`), so
-// the dashboard, every machine's `ob review readers` and every builder's review read the same value. Its shape:
-//
-//   {"readers": {"<leg>": {"model": "<id>"}}, "tiers": [{"from": 1, "to": 3, "legs": ["<leg>"]}, ...]}
-//
-// `tiers` is a list of complexity ranges covering 1 to 10 with no gap and no overlap (the same check as the
-// builder ranges of OS-177). The old `{"simple": [...], "medium": [...], "complex": [...]}` form still loads, as
-// the ranges 1-3, 4-6 and 7-10, and is written back as the list.
-//
-// Unset means opus alone on every score and no fallback: readers are Opus only, so nothing stands in for an
-// unavailable Opus (OS-238, OS-256). Its model is the default `builder.complex` model (OS-299). A reader may sit in no
-// range (kept but off).
-// This module is PURE (no store, no ob imports beyond models-file's helpers) so review-leg.ts, a standalone bun
-// script, and the dashboard can both import it cheaply. Reads and writes go through a `ConfigIO` the caller
-// supplies: the store locally and on the dashboard, the API client in API mode.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import {
   COMPLEXITY_MAX,
@@ -124,7 +124,7 @@ export function validateReviewReaders(v: unknown): ReviewReaders {
     const model = spec && typeof spec === "object" ? (spec as { model?: unknown }).model : undefined;
     const refused = retiredReviewMessage(leg, typeof model === "string" ? model : undefined);
     if (refused) {
-      // OS-206: a retired reader is dropped with a warning, never refused; its legs come out of every range below.
+
       warnRetiredReview("review_readers", refused);
       dropped.add(leg);
       continue;
@@ -136,7 +136,7 @@ export function validateReviewReaders(v: unknown): ReviewReaders {
     if (spec.fallback !== undefined && readers[spec.fallback] === undefined) {
       throw new ReviewReadersError(`reader '${leg}' falls back to '${spec.fallback}', which is not a reader`);
     }
-    // Readers are Opus first: what stands in for opus must be Claude too, never a model on another provider.
+
     const stand = spec.fallback === undefined ? undefined : readers[spec.fallback]!.model;
     if (leg === DEFAULT_READER && stand !== undefined && !CLAUDE_MODEL.test(stand)) {
       throw new ReviewReadersError(

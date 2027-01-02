@@ -11,11 +11,11 @@ import { validNextStatuses } from "./workflow.ts";
 import { aliasesOf } from "./refs.ts";
 import type { Store } from "./db/store.ts";
 
-// The `ob show`-level composition for a single item (#46 — UI F5). This is the SAME read logic
-// cmdShow (commands/query.ts) renders — item view + tags + links + linear ref + type detail — extended
-// with the activity trail (events.ts) and the item's associated PRs,
-// plus the validated next-status set that drives which drawer action buttons enable. A plain,
-// serialisable object: the dashboard's getItem server fn returns it verbatim to the client.
+
+
+
+
+
 
 interface ItemDetailEvent {
   id: number;
@@ -93,7 +93,7 @@ export async function itemDetail(store: Store, id: string, opts: { allowedProjec
   const detail = await getDetail(store, row.type, id);
   const taskDetail = row.type === "task" ? await getTaskDetail(store, id) : null;
   const linear = await getLinearRef(store, id);
-  // OS-169: the state-machine shadow's rows are telemetry, not the item's activity.
+
   const events = await eventsForItemFor(store, id, 50, { notSource: MACHINE_SHADOW_SOURCE });
 
   return {
@@ -121,8 +121,8 @@ export async function itemDetail(store: Store, id: string, opts: { allowedProjec
     linear: linear
       ? { linear_id: linear.linear_id, url: linear.url, cached_title: linear.cached_title, cached_state: linear.cached_state }
       : null,
-    // The type-specific detail (roadmap/decision/learning) or the task extension row. Those tables are
-    // all text/int/null columns, so the values are JSON-safe scalars.
+
+
     detail: (detail ?? taskDetail) as Record<string, DetailValue> | null,
     events: events.map((e) => ({ id: e.id, ts: e.ts, source: e.source, type: e.type, actor: e.actor, cause: e.cause })),
     decisions: await decisionsForItem(store, id),

@@ -9,7 +9,7 @@ import { createSigninSession } from "../src/jasper-signin.ts";
 import { createRequest } from "../src/release-intake.ts";
 import { measureRecord, writeMeasure, type MeasureInput } from "../src/measure-definition.ts";
 
-// Capture the actual result before measureRecord checks each signer's current assignment.
+
 function observeSignatures(s: Store) {
   const reads: number[][] = [];
   const q = Object.create(s.q) as Store["q"];
@@ -167,7 +167,7 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   const attempts = await Promise.allSettled([sign("sign_pm", 3), sign("sign_pm", 3)]);
   expect(attempts.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   await sign("sign_owner", 3, data);
-  // Callback consumers expect a single initiative. Only the store wrappers add a second one.
+
   if (!check) {
     const current = await q.select().from(t.measureSignature).where(eq(t.measureSignature.revision, 3));
     expect(current).toHaveLength(2);

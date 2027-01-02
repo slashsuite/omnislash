@@ -16,7 +16,7 @@ const drawer = (page: Page) => page.getByRole("dialog");
 
 test.beforeEach(() => reseed());
 
-// The ob-frame test checks every page's marking; this checks the nav a person sees, phone Menu included.
+
 const PAGES = ["Home", "Today’s Focus", "Queue", "Timeline", "Alerts", "Overview", "All projects", "My work", "Steering", "New request"];
 
 test("the sidebar lists Work and Projects and marks the current one", async ({ page }, info) => {
@@ -54,7 +54,7 @@ test("home lists the builders waiting on you and today's ranked focus", async ({
   await expect(review.getByText(REVIEW_REF, { exact: true })).toBeVisible();
   await expect(review.getByText(REVIEW_NOTE, { exact: true })).toBeVisible();
   await expect(review.getByText(REVIEW_NOTE, { exact: true })).toHaveCSS("font-size", "16px");
-  // Ranked: rank 1 first.
+
   const focus = card(page, "Focus").getByRole("button");
   await expect(focus).toHaveCount(FOCUS_TITLES.length);
   for (const [i, title] of FOCUS_TITLES.entries()) await expect(focus.nth(i)).toHaveAccessibleName(title);
@@ -91,7 +91,7 @@ test("a status change from the drawer saves", async ({ page }) => {
   await saved;
   await expect(d.getByText("In progress", { exact: true })).toBeVisible();
 
-  // Saved, not just shown: a fresh load reads it back from the store.
+
   await page.reload();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await card(page, "Focus").getByRole("button", { name: FOCUS_TITLES[0], exact: true }).click();

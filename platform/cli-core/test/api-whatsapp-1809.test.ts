@@ -1,8 +1,8 @@
-// OB-1809 -- the rest of `ob whatsapp` from an API client. The bridge is on the server, so nothing here needs ssh.
-//
-// What must not change is the send's safety line: a human confirms the exact text and recipient on the terminal they
-// are at, before any request exists, and the server refuses a body that does not say so. Hermetic: the client goes
-// through a stub transport, the bridge is a fake fetch, and the store is the throwaway Postgres cluster.
+
+
+
+
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,9 +32,9 @@ afterAll(() => {
 	else process.env.OB_PLUGINS_FILE = prevPluginsFile;
 });
 
-// The plugin path awaits its plugins file before the prompt starts reading, so a stdin that is already at its
-// end (/dev/null under CI) would answer the first prompt with its own end before answerPrompt can. Read such a
-// stdin to its end once, up front: it ends only once, so after this the test's answers are the only ones.
+
+
+
 beforeAll(async () => {
 	if (process.stdin.isTTY) return;
 	await new Promise<void>((resolve) => {
@@ -235,7 +235,7 @@ describe("the other whatsapp commands, client side", () => {
 		for (const options of [{ since: true }, { days: {} }, { dryRun: "x" }]) {
 			expect(() => hostJobArgv(parseHostJobRequest({ kind: "whatsapp-sync", options }))).toThrow();
 		}
-		// The option names are per kind: another job does not gain these.
+
 		expect(() => hostJobArgv(parseHostJobRequest({ kind: "backup", options: { since: "-7d" } }))).toThrow("does not take");
 	});
 });
@@ -262,7 +262,7 @@ describe("the server half", () => {
 						url: String(url),
 						auth: init.headers.authorization ?? null,
 						body,
-						// Read during the send: the bridge reads this path while the request is open.
+
 						...(body.media_path ? { media: readFileSync(body.media_path, "utf8") } : {}),
 					});
 					if (body.message === "bridge-500") return new Response(JSON.stringify({ success: false, message: "boom" }), { status: 500 });

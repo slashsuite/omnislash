@@ -20,13 +20,13 @@ import { TicketOverview } from "./TicketOverview.tsx";
 import { fmtDateTime } from "../lib/localTime.ts";
 import type { ItemDetail } from "../lib/types.ts";
 
-// Shared item-detail drawer (#46 — UI F5). Opens over any item row, renders the `ob show`-level detail
-// (fields · tags · links · linear ref · type detail · activity · PRs) and wires start / ready / block /
-// close / reopen / today-rank to the workflow server fns. A slide-over on the right. FEEL left basic —
-// data + actions are the point; the visual polish is the user's to tune.
 
-// One button per status in the server's valid_next (OB-1939), labelled by this map; a status with no
-// label shows its raw name, so a status added later is never hidden. `open` is special-cased below.
+
+
+
+
+
+
 const STATUS_LABEL: Record<string, string> & { blocked: string } = {
   in_progress: "Start",
   ready: "Ready",
@@ -40,11 +40,11 @@ const STATUS_LABEL: Record<string, string> & { blocked: string } = {
 
 type Transition = "start" | "ready" | "close" | "reopen" | "unblock" | "move";
 
-// The action each status is sent as. Everything not listed is a generic `move` with `to`.
+
 const STATUS_ACTION: Record<string, Transition> = { in_progress: "start", ready: "ready", done: "close" };
 
-// The three server functions the drawer calls (OB-2204). The kit imports no app's server/ file: each app
-// passes its own createServerFn wrappers, called the way TanStack Start calls one, with `{ data }`.
+
+
 type GetItemFn = (args: { data: { id: string } }) => Promise<ItemDetail>;
 type TransitionItemFn = (args: {
   data: { id: string; action: Transition | "block"; reason?: string; to?: string };
@@ -60,15 +60,15 @@ interface ItemDrawerProps {
   setTodayRank: SetTodayRankFn;
 }
 
-// One instance per item (OB-1939): switching items remounts the drawer, so the previous item's detail,
-// busy flag, form fields and in-flight transition cannot show up under, or write over, the next item.
+
+
 export function ItemDrawer(props: ItemDrawerProps) {
   return <ItemDrawerBody key={props.itemId ?? ""} {...props} />;
 }
 
 function ItemDrawerBody({ itemId, ticketHref, onClose, getItem, transitionItem, setTodayRank }: ItemDrawerProps) {
   const [detail, setDetail] = useState<ItemDetail | null>(null);
-  // Keyed per item, so the effect below runs once per instance: an instance with an item starts loading.
+
   const [loading, setLoading] = useState(Boolean(itemId));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -92,7 +92,7 @@ function ItemDrawerBody({ itemId, ticketHref, onClose, getItem, transitionItem, 
     return () => {
       live = false;
     };
-  }, [itemId, getItem]); // the server fns are module-level in each app, so getItem never changes
+  }, [itemId, getItem]);
 
   if (!itemId) return null;
 
@@ -112,8 +112,8 @@ function ItemDrawerBody({ itemId, ticketHref, onClose, getItem, transitionItem, 
   const doTransition = (action: Transition, to?: string) =>
     run(() => transitionItem({ data: { id: itemId, action, ...(to ? { to } : {}) } }));
 
-  // The buttons: Unblock first on a blocked item, then one per valid_next status. The server's reopen is
-  // done-only, so `open` reads "Reopen" from done and "Back to open" (a plain move) from anywhere else.
+
+
   const buttons: { key: string; label: string; primary: boolean; run: () => void; pressed?: boolean }[] = [];
   if (detail?.status === "blocked") {
     buttons.push({ key: "unblock", label: "Unblock", primary: true, run: () => void doTransition("unblock") });

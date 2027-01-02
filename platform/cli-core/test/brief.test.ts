@@ -18,7 +18,7 @@ describe("CLI: ob brief (138 Part A)", () => {
       status: "in_progress",
       linkUrl: "https://linear.app/cue/issue/CUE-9893/voice-transcript",
     });
-    // a recent Linear state transition for the ticket
+
     recordEvent(db, {
       ts: "2026-07-12T09:00:00Z",
       source: "linear",
@@ -30,9 +30,9 @@ describe("CLI: ob brief (138 Part A)", () => {
     expect(human.code).toBe(0);
     expect(human.out).toContain("Voice transcript pipeline");
     expect(human.out).toContain("in_progress");
-    expect(human.out).toContain("In Progress"); // the recent state_change
+    expect(human.out).toContain("In Progress");
 
-    // resolvable by the Linear ref too
+
     const byRef = await runCli(dbPath, ["brief", "CUE-9893"]);
     expect(byRef.code).toBe(0);
     expect(byRef.out).toContain("Voice transcript pipeline");

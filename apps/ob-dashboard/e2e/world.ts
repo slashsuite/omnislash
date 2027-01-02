@@ -1,6 +1,6 @@
-// OS-146: the one place the e2e run's port, temp store and models file are named. Read by playwright.config.ts,
-// by e2e/serve.ts (which builds this world and serves the built app on it) and by the specs (which reseed it and
-// run the CLI against it). Node-safe: no bun imports, since Playwright's runner loads it too.
+
+
+
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,7 +134,7 @@ export const SCHEDULES = {
   failing: { name: "db-copy", schedule_kind: "interval", schedule_expr: "1h", target_kind: "command", command: "ob backup run", host: "desk", respect_good_night: false },
   healthy: { name: "morning-sync", schedule_kind: "cron", schedule_expr: "0 9 * * 1-5", target_kind: "command", command: "ob sync" },
 } as const;
-// OS-315: an indented line, and one far over 72 characters, so the page has to keep both as they are.
+
 export const SCHEDULE_FAILED_TAIL = "copying 3 files to /mnt/backup/omnislash/daily/2026-11-24 from /home/jacobus/.local/share/ob\n    db.sqlite\nwrite failed: disk full";
 
 /** A CLI process on this world's store: SQLite at DB_PATH, this models file, and never the API. */
@@ -147,7 +147,7 @@ export function cliEnv(): Record<string, string> {
     OMNISLASH_DB: DB_PATH,
     OMNISLASH_MASTER_KEY_FILE: join(E2E_DIR, "master-key"),
     OB_MODELS_FILE: MODELS_FILE,
-    // No API base file, so the CLI uses its own store, as a client machine would not.
+
     OMNISLASH_API_URL_FILE: join(E2E_DIR, "no-api-url"),
     OMNISLASH_DISABLE_FRONTIER: "1",
   };

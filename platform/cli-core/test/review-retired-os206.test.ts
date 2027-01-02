@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { parseModelsFile, retiredReviewMessage } from "../../../apps/cli/src/models-file.ts";
 import { parseReviewReaders } from "../../../apps/cli/src/review-readers.ts";
 
-// OS-206: DeepSeek and Luna are no longer part of the review setup. A models profile or a review_readers
-// setting that names either one (or a model id that does) is refused with a clear message, never run.
+
+
 describe("retired review readers (OS-206)", () => {
   test("the retirement check names deepseek, luna and model ids that name them, and nothing else", () => {
     expect(retiredReviewMessage("deepseek")).toContain("retired (OS-206)");

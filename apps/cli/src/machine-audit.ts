@@ -80,7 +80,7 @@ export async function machineAudit(store: Store, opts: MachineAuditOptions = {})
   const since = opts.since ?? new Date(now.getTime() - DEFAULT_SINCE_DAYS * DAY_MS).toISOString();
   const { q, t } = store;
 
-  // 1. Unresolvable items: the status is not a state of the item's machine.
+
   const items = await q
     .select({ id: t.item.id, ref: t.item.ref, type: t.item.type, status: t.item.status, kind: t.project.kind })
     .from(t.item)
@@ -92,7 +92,7 @@ export async function machineAudit(store: Store, opts: MachineAuditOptions = {})
     if (!statesOf(machine).has(it.status)) unresolvableItems.push({ ref: it.ref ?? it.id, machine: machine.id, status: it.status });
   }
 
-  // 1b and 2. Spinoff rows: a status the spinoff machine lacks, and the long-running ones nothing has moved.
+
   const spinoffStates = statesOf(spinoffMachine);
   const rows = await q
     .select({
@@ -120,7 +120,7 @@ export async function machineAudit(store: Store, opts: MachineAuditOptions = {})
   }
   stale.sort((a, b) => Date.parse(a.updated) - Date.parse(b.updated));
 
-  // 3. Would-refuse events from the shadow check, grouped by machine, from, event and today's answer.
+
   const events = await q
     .select({ ts: t.event.ts, item_id: t.event.item_id, payload: t.event.payload })
     .from(t.event)
@@ -139,7 +139,7 @@ export async function machineAudit(store: Store, opts: MachineAuditOptions = {})
     const g = groups.get(key);
     if (g) {
       g.count += 1;
-      g.example = example; // ordered oldest first, so the last one seen is the newest
+      g.example = example;
     } else groups.set(key, { machine, from, event, today, count: 1, example });
   }
   const grouped = [...groups.values()].sort(

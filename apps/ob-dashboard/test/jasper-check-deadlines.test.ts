@@ -49,7 +49,7 @@ for (const engine of ["sqlite", "postgres"]) {
         return "active";
       } }), personId, first)).rejects.toThrow();
       expect(await store.q.select().from(store.t.checkDeadline)).toHaveLength(0);
-      // Historical sponsor dates stay in the audit trail but never contribute to totals.
+
       await store.q.insert(store.t.checkDeadline).values({ release_id: id, area: "intake", check_id: "sponsor",
         revision: 1, due_on: "2000-01-01", person_id: personId, recorded_at: new Date().toISOString() });
       const before = await overview();

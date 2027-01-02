@@ -43,7 +43,7 @@ export class StatusRaced extends TransitionRefused {
       machine: "item",
       id,
       from,
-      // `moveEvent(to)`, spelled here so this module does not load xstate.
+
       event: `to:${to}`,
       why: "race",
     });

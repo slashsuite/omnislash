@@ -12,10 +12,10 @@ import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { fetchWhatsappAvatar, avatarCachePath, avatarCacheDir, AVATAR_TTL_MS } from "../src/whatsapp/avatar.ts";
 import { handleWhatsappRequest } from "../../../apps/cli/src/realtime.ts";
 
-// Ticket 163 — WhatsApp profile-picture (avatar) proxy. NO live bridge or network: the bridge fetch is a
-// mock. Asserts the proxy never leaks the bearer token, streams the bytes on 200, passes a bridge 404
-// through as null (→ the client shows initials), and caches to disk keyed by jid (a second fetch is served
-// from cache with no bridge call).
+
+
+
+
 
 const TOKEN = "super-secret-bridge-token-XYZ";
 const JID = "27000000003@s.whatsapp.net";
@@ -59,7 +59,7 @@ describe("whatsapp avatar proxy (163)", () => {
     expect(avatar!.contentType).toBe("image/jpeg");
     expect(new TextDecoder().decode(avatar!.bytes)).toBe("JPEG-AVATAR-BYTES");
 
-    // the bridge saw the token; the returned result carries NO token anywhere
+
     expect(calls).toHaveLength(1);
     expect(calls[0]!.auth).toBe(`Bearer ${TOKEN}`);
     expect(calls[0]!.url).toBe(`http://127.0.0.1:8080/api/avatar?jid=${encodeURIComponent(JID)}`);
@@ -73,7 +73,7 @@ describe("whatsapp avatar proxy (163)", () => {
     const avatar = await fetchWhatsappAvatar(db, { jid: JID, fetch: fetchFn, cacheDir });
     expect(avatar).toBeNull();
     expect(calls).toHaveLength(1);
-    expect(existsSync(avatarCachePath(cacheDir, JID))).toBe(false); // negative result not cached
+    expect(existsSync(avatarCachePath(cacheDir, JID))).toBe(false);
     await lease.release();
   }, PG_BUDGET);
 
@@ -86,7 +86,7 @@ describe("whatsapp avatar proxy (163)", () => {
     expect(existsSync(avatarCachePath(cacheDir, GROUP))).toBe(true);
 
     const second = await fetchWhatsappAvatar(db, { jid: GROUP, fetch: fetchFn, cacheDir });
-    expect(calls).toHaveLength(1); // still one — served from cache
+    expect(calls).toHaveLength(1);
     expect(new TextDecoder().decode(second!.bytes)).toBe("CACHED-PIC");
     expect(second!.bytes).toEqual(first!.bytes);
     await lease.release();
@@ -98,12 +98,12 @@ describe("whatsapp avatar proxy (163)", () => {
     await fetchWhatsappAvatar(db, { jid: JID, fetch: fetchFn, cacheDir });
     expect(calls).toHaveLength(1);
 
-    // age the cache file well past the TTL
+
     const old = (Date.now() - AVATAR_TTL_MS - 60_000) / 1000;
     utimesSync(avatarCachePath(cacheDir, JID), old, old);
 
     await fetchWhatsappAvatar(db, { jid: JID, fetch: fetchFn, cacheDir });
-    expect(calls).toHaveLength(2); // stale → refetched
+    expect(calls).toHaveLength(2);
     await lease.release();
   }, PG_BUDGET);
 
@@ -117,7 +117,7 @@ describe("whatsapp avatar proxy (163)", () => {
 describe("whatsapp avatar HTTP endpoint (handleWhatsappRequest)", () => {
   test("GET /api/whatsapp/avatar streams bytes with content-type + CORS; body carries no token", async () => {
     const { lease, db, cacheDir } = await setup();
-    // pre-warm the cache so the endpoint (which can't inject fetch) serves from disk without a bridge call
+
     await fetchWhatsappAvatar(db, {
       jid: JID,
       fetch: mockBridge(200, new TextEncoder().encode("PIC-BYTES")).fetchFn,
@@ -141,8 +141,8 @@ describe("whatsapp avatar HTTP endpoint (handleWhatsappRequest)", () => {
 
   test("GET whose avatar fetch fails resolves to 404 (client falls back to initials)", async () => {
     const { lease, db, cacheDir } = await setup();
-    // Deterministic (no live bridge): an unreadable token path makes fetchWhatsappAvatar throw before any
-    // network call; the endpoint's catch resolves it to 404 (the client then shows initials).
+
+
     await setConfig(db, "whatsapp_avatar_cache_dir", cacheDir);
     await setConfig(db, "whatsapp_bridge_token_path", "/nonexistent/does/not/exist/.bridge-token");
     const res = await handleWhatsappRequest(

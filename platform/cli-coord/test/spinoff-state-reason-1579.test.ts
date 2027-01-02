@@ -11,7 +11,7 @@ import {
 import { stateParagraph } from "../src/commands/spinoff.ts";
 import { assessGateable, renderGateableList } from "../src/spinoff-gateable.ts";
 
-// acme-shop 1417, as quoted on the ticket: the gate result and tallies first, the reason last. Pinned.
+
 const ACME_SHOP_1417 =
   "State: needs-human — gate green on Bun (check, typecheck, test 63 pass, build; fee schedule snapshot). " +
   "skeptical-review: 11 cut, 0 open (sonnet: 4 + deepseek: 4 + luna: 3). " +

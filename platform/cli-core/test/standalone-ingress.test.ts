@@ -54,7 +54,7 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
     });
     try {
       const host = "api.example.test";
-      // Synthetic edge policy. Keep these literals independent of the probes below.
+
       const routes = new Set([
         "POST /api/ob/github/webhook",
         "GET /api/ob/google/auth",
@@ -97,7 +97,7 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
       for (const page of ["about", "privacy", "terms"]) {
         expect(await (await edge("/" + page)).text()).toBe(`<title>${page}</title>`);
       }
-      // The authenticated client mints state over the private API.
+
       const mint = await send("/api/ob/google/auth-url", { method: "POST", headers: { authorization: `Bearer ${token}` } });
       expect(mint.status).toBe(200);
       const consent = new URL((await mint.json() as { url: string }).url);
@@ -112,12 +112,12 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
       expect((await edge(`${callback}?state=${state}&code=fixture`)).status).toBe(200);
       expect(exchanges).toEqual(["fixture", `https://${host}${callback}`]);
 
-      // A missing terminal rule would send unmatched traffic to the old site.
+
       for (const denied of [await edge("/unknown"), await edge("/about", {}, "other.example.test")]) {
         expect(denied.status).toBe(404);
         expect(await denied.text()).toBe("denied");
       }
-      // Even if the edge forwards a bad request, the standalone origin must refuse it.
+
       const unknown = await send("/unknown");
       expect(unknown.headers.get("x-served-by")).toBe("omnislash-api");
       expect(unknown.status).toBe(404);

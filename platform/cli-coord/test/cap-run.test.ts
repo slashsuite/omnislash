@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { until } from "../../../apps/cli/test/helpers.ts";
 
-// The cap runner that replaces `timeout -k 10 <cap>` inside a TaskSlash job. Each run starts detached, in a
-// process group of its own, so the group signal at the cap never reaches bun test.
+
+
 const RUNNER = join(import.meta.dir, "../src/cap-run.ts");
 const temps: string[] = [];
 afterEach(() => {
@@ -31,7 +31,7 @@ function run(capS: number, command: string[], graceMs?: number) {
   });
 }
 
-// -x: only a process whose whole command line is the pattern, never the runner or sh that names it.
+
 const alive = (pattern: string) => Bun.spawnSync(["pgrep", "-xf", pattern]).exitCode === 0;
 
 describe("cap runner", () => {

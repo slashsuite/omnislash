@@ -6,10 +6,10 @@ import { randomUUID } from "node:crypto";
 import { until } from "../../../apps/cli/test/helpers.ts";
 import { escapedArgv, rttimeHardLimitFinite, shouldEscape, writeEnvFile } from "../src/lease-run.ts";
 
-// OB-2161: T3 Code runs with RLIMIT_RTTIME at 0/0 and every agent shell inherits it; at 0 the kernel
-// SIGKILLs a process that arms a per-thread CPU-time timer, which browsers do, so local Playwright runs
-// lost browsers. `ob lease run` starts its command as a transient user service, which the user manager
-// starts with its own (unlimited) limits. These tests run the real `ob` against a temp database.
+
+
+
+
 
 const INDEX = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 const TIMER = join(import.meta.dir, "fixtures/rttime-timer.py");
@@ -38,7 +38,7 @@ afterEach(() => {
     try {
       p.kill("SIGKILL");
     } catch {
-      // already gone
+
     }
   }
   for (const p of temps.splice(0)) {
@@ -139,10 +139,10 @@ describe.skipIf(!userManager)("lease run escape: the command runs as a user serv
 
   test("under a hard RTTIME limit of 0 the timer_create fixture is SIGKILLed bare, and survives `ob lease run`", () => {
     const bare = sh([...ZERO_RTTIME, "python3", TIMER]);
-    // Killed by the kernel before its first hit: exit 137 in a shell.
+
     expect(bare.signal).toBe("SIGKILL");
-    // ob itself starts under the 0 limit, as it did in a T3 shell at 0/0, and decides to escape on its own
-    // (no OB_LEASE_RUN_ESCAPE): the command it starts must not inherit the limit.
+
+
     const db = temp("db.sqlite");
     const r = Bun.spawnSync([...ZERO_RTTIME, "bun", "run", INDEX, "lease", "run", "probe:escape", "--", "python3", TIMER], {
       env: envFor(db),

@@ -1,8 +1,8 @@
-// OS-211: the spinoff lifecycle refuses wrong moves and allows legitimate ones. One test per (status, event)
-// pair through `moveSpinoff` against the machine's edge table, then the named writers (claim, stamp, handoff,
-// send-back, resume, reopen, land, the verdict record) each refusing the illegal move and making the legal one.
-// A send-back, a resume and a reopen clear the recorded verdict; the send-back restore puts it back.
-// No live network and no live DB: a temp sqlite database per test.
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { freshDbPath } from "../../../apps/cli/test/helpers.ts";
@@ -68,13 +68,13 @@ describe("every (status, event) pair through the machine (OS-211)", () => {
   }
 
   test("a writer's from-set narrows the machine, never widens it", async () => {
-    // land is legal from building, but a writer that only lands handed-off rows refuses a building one by guard.
+
     const { db, id } = await seed("launched");
     const err = await moveSpinoff(db, id, "land", {}, ["ready-for-gate"]).catch((e) => e);
     expect(err).toBeInstanceOf(SpinoffTransitionRefused);
     expect((err as Error).message).toContain("does not move a row from there");
     expect(statusOf(db, id)).toBe("launched");
-    // and a from-set naming a state the machine refuses from cannot make the move legal
+
     const { db: db2, id: id2 } = await seed("failed");
     await expect(moveSpinoff(db2, id2, "land", {}, ["failed"])).rejects.toBeInstanceOf(SpinoffTransitionRefused);
     expect(statusOf(db2, id2)).toBe("failed");

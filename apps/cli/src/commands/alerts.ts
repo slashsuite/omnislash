@@ -23,7 +23,7 @@ export interface Alert {
   key: string;
   rule: number;
   label: string;
-  entity: string; // PR ref, ticket, or local item id
+  entity: string;
   message: string;
   state_hash: string;
   /** The team owning this alert, OTHER_GROUP for a teamless project, or null for global/unmatched alerts. */
@@ -125,7 +125,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
   const branchAgeMax = await settingNumFor(store, "branch_age_days");
   const jobInterruptions = await settingNumFor(store, "alert_job_interruptions");
 
-  // --- Event indexes -------------------------------------------------------
+
   const prUrlByItem = new Map<string, string | null>();
   for (const r of (await store.q
     .select({ item_id: store.t.taskDetail.item_id, pr_url: store.t.taskDetail.pr_url })
@@ -133,13 +133,13 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
     prUrlByItem.set(r.item_id, r.pr_url);
   }
 
-  const readyAtByPr = new Map<string, string>(); // latest ready_at per PR
+  const readyAtByPr = new Map<string, string>();
   for (const row of await eventsBetweenFor(store, { source: "github", type: "ready_for_review" })) {
     const p = parsePayload<{ pr?: string; ready_at?: string }>(row);
     if (p.pr) readyAtByPr.set(p.pr, p.ready_at ?? row.ts);
   }
 
-  const reviewsByPr = new Map<string, string[]>(); // ts of non-self reviews after ready
+  const reviewsByPr = new Map<string, string[]>();
   for (const t of ["review", "review_comment"] as const) {
     for (const row of await eventsBetweenFor(store, { source: "github", type: t })) {
       const p = parsePayload<{ pr?: string; after_ready?: boolean }>(row);
@@ -169,7 +169,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
     }
   }
 
-  // --- Rule 1: high-priority PR unreviewed ---------------------------------
+
   for (const item of await queryItems(store, { status: "ready" })) {
     if (!isHighPri(effOf(item, focus, raises))) continue;
     const pr = parsePrRef(prUrlByItem.get(item.id));
@@ -182,7 +182,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       reviewCount = revs.length;
       if (reviewCount > 0) {
         latestReview = revs.slice().sort()[revs.length - 1]!;
-        continue; // has a non-self review after ready — nothing to nag
+        continue;
       }
     }
     const hrs = ageHours(baseTs, now);
@@ -199,7 +199,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
     });
   }
 
-  // --- Rule 2: aging high-priority work ------------------------------------
+
   for (const item of await queryItems(store, { open: true })) {
     if (item.status === "blocked" || item.status === "ready") continue;
     if (!isHighPri(effOf(item, focus, raises))) continue;
@@ -216,7 +216,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
     });
   }
 
-  // --- Rule 3: stale branch ------------------------------------------------
+
   for (const p of prSync.values()) {
     if (p.merged_at !== null) continue;
     if (p.branch_age_days === null || p.branch_age_days <= branchAgeMax) continue;
@@ -231,7 +231,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
     });
   }
 
-  // --- Rule 4: blocked, no movement ----------------------------------------
+
   for (const item of await queryItems(store, { status: "blocked" })) {
     const days = ageDays(item.updated_at, now);
     if (days <= blockedDays) continue;
@@ -247,22 +247,22 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
     });
   }
 
-  // --- Rule 5, retired (1121) ----------------------------------------------
-  // 'epic churned' read epic_snapshot, and NOTHING has written that table since the Cue/Linear ingest
-  // went (ob 619): the rule could never fire again, and its message pointed at `ob metrics epic_churn`,
-  // which 1121 deleted with the rest of the measurement layer. The label is dropped rather than
-  // renumbered so an existing snooze key, and every rule number printed anywhere else, still means
-  // what it meant.
 
-  // --- Rule 6, retired ------------------------------------------------------
-  // 'overdue contact' read a per-person contact cadence that is not part of this product. The number is
-  // left unused so every other rule number keeps its meaning.
 
-  // --- Rules 7/8/9: daemon job health (218) --------------------------------
-  // Four jobs each failed silently for weeks and every one was found by a person opening a log file. A
-  // job produces AT MOST ONE alert: failing, stale and never-ran are three readings of the same silence,
-  // and a job that is failing is by construction also not succeeding, so emitting both would double every
-  // outage. `jobHealth` picks the shape; this loop only turns it into a row.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   for (const h of await jobHealth(store, { now })) {
     if (h.state === "failing") {
       const since = h.last_success_at ? `last succeeded ${fmtSecs(h.quiet_s ?? 0)} ago` : "has never succeeded";
@@ -273,10 +273,10 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
         label: LABELS[7]!,
         entity: h.job,
         message: `${h.job} has failed ${h.consecutive_failures} times in a row and ${since}${why}`,
-        // The failure COUNT is deliberately not in the hash: it moves on every run, so a snooze would
-        // reappear minutes later for the same job failing the same way. A snooze here lasts until it
-        // succeeds or until it starts failing for a different reason, which are the two things worth
-        // being told about.
+
+
+
+
         state_hash: `${h.last_success_at ?? "never"}:${errorSignature(h.last_error)}`,
         team: null,
       });
@@ -301,18 +301,18 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
         label: LABELS[9]!,
         entity: h.job,
         message: `${h.job} is declared (every ${fmtSecs(h.cadence_s ?? 0)}) but has never run here: it is installed nowhere, or its timer is not loaded`,
-        // Constant, so an "I know, it is off on purpose" snooze holds until the job actually runs for
-        // the first time, at which point the alert is gone anyway.
+
+
         state_hash: "never",
         team: null,
       });
       continue;
     }
-    // Rule 10: runs that start and never finish (221). Deliberately gated on REPETITION, not on a single
-    // interruption: a laptop closing mid-sync, a reboot and a launchd timeout on a slow network all
-    // produce one of these and none of them is a broken job, so alerting on the first would cry wolf
-    // exactly the way the 82 no-op "failures" did. A job that dies EVERY run is the case that must not
-    // stay quiet, and it is the one this catches, well before rule 8's 24-hour floor would.
+
+
+
+
+
     if (h.state === "interrupted" && h.consecutive_interruptions >= jobInterruptions) {
       alerts.push({
         key: `job_interrupted:${h.job}`,
@@ -320,22 +320,22 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
         label: LABELS[10]!,
         entity: h.job,
         message: `${h.job} has started and never finished ${h.consecutive_interruptions} times in a row (latest run unresolved for ${fmtSecs(h.unresolved_for_s ?? 0)}): it is being killed or timing out. Read its log`,
-        // As with rule 7, the count is out of the hash: it moves on every run, so including it would
-        // undo a snooze minutes later for the same job dying the same way.
+
+
         state_hash: h.last_success_at ?? "never",
         team: null,
       });
     }
   }
 
-  // --- Rule 11: a credential that FAILED its last live check (219) ---------
-  // The layer under rules 7/8/9: a failing job is usually a broken credential seen from the other end.
-  // Only a check that actually RAN and came back bad produces a row. A credential that is simply absent
-  // does not, and that is deliberate: absence is often a decision (slack was not stored for months on
-  // purpose, the master key file exists only on the server), so alerting on it would leave a permanent
-  // row nobody can clear, and the tokens page already shows absence at a glance. "Stored but rejected by
-  // the provider" is the opposite: nothing about it is intentional, and it is exactly the silence that
-  // cost 17 days of gmail.
+
+
+
+
+
+
+
+
   for (const c of await lastCredentialChecks(store)) {
     if (c.ok) continue;
     const spec = credentialSpecFor(c.name);
@@ -346,17 +346,17 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       label: LABELS[11]!,
       entity: c.name,
       message: `${spec.label} failed its last check ${fmtSecs(Math.max(0, (Date.parse(now) - Date.parse(c.checked_at)) / 1000))} ago: ${c.detail ?? "no reason recorded"}. Refresh it with \`${spec.command}\``,
-      // The failure REASON, not the timestamp: re-checking a still-broken credential must not undo a
-      // snooze, while a credential that starts failing differently is worth being told about again.
+
+
       state_hash: `fail:${errorSignature(c.detail)}`,
       team: null,
     });
   }
 
-  // --- Rule 12: main is red (OB-2276) --------------------------------------
-  // A red run on `main` the webhook (or the hourly catch-up) told the team's thread about, or recorded with
-  // nobody to tell for a project in no team, until the first green run of that workflow. One alert per repo and
-  // workflow, naming its latest red run; a new red run changes the hash, so a snooze lasts for that run only.
+
+
+
+
   const latestRed = new Map<string, Awaited<ReturnType<typeof openCiNotices>>[number]>();
   for (const n of await openCiNotices(store)) latestRed.set(`${n.repo}:${n.workflow_id}`, n);
   for (const [key, n] of latestRed) {
@@ -371,10 +371,10 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
     });
   }
 
-  // --- Rule 13: a scheduled job that keeps failing (OS-312) ------------------
-  // An enabled `ob schedule` job whose last two or more finished runs failed (running and skipped runs are passed
-  // over). One failure is a blip; two in a row is a job that is broken. A paused job is quiet on purpose. The hash is
-  // the latest failed run, so a snooze lasts until the job fails again.
+
+
+
+
   for (const j of await listSchedulesWithRuns(store, 0)) {
     if (!j.enabled || j.consecutive_failures < SCHEDULE_FAILURE_ALERT || j.latest_failed_run_id === null) continue;
     alerts.push({
@@ -406,7 +406,7 @@ export async function filterSnoozed(store: Store, alerts: Alert[]): Promise<Aler
   }
   return alerts.filter((a) => {
     if (!acks.has(a.key)) return true;
-    return acks.get(a.key) !== a.state_hash; // shown again once state changes
+    return acks.get(a.key) !== a.state_hash;
   });
 }
 

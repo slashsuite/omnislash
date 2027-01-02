@@ -1,13 +1,13 @@
-// Every tracked .ts/.tsx file is typechecked under the one strict base (OS-209): each project tsconfig
-// extends tsconfig.base.json, and together their programs hold every TypeScript file git tracks.
+
+
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 
-// tsconfigs that are not projects of this repo: the one the new-project template carries into the project made
-// from it (it already holds the strict flags), and the lint fixture's single-file program.
+
+
 const NOT_PROJECTS = new Set(["skills/ob-new-project/template/tsconfig.json", "apps/cli/test/fixtures/tsconfig.lint.json"]);
 
 function git(args: string[]): string[] {

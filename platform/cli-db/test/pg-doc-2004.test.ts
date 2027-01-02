@@ -1,8 +1,8 @@
 import { preparePackage } from "../../../apps/cli/test/package-snapshot-story.ts";
 import { freezeSnapshot } from "../../../apps/cli/src/package-snapshot.ts";
-// OB-2004 -- reference documents on Postgres: a reference is outside the queue, and an edit keeps the
-// previous text as a version that a history read returns. Follows pg-items-337 (the ob 325 harness: a local
-// cluster on a unix socket, no network, no live database).
+
+
+
 import { describe, expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -36,7 +36,7 @@ describe("reference documents on Postgres (OB-2004)", () => {
         expect(inStatus.map((r) => r.id)).toContain(task);
         expect(inStatus.map((r) => r.id)).not.toContain(doc.id);
 
-        // edit, then read the history back
+
         await docSet(store, (await getItem(store, doc.id))!, { body: "second text" });
         const versions = await referenceVersions(store, doc.id);
         expect(versions).toHaveLength(1);

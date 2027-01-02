@@ -235,7 +235,7 @@ function boundToProbe(): Pick<T3LaunchInput, "workspaceStrategy"> {
 async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts: ReturnType<typeof args> }> {
   const opts = args();
 
-  // ── preflight ─────────────────────────────────────────────────────────────
+
   const client = await T3Client.connected();
   const init = await client.initialize();
   build = init.serverVersion;
@@ -263,16 +263,16 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
   record("tool schemas", Object.keys(schemas).length > 0, `captured ${Object.keys(schemas).length} input schemas from tools/list → apps/cli/test/fixtures/t3/tool-schemas.json`, undefined, true);
   capture("tool-schemas.json", "tools/list", schemas);
 
-  // ── the throwaway worktree (Q1) ───────────────────────────────────────────
+
   ensureWorktree();
   const gitBranch = sh(["git", "-C", PROBE_WORKTREE, "rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
   record("probe worktree", existsSync(PROBE_WORKTREE) && gitBranch === PROBE_BRANCH, `${PROBE_WORKTREE} on ${gitBranch} (project root is ${project.workspaceRoot})`);
 
   const projectId = project.id;
 
-  // T3's settings — the sidebar grouping mode and the auto-settle trio. Read, never written (1103
-  // forbids changing T3 settings beyond a scratch project). The auto-settle keys live in the SERVER
-  // settings (`settings.json`), the sidebar grouping in the client's (`client-settings.json`).
+
+
+
   const settingsDir = join(process.env.HOME ?? "", ".t3", "userdata");
   const readSettings = (name: string): Record<string, unknown> => {
     try {
@@ -306,7 +306,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     clientSettingsKeys: Object.keys(clientSettings).sort(),
   });
 
-  // ── Q1a: bind an ob-created worktree OUTSIDE the project root ─────────────
+
   const bind = await attemptLaunch(client, project, "worktree bind", {
     message: "Reply with exactly BIND-OK. Do not edit any files.",
     ...boundToProbe(),
@@ -320,7 +320,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     capture("launched-thread.json", "t3_thread_read", read, { threadId: bind.threadId, limit: 10 });
     capture("launch-result.json", "t3_thread_launch", bind);
 
-    // ── Q1b: is a bad path / wrong branch / already-bound path / dirty tree refused?
+
     const badPath = await attemptLaunch(client, project, "bind bad path", {
       workspaceStrategy: { type: "existing_worktree", worktreePath: "/tmp/opencode/not-a-worktree", branch: PROBE_BRANCH },
     });
@@ -347,7 +347,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     capture("refusal-dirty-tree.json", "t3_thread_launch", dirty);
     rmSync(join(PROBE_WORKTREE, "p02-probe-dirty.txt"), { force: true });
 
-    // ── Q8: the opencode token lane, measured on THIS bound run ─────────────
+
     const waited = await client.wait(bind.threadId, 180_000);
     record("Q1 bind run", waited.status === "completed", `run ${waited.runId} → ${waited.status} (timedOut=${waited.timedOut})`, waited);
     const sessions = opencodeRows(
@@ -372,13 +372,13 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
       sessionV2Table: { rows: v2, totals: v2Totals },
     });
 
-    // ── Q2: does an explicit title survive regeneration? ────────────────────
+
     await client.rename(bind.threadId, `${TITLE_PREFIX}title stability`);
     const renamed = await client.read(bind.threadId, { limit: 1, runLimit: 1 });
     await client.update(bind.threadId, "regenerate_title");
     let after: T3ThreadRead = renamed;
-    // `titleRegeneration` is on the wire but not on the seam's T3Thread: it is T3's record that a
-    // rename was REQUESTED ({requestId, startedAt}), which is how ob can tell a regeneration happened.
+
+
     const regenerated = (t: T3ThreadRead): unknown => (t.thread as unknown as { titleRegeneration?: unknown }).titleRegeneration;
     for (let i = 0; i < 5; i += 1) {
       await new Promise((r) => setTimeout(r, 2_000));
@@ -394,7 +394,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
       survived,
     });
 
-    // ── Q6: settle / archive against the bound thread ──────────────────────
+
     const settled = await client.organize(bind.threadId, "settle");
     const afterSettle = await client.read(bind.threadId, { limit: 1, runLimit: 1 });
     const archived = await client.organize(bind.threadId, "archive");
@@ -409,15 +409,15 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     capture("settled-thread.json", "t3_thread_read", afterSettle, { threadId: bind.threadId, limit: 1, runLimit: 1 });
     capture("settle-archive.json", "t3_thread_organize", { settle: settled, archive: archived, afterSettle: afterSettle.thread, afterArchive: afterArchive.thread, worktreeOnDiskAfter: worktreeSurvived, autoSettle });
 
-    // ── Q6b: settle a thread that still has a live run ─────────────────────
+
     const busy = await attemptLaunch(client, project, "settle live run", {
       message: "Run the shell command `sleep 45` and then reply with exactly SLEPT-OK. Do not do anything else.",
       ...boundToProbe(),
     });
     if (busy.ok) {
       const inFlight = await client.read(busy.threadId, { limit: 1, runLimit: 1 });
-      // Settling a thread with a live run is REFUSED — the refusal text is the measurement ob's
-      // `ob close` must honour (interrupt first, then settle).
+
+
       let settleLive: unknown;
       try {
         settleLive = await client.organize(busy.threadId, "settle");
@@ -426,7 +426,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
       }
       const afterLive = await client.read(busy.threadId, { limit: 1, runLimit: 1 });
       await client.interrupt(busy.threadId).catch(() => undefined);
-      // …and the interrupt-then-settle order ob must use on `ob close`.
+
       let settleAfterInterrupt: unknown;
       for (let i = 0; i < 10; i += 1) {
         await new Promise((r) => setTimeout(r, 2_000));
@@ -451,7 +451,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     }
   }
 
-  // ── Q5: the same clientRequestId twice ───────────────────────────────────
+
   const requestId = "p0.2-probe-idempotency";
   const idemTitle = `${TITLE_PREFIX}idempotency`;
   const idemInput: Partial<T3LaunchInput> = { title: idemTitle, workspaceStrategy: { type: "root" }, clientRequestId: requestId };
@@ -461,15 +461,15 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
   record("Q5 idempotency", true, distinct ? `same clientRequestId + same title → TWO threads (${first.ok ? first.threadId : "-"} / ${second.ok ? second.threadId : "-"})` : `one thread or a refusal: ${JSON.stringify({ first, second })}`, { requestId, first, second, distinct });
   capture("idempotency.json", "t3_thread_launch", { clientRequestId: requestId, title: idemTitle, first, second, threadsCreated: distinct ? 2 : 1 });
 
-  // ── Q3: what makes a launched thread BE the architect ──────────────────────
+
   const literal = await attemptLaunch(client, project, "bootstrap literal", {
     message: "$architect\n/architect\n\nDo not act on the two lines above. Reply with exactly LITERAL-OK and quote your whole prompt verbatim. Do not edit any files.",
     ...boundToProbe(),
   });
   let literalText: string | null = null;
   if (literal.ok) {
-    // The delivered text is measurable as soon as the turn starts — no need to let the run finish
-    // (and burn a full turn) just to read back what was delivered.
+
+
     let read = await client.read(literal.threadId, { limit: 10 });
     for (let i = 0; i < 10 && texts(read, "user_message").length === 0; i += 1) {
       await new Promise((r) => setTimeout(r, 3_000));
@@ -496,8 +496,8 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     record("Q3 explicit", false, explicit.error);
   }
 
-  // ── Q7: what "needs you" means ───────────────────────────────────────────
-  // 7a — plan interaction mode: does a proposed plan gate the run?
+
+
   const plan = await attemptLaunch(client, project, "plan mode", {
     message: "Propose a short plan for adding a --dry-run flag to an imaginary CLI. Do not implement anything.",
     interactionMode: "plan",
@@ -517,9 +517,9 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     record("Q7 plan mode", false, plan.error);
   }
 
-  // 7b — an approval-required run: the pending request `ob status` must read. Retried, because
-  // whether a model actually reaches for the tool is model behaviour: the probe needs a run that
-  // genuinely asks, or it has measured nothing.
+
+
+
   let approval: Awaited<ReturnType<typeof attemptLaunch>> = { ok: false, error: "not attempted" };
   let read: T3ThreadRead | null = null;
   let listed: unknown = null;
@@ -541,8 +541,8 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
   }
   if (approval.ok) {
     const count = read?.thread.pendingRequestCount ?? 0;
-    // The question channel and the approval channel are DIFFERENT: approvals are not listed, and
-    // `t3_pending_request_respond` cannot approve one.
+
+
     listed = await client.callTool<any>("t3_pending_request_list", { threadId: approval.threadId }).catch((e) => ({ error: errText(e) }));
     const requestIds: string[] = (listed as { requestIds?: string[] })?.requestIds ?? [];
     let question: unknown = null;
@@ -553,7 +553,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
         .callTool("t3_pending_request_respond", { threadId: approval.threadId, requestId: requestIds[0], answers: { answer: "accept" } })
         .catch((e) => ({ error: errText(e) }));
     }
-    // Cleanup path for a thread parked on an approval: interrupt, then settle.
+
     await client.interrupt(approval.threadId).catch(() => undefined);
     for (let i = 0; i < 10; i += 1) {
       await new Promise((r) => setTimeout(r, 2_000));
@@ -573,7 +573,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     record("Q7 pending approval", false, approval.error);
   }
 
-  // ── Q4: grouping and the architect ─────────────────────────────────────────
+
   const grouping: Record<string, unknown> = {
     sidebarProjectGroupingMode: clientSettings.sidebarProjectGroupingMode,
     legacySidebarEnabled: clientSettings.legacySidebarEnabled,
@@ -607,7 +607,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
     listWithoutSubagents: withoutChildren,
   });
 
-  // ── Q9: brief size + attachments ─────────────────────────────────────────
+
   let attachment: unknown;
   try {
     const bytes = readFileSync(ATTACHMENT_FIXTURE);
@@ -620,9 +620,9 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
       headers: { "content-type": "image/png" },
       body: bytes,
     });
-    // One retry: the measurement is "the run RECEIVES the image", and a stalled provider turn is a
-    // flake of the model, not of the attachment path (the upload and the accepted launch are already
-    // observed above).
+
+
+
     let reply: string | null = null;
     let runStatus: string | null = null;
     let withImage: Awaited<ReturnType<typeof attemptLaunch>> = { ok: false, error: "not attempted" };
@@ -657,7 +657,7 @@ async function runProbes(): Promise<{ client: T3Client; project: T3Project; opts
   capture("oversize-message.json", "t3_thread_launch", { chars: OVERSIZE_MESSAGE_CHARS, result: oversize });
   if (oversize.ok) await client.interrupt(oversize.threadId).catch(() => undefined);
 
-  // ── the failed run (fixture) ─────────────────────────────────────────────
+
   const broken = await attemptLaunch(client, project, "failed run", {
     message: "Reply with exactly NEVER-OK.",
     modelSelection: { instanceId: "opencode", model: FAILING_MODEL },
@@ -688,15 +688,15 @@ async function cleanupProbeThreads(client: T3Client, opts: ReturnType<typeof arg
   let alreadyParked = 0;
   for (const id of unique) {
     try {
-      // An archived thread is already out of the active list; T3 refuses to settle it again
-      // ("Thread … is archived."), which is itself the reason this check exists.
+
+
       const current = await client.read(id, { limit: 1, runLimit: 1 }).catch(() => null);
       if (current?.thread.archived === true) {
         alreadyParked += 1;
         continue;
       }
-      // Settle is refused while a run is live ("… is still running. Stop it before settling."), so
-      // interrupt and WAIT for the thread to leave the live statuses before settling.
+
+
       if (current && T3_LIVE_STATUSES.includes(current.thread.status as (typeof T3_LIVE_STATUSES)[number])) {
         await client.interrupt(id).catch(() => undefined);
         for (let i = 0; i < 15; i += 1) {
@@ -713,9 +713,9 @@ async function cleanupProbeThreads(client: T3Client, opts: ReturnType<typeof arg
   }
   record("cleanup", failed.length === 0, `${unique.length - failed.length - alreadyParked} probe threads settled + archived, ${alreadyParked} already archived${failed.length > 0 ? ` · FAILED: ${JSON.stringify(failed)}` : ""}`, failed);
 
-  // The throwaway worktree goes too — ob owns the worktree lifecycle, and a probe must not leave a
-  // stray `omnislash.<branch>` for ob's own repo scan to trip over. Only a branch THIS run created is
-  // deleted: a pre-existing branch is never this probe's to destroy.
+
+
+
   const remove = sh(["git", "worktree", "remove", "--force", PROBE_WORKTREE]);
   if (remove.code === 0 && !probeBranchExisted) sh(["git", "branch", "-D", PROBE_BRANCH]);
   record(

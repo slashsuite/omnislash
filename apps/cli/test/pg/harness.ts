@@ -135,8 +135,8 @@ async function observed<T>(phase: LeasePhase, work: () => Promise<T>): Promise<T
 async function connect(cluster: Cluster, database: string): Promise<SQL> {
   const deadline = Date.now() + 30_000;
   const sock = socketPath(cluster.socketDir);
-  // Connecting before the socket exists wedges Bun's connection pool rather than throwing (measured: the
-  // process hung indefinitely), so the file has to be there before the first SQL object is constructed.
+
+
   while (!existsSync(sock) && Date.now() < deadline) await Bun.sleep(10);
   let lastError: unknown;
   while (Date.now() < deadline) {
@@ -214,14 +214,14 @@ async function buildPool(
   reset: ResetMode,
   prefix: string,
 ): Promise<SchemaPool> {
-  // Named after the schema, so a template can never outlive the schema it was built from. The prefix goes
-  // first: the cut to 60 characters can only take the end of the id, never what tells two pools apart.
+
+
   const templateDb = `${TEMPLATE_DB}_${prefix}${schema.id.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`.slice(0, 60);
   await timed("templateCreate", () => h.admin.unsafe(`CREATE DATABASE ${templateDb}`));
   try {
     return await fillTemplate(h, schema, reset, prefix, templateDb);
   } catch (err) {
-    // Not left behind: a half-built template would make the next attempt's CREATE DATABASE fail instead.
+
     await h.admin.unsafe(`DROP DATABASE IF EXISTS ${templateDb} WITH (FORCE)`).catch(() => {});
     throw err;
   }
@@ -248,8 +248,8 @@ async function fillTemplate(
     )) as { tablename: string }[]).map((r) => r.tablename);
     shape = ((await tpl.unsafe(SHAPE_SQL)) as { shape: string }[])[0]!.shape;
     if (reset === "probe" && tables.length > 0) {
-      // Tables the template already has rows in (the real schema's migration ledger) are not emptied: the
-      // reset checks they still hold exactly what the template gave them, and their sequences are left alone.
+
+
       seeded = ((await tpl.unsafe(probeQuery(tables))) as { t: string }[]).map((r) => r.t);
       if (seeded.length > 0) {
         seededCheckSql = `SELECT ${seeded
@@ -257,8 +257,8 @@ async function fillTemplate(
           .join(" || '/' || ")} AS fingerprint`;
         seededExpect = ((await tpl.unsafe(seededCheckSql)) as { fingerprint: string }[])[0]!.fingerprint;
       }
-      // Every sequence the template has not used, so a reset can put each back to exactly that state. The
-      // seeded tables' own (already used here) are left alone, like their rows.
+
+
       sequences = ((await tpl.unsafe(
         `SELECT format('%I.%I', schemaname, sequencename) AS name, start_value::text AS start
            FROM pg_sequences WHERE last_value IS NULL ORDER BY 1`,
@@ -267,7 +267,7 @@ async function fillTemplate(
   } finally {
     await tpl.end();
   }
-  // A template nobody can connect to is a template CREATE DATABASE can always copy.
+
   await h.admin.unsafe(`UPDATE pg_database SET datistemplate = true WHERE datname = '${templateDb}'`);
   const emptied = tables.filter((t) => !seeded.includes(t));
   return {
@@ -331,7 +331,7 @@ async function poolFor(h: HarnessState, schema: PgSchemaSource): Promise<SchemaP
   h.poolCount += 1;
   const pool = timed("build", () => buildPool(h, schema, reset, reset === "stats" ? "" : `${h.poolCount}_`));
   h.pools.set(schema.id, pool);
-  // A failed build is not cached: the next caller gets the real error again rather than a dead promise.
+
   pool.catch(() => {
     if (h.pools.get(schema.id) === pool) h.pools.delete(schema.id);
   });
@@ -409,7 +409,7 @@ async function acquire(opts: FreshPgDbOptions): Promise<PgLease> {
     slot = pool.slots.find((p) => !p.busy);
     if (slot) break;
     if (pool.slots.length < POOL_SIZE) {
-      // Claimed before the first await, so a concurrent lease cannot take the same new slot.
+
       const name = `ob_test_${pool.prefix}${pool.nextSlot++}`;
       const placeholder: PooledDb = { name, sql: undefined as unknown as SQL, busy: true };
       pool.slots.push(placeholder);
@@ -451,9 +451,9 @@ async function acquire(opts: FreshPgDbOptions): Promise<PgLease> {
     } catch (err) {
       finish(err);
       if (err instanceof PooledSchemaChanged) throw err;
-      // A reset can only fail because the cluster is gone -- bun's test runner kills spawned children when
-      // a test times out, and it took the postmaster with it once. Drop the whole harness rather than hand
-      // the next test a database that no longer exists; the next `freshPgDb()` builds a new cluster.
+
+
+
       const done = begin("invalidate");
       invalidate();
       done();
@@ -547,7 +547,7 @@ function pgOptions(socketDir: string, database: string): PgConnectionOptions {
 async function resetDatabase(sql: SQL, tables?: string[]): Promise<void> {
   let targets = tables;
   if (!targets) {
-    // Exact rather than up-to-a-second stale: without this the first reset finds nothing to do.
+
     await sql.unsafe(`SELECT pg_stat_force_next_flush()`);
     const dirty = (await sql.unsafe(
       `SELECT relname FROM pg_stat_all_tables
@@ -582,19 +582,19 @@ async function resetDatabase(sql: SQL, tables?: string[]): Promise<void> {
  */
 async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb, redact: boolean): Promise<void> {
   const sql = slot.sql;
-  // The lease's own connection outlives the lease: put its session back first, so a transaction, a
-  // setting (search_path), a temp table or an advisory lock the test left on it reaches neither this
-  // probe nor the next test. Not DISCARD ALL, which would drop the prepared statements Bun keeps for it.
+
+
+
   await timed("rollback", () => sql.unsafe(`ROLLBACK`));
   await timed("session", () => sql.unsafe(`RESET ALL; DISCARD TEMP; SELECT pg_advisory_unlock_all()`));
   const ended = (await timed("terminate", () => sql.unsafe(
     `SELECT pg_terminate_backend(pid, 10000) AS ok, state, left(query, 80) AS query FROM pg_stat_activity
       WHERE datname = current_database() AND pid <> pg_backend_pid()`,
   ))) as { ok: boolean; state: string | null; query: string }[];
-  // OB-1960: a backend ended mid-query belongs to a test that was still waiting on it when it timed out or
-  // threw (or that never awaited it). Bun runs this release at once and lets the test's body carry on, so
-  // that body's next await fails with "terminating connection due to administrator command" or
-  // "Connection closed" and surfaces as an unhandled error BETWEEN tests, named for no test. Say whose it is.
+
+
+
+
   const midQuery = ended.filter((r) => r.ok && r.state === "active");
   if (midQuery.length > 0 && !redact) {
     process.stderr.write(
@@ -622,8 +622,8 @@ async function probeReset(h: HarnessState, pool: SchemaPool, slot: PooledDb, red
   }
   const dirty = pool.probeSql ? ((await timed("probe", () => sql.unsafe(pool.probeSql))) as { t: string }[]).map((r) => r.t) : [];
   if (dirty.length > 0) {
-    // One transaction, one commit flush. `replica` skips the foreign-key triggers: every table that holds a
-    // row is emptied here and the rest are empty already, so no reference survives to check.
+
+
     await timed("delete", () => sql.unsafe(
       `BEGIN; SET LOCAL session_replication_role = replica; ${dirty
         .map((t) => `DELETE FROM ${quoteIdent(t)};`)

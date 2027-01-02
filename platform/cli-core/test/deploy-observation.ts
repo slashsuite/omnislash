@@ -7,7 +7,7 @@ type Inputs = { now(): number; read: Read; write(line: string): number };
 type Result = { exitCode: number | null; signalCode?: string | number | null };
 export type DeploymentCase = "refusal" | "second-record";
 
-// Proc files can report size zero and mountinfo can span many short reads.
+
 function boundedRead(path: string) {
   const fd = openSync(path, "r");
   try {
@@ -58,7 +58,7 @@ function group(read: Read) {
 function capacity(read: Read, scope: ReturnType<typeof group>) {
   if (!scope) return "?:partial";
   let dir = scope.dir, complete = scope.root === "/", best = Infinity, limit = "?";
-  // The unified hierarchy root has no cpu.max. A subtree mount hides its parents.
+
   for (let depth = 0; depth < 12; depth++) {
     const raw = read(dir + "/cpu.max");
     const match = /^(max|\d+) (\d+)$/.exec(raw?.trim() ?? "");
@@ -100,7 +100,7 @@ function number(n?: number) {
   return n !== undefined && Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), Number.MAX_SAFE_INTEGER) : "?";
 }
 
-// PSI fields are scope:some-total-us:delta-us:wall-fraction. Windows span consecutive samples.
+
 function context(current: Sample, previous?: Sample) {
   const prior = previous?.key === current.key ? previous : undefined;
   const us = prior && Math.round((current.at - prior.at) * 1000);

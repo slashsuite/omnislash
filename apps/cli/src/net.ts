@@ -19,18 +19,18 @@ export function expandHome(p: string): string {
  * stderr). Clean AppError when neither is present. The Keychain master key is only fetched when the
  * store actually holds the secret, so an all-files setup never touches the Keychain.
  */
-// --- the token readers (337) -------------------------------------------------------------------------
-//
-// The readers go through the store, because the encrypted store they consult first is a table in the
-// database. Nothing about the secrets themselves changed: the same master key from the same Keychain (or
-// the same 0600 file on the server), the same ciphertext columns, the same legacy `*_path` file fallback
-// with the same nudge, and no value logged or printed on any path.
-//
-// The ladder is stated once in these small functions rather than inline in each reader:
-//   knownSecretSpec            -- which secret this is, and the refusal when it is not one.
-//   readLegacyTokenFile        -- the file fallback, its nudge, and the AppError when the file is absent.
-//   githubTokenFromToolingOrEnv / readGithubTokenFile -- GitHub's extra middle rungs (gh CLI, then env)
-//                                 and its own file fallback, which differ from the generic ladder.
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Which known secret this name refers to. Shared by both forms of readManagedSecret. */
 function knownSecretSpec(name: string) {
@@ -64,7 +64,7 @@ async function githubTokenFromToolingOrEnv(): Promise<string | null> {
     await proc.exited;
     if (out.length > 0) return out;
   } catch {
-    /* fall through */
+
   }
   return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null;
 }

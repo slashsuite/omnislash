@@ -17,7 +17,7 @@ function decode(raw: string): string | null {
     if (value && typeof value === "object" && Object.keys(value).length === 1 &&
       "estimate" in value && validEstimate(value.estimate)) return value.estimate;
   } catch {
-    // A corrupt revision still owns its place in history.
+
   }
   return null;
 }

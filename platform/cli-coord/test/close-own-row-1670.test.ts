@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkoutRootOf, splitOwnRows } from "../../../apps/cli/src/t3/dispatch.ts";
 
-// OB-1670 (#80): a builder could run `ob close` from its own worktree (since OB-1686 / #82 the architect closes; the skip stays). The close's T3
-// side must leave that builder's own thread alone (no land reply, no settle) while still acting on every
-// other row, exactly as an architect's close from `main` always has.
+
+
+
 
 const dirs: string[] = [];
 afterEach(() => {

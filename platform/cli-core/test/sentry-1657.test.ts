@@ -93,7 +93,7 @@ describe("ob 1657: Sentry on", () => {
     expect(o.maxBreadcrumbs).toBe(0);
     expect(o.sendDefaultPii).toBe(false);
     expect(o.beforeSend).toBe(scrubEvent);
-    // The returned value names the project, never the DSN.
+
     expect(JSON.stringify(started)).not.toContain("ingest");
     reportError(new Error("boom"), { daemon: "x" });
     expect(calls.captured).toHaveLength(1);
@@ -222,7 +222,7 @@ describe("ob 1657: scrub", () => {
     for (const leaked of ["27000000012", "0000000012", "00 000 0012", "hi mom", "secret chat", "s.whatsapp.net"]) {
       expect(text).not.toContain(leaked);
     }
-    // What is useful survives.
+
     expect(text).toContain("bridge.ts");
     expect(text).toContain("whatsapp-bridge");
     expect(text).toContain("no chat for");
@@ -241,8 +241,8 @@ describe("ob 1657: scrub", () => {
   });
 });
 
-// The committed-DSN scan reads every file in the repo, so it is a CI step, not a test here: inside this
-// file's 5 s per-test budget it timed out whenever git's object store was cold and the disk busy (OB-2177,
-// OB-2220). Its logic is tested on a fixture repo in ops/ci/no-sentry-dsn.test.ts; this keeps CI running it.
+
+
+
 describe("ob 1657: no DSN in git", () => {
 });

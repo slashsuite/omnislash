@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoSideScroll, openPage } from "./nav.ts";
 import { BASE_URL, DB_PATH } from "./world.ts";
 
-// Preserve the other serial specs' fixtures, including their project numbering.
+
 async function copyStore(from: string, to: string) {
   const db = new DatabaseSync(from, { readOnly: true });
   try {

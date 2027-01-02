@@ -1,21 +1,21 @@
-// OB-1808: the API host runs `ob db|backup|cert|whatsapp` for a client, so none of them needs ssh.
-//
-// EVERY RUN IS A JOB. These commands shell out to pg_dump, lego, gh and ssh, several of them synchronously
-// (Bun.spawnSync), and some take minutes. In the web process that would stall every other request; on the
-// request it would hit the 120s deadline. So the server spawns a child `ob`, answers with the job's id, and a
-// client polls. No HTTP request stays open while one of these works.
-//
-// THE CLIENT NAMES A KIND, NEVER AN ARGV. `hostJobArgv` builds the child's argv from a closed table and typed
-// options, and there is no shell between it and the child, so nothing a caller sends can become a command.
-//
-// STATE IS FILES ON THE HOST, no migration: <root>/<id>/{job.json,stdout,stderr,exit,out/}. The `exit` file is
-// written by the wrapper around the child, not by the web process, so a job that finishes reports truthfully
-// after a dashboard restart. A restart that KILLS the job (systemd stops the whole cgroup, so a deploy does)
-// leaves no exit file and a dead pid, which reads `lost`: an honest answer, and the caller re-runs it.
-//
-// A PID ALONE IS NOT AN IDENTITY (OB-1932). After a reboot or a long uptime the recorded pid can belong to an
-// unrelated process, so the record also keeps the process's start identity (`processStart`) and a job is only
-// `running` while the process at that pid is the one that was started.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -89,7 +89,7 @@ export function parseHostJobRequest(body: Record<string, unknown>): HostJobReque
 	return req;
 }
 
-// --- the host side ------------------------------------------------------------------------------------
+
 
 interface HostJobSpawn {
 	argv: readonly string[];
@@ -149,7 +149,7 @@ function defaultProcessStart(pid: number): string | null {
 	try {
 		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 		const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-		const starttime = fields[19]; // field 22 overall; fields[0] is field 3 (state)
+		const starttime = fields[19];
 		const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
 		return starttime && boot ? `${boot}:${starttime}` : "";
 	} catch {
@@ -242,16 +242,16 @@ function jobStatus(dir: string, record: JobRecord, deps: HostJobDeps): { status:
 /** No exit file: is the process this record started still the one at its pid? */
 function isRunning(record: JobRecord, deps: HostJobDeps): boolean {
 	if (record.pid === null) {
-		// Starting: the record is written before the spawn. The wire has no `starting`, so it reads as running.
+
 		const age = (deps.now ?? (() => new Date()))().getTime() - Date.parse(record.started_at);
 		return age < STARTING_GRACE_MS;
 	}
 	const current = (deps.processStart ?? defaultProcessStart)(record.pid);
 	if (current === null) return false;
 	const recorded = record.pid_start;
-	if (recorded === undefined || recorded === null) return true; // legacy record: the pid-only rule
+	if (recorded === undefined || recorded === null) return true;
 	if (recorded === GONE) return false;
-	if (recorded === "" || current === "") return true; // identity unreadable on one side: the pid-only rule
+	if (recorded === "" || current === "") return true;
 	return recorded === current;
 }
 
@@ -341,7 +341,7 @@ export function startHostJob(req: HostJobRequest, deps: HostJobDeps = {}): HostJ
 	try {
 		record.pid = (deps.spawn ?? defaultSpawn)({ argv: [bin, ...argv], dir, env });
 	} catch (error) {
-		// A failed spawn leaves nothing: a pidless record would read `lost` for good.
+
 		rmSync(dir, { recursive: true, force: true });
 		throw error;
 	}
@@ -480,8 +480,8 @@ export function hostJobFilesStream(id: string, out: string, deps: HostJobDeps = 
 				return;
 			}
 			console.error(`host job ${id}: tar exited ${code} before its files were archived: ${(await said).trim()}`);
-			// Bun sends the headers with the first byte, a tick or two later. Failing before that closes the connection with
-			// no answer at all, which the client reads as a server it could not reach.
+
+
 			if (!sent) controller.enqueue(new Uint8Array(1));
 			await Bun.sleep(20);
 			controller.error(new Error(`tar exited ${code}`));

@@ -33,7 +33,7 @@ describe("service worker version stamp", () => {
     expect(swVersionFor(same)).toBe(swVersionFor(a));
     expect(swVersionFor(renamed)).not.toBe(swVersionFor(a));
     expect(swVersionFor(resized)).not.toBe(swVersionFor(a));
-    expect(swVersionFor(edited)).not.toBe(swVersionFor(a)); // same size, different bytes
+    expect(swVersionFor(edited)).not.toBe(swVersionFor(a));
   });
 
   test("refuses a worker with no placeholder", () => {

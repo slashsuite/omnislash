@@ -1,21 +1,21 @@
-// OS-210: `ob review run <ticket>`, the skeptical review as one command instead of a loop an agent types.
-//
-// The steps are fixed here, so no agent decides them:
-//   1. mark the row `reviewing` (best effort, as the skill always said);
-//   2. resolve complexity, validate the round and probe each required reader, then run the repo's gate (`ob gate run`, cached by sha); a red gate stops the review before any leg runs;
-//   3. round 1: ONE reader, the first leg `ob review readers --complexity <n>` lists for the row's score;
-//   4. escalate to ONE more reader only when round 1 calls for it: the leg failed, gave no score, raised a
-//      `wrong` or `unproven`, or scored under 8. The extra reader is an Opus reader, never neon or any other
-//      model (OS-247, per OS-238: review readers are Opus only): the range's other Opus reader, then any other
-//      configured Opus reader, else a second seat of the round-1 Opus reader (`opus-2`). This command never runs a
-//      reader's `fallback`: every leg gets OB_REVIEW_NO_FALLBACK=1, so review-leg.ts makes one attempt and an
-//      unavailable Opus fails its seats; neon does not stand in.
-// `--answers <file>` makes the run the next round, the rebuttal pass: the previous round's legs run again, each
-// with its own previous findings and its own `## <leg>` section of the builder's answers, and nothing else's.
-//
-// Every leg runs through skills/ob-skeptical-review/review-leg.ts (the read-only profile lives there), with
-// OB_REVIEW_RUN_ID set, so each attempt's leg record in review-legs.jsonl carries the run id and its tokens are
-// read back from there. One record per round goes to review-runs.jsonl beside it.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -236,7 +236,7 @@ function exec(cmd: string[], cwd: string, env: Env): Exec {
 
 const RUNNER = join(SKILL_DIR, "review-leg.ts");
 
-// Only the internal runner protocol crosses this boundary. Neither stream is diagnostic text.
+
 export async function probeReader(reader: string, model: string, cwd: string, env: Env, runner = RUNNER): Promise<string> {
   const limit = Number(env.OB_REVIEW_LEG_TIMEOUT_S);
   const budget = Math.min(30, limit > 0 ? limit : 30) * 1000;
@@ -258,9 +258,9 @@ export async function probeReader(reader: string, model: string, cwd: string, en
     rmSync(scratch, { recursive: true, force: true });
     throw failure("runner unavailable");
   }
-  // Include settings lookup, provider setup and descendants that hold a pipe open.
+
   const cleanup = () => {
-    try { process.kill(-proc.pid, "SIGKILL"); } catch { /* group already gone */ }
+    try { process.kill(-proc.pid, "SIGKILL"); } catch {  }
   };
   const timer = setTimeout(cleanup, Math.max(0, deadline - Date.now()));
   try {
@@ -331,7 +331,7 @@ async function runLegs(
       const out = join(ctx.dir, `${l.leg}.txt`);
       writeFileSync(join(ctx.dir, `${l.leg}.brief.md`), l.brief);
       d.log(`review: ${l.leg} (${l.phase}) running; findings to ${out}`);
-      // OB_REVIEW_SEAT names the seat on the leg record, so a second seat's tokens are not summed with the first's.
+
       const reader = l.reader ?? l.leg;
       const legEnv = { ...d.env, OB_REVIEW_RUN_ID: ctx.run, OB_REVIEW_SEAT: l.leg, OB_REVIEW_NO_FALLBACK: "1" };
       const r = await d.leg(reader, l.brief, out, legEnv, ctx.identities.get(reader));
@@ -381,7 +381,7 @@ export async function reviewRun(ticket: string, flags: Flags, d: ReviewRunDeps):
 
   const prior = readRunRecords(d.env).filter((r) => r.ticket === ticket);
   const answersPath = flags.answers === undefined ? null : String(flags.answers);
-  // The round answered is the ticket's most recent one, whatever its number: a fresh round 1 after a rebuttal restarts the count.
+
   const last = prior.at(-1);
   const round = answersPath === null ? 1 : (last?.round ?? 0) + 1;
   const run = `${ticket.toLowerCase()}-r${round}-${start.getTime().toString(36)}`;
@@ -413,7 +413,7 @@ export async function reviewRun(ticket: string, flags: Flags, d: ReviewRunDeps):
   if (!gate.result.ok) throw new AppError(`the gate is red at ${gate.result.sha.slice(0, 7)} (step '${gate.result.failed}'): fix it before the review; no leg ran${failedLogSuffix(gate.result)}`);
   d.log(`review: gate green at ${gate.result.sha.slice(0, 7)}${gate.cached ? " (cached)" : ""}`);
 
-  // The shared part of every brief: the stance, the scope line, the ticket and the diff.
+
   const target = d.env.OB_REVIEW_DIFF_BASE?.trim() || "origin/main";
   const base = gitOk(d, ["merge-base", "--", target, "HEAD"]).trim();
   const diff = gitOk(d, ["diff", base]);

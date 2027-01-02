@@ -1,9 +1,9 @@
-// `ob role start|status|end`: one run per team role (see ../role-run.ts for the record and its guards).
-//
-// One procedure serves the store and the API client: each passes a `RoleBackend` for the data, and the T3 half (read
-// the thread, launch, pin, settle) runs here, where T3 is. A run records the machine and the T3 it was opened on
-// (`machine`, `t3_host`). Every T3 is on loopback, so the machine is what tells them apart: another machine never
-// reads that run's thread, so it never judges it gone.
+
+
+
+
+
+
 import type { Ctx, Flags } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
@@ -328,11 +328,11 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     const place = runPlace(run, host, local);
     if (place === "elsewhere") throw new AppError(otherHostRefusal(run, host, local));
     if (!run.thread_id) throw new AppError(noThreadRefusal(run, title));
-    // An unreachable T3 throws here and nothing changes.
+
     const read = await readTeamThread(seam, run.thread_id);
-    // A run with no machine recorded whose thread this T3 does not know may be live on another machine: never end it.
+
     if (read.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(run, host, local));
-    // A refused read is a miss: the first keeps the run and refuses, and only a miss 10 minutes after it ends the run.
+
     if (read.kind === "refused") {
       const step = missStep(run, new Date());
       if (step === "mark") {
@@ -348,7 +348,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
       return null;
     }
     const touched = await backend.update(team.name, run.id, { ...activityOf(read.thread), ...found(run), ...(place === "unknown" ? { machine: host } : {}) });
-    // The run stands whatever this does: repointing the role's agent row needs a checkout (the row's worktree), which the cwd may not be.
+
     await pointSeat(backend.team.registry, team.name, role, run.thread_id, repoPath).catch((err: unknown) =>
       warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
     );
@@ -365,7 +365,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     if (reused) return reused;
   }
 
-  // Everything that can refuse is resolved before the marker is written, so a refusal leaves nothing behind.
+
   const cwd = await repoPath();
   const project = t3ProjectFor(await seam.projects(), cwd);
   if (!project) throw new AppError(`no T3 project is registered for ${cwd}; register the checkout as a T3 project (\`t3 project add ${cwd}\`)`);
@@ -378,7 +378,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   await keepRoleHold(hold, team.name, role, "no run was opened");
   const marked = await backend.mark(team.name, role, local, host);
   if (!marked.created) {
-    // Another start opened a run since the read above: report it, never launch a second.
+
     const reused = await reuse(marked.run);
     if (reused) return reused;
     throw new AppError(`run ${marked.run.id} for ${team.name} ${role} ended while this start read it; re-run`);
@@ -400,8 +400,8 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     threadId = launched.threadId;
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    // T3 answered with a refusal, or was never asked (no usable credential): no thread exists, so the run ends and the
-    // next start is free. `unreachable` also covers a request that timed out in flight, so a thread may exist: kept.
+
+
     if (err instanceof T3Error && (err.kind === "refused" || err.kind.startsWith("credential_"))) {
       await backend.update(team.name, run.id, { end_reason: "gone" });
       throw new AppError(`the launch of run ${run.id} failed (${reason}); no thread was made, so the run was ended`);
@@ -410,7 +410,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   }
   const recorded = await backend.update(team.name, run.id, { thread_id: threadId });
   if (recorded.ended_at) {
-    // The run was ended (`ob role end`) while this launch was in flight: the new thread belongs to nothing, so it goes.
+
     await seam.settle(threadId);
     throw new AppError(`run ${run.id} was ended while its thread was launching; thread ${threadId} was settled. Re-run \`ob role start ${team.name} ${role}\``);
   }
@@ -418,13 +418,13 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     await backend.noteShown(team.name, brief.noteRun).catch((err: unknown) => warn(`role: the note was delivered but not marked shown: ${(err as Error).message}`));
   }
   if (brief.inboxIds.length > 0) {
-    // A failed mark leaves the messages unread: a later delivery queues them into this run, so none is lost.
+
     await backend
       .readMessages(team.name, role, brief.inboxIds, roleRunHolder(run.id))
       .catch((err: unknown) => warn(`role: the start brief listed the inbox but it was not marked read: ${(err as Error).message}`));
   }
-  // The run is recorded and its brief delivered (and marked read), so nothing after this fails the start: a refused pin
-  // or row repoint is a warning, as on the reuse path.
+
+
   await seam.pin(threadId).catch((err: unknown) => warn(`role: thread ${threadId} is not pinned: ${(err as Error).message}`));
   const settle = await teamAutoSettleOff(seam, threadId);
   await pointSeat(backend.team.registry, team.name, role, threadId, async () => cwd).catch((err: unknown) =>
@@ -507,7 +507,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
   if (!marked.created) throw new AppError(`another start opened run ${marked.run.id} for ${team.name} ${role} while this one ran; re-run`);
   const recorded = await backend.update(team.name, marked.run.id, { thread_id: threadId, ...activityOf(read.thread) });
   if (recorded.ended_at) throw new AppError(`run ${recorded.id} was ended while thread ${threadId} was being adopted; re-run`);
-  // The run is recorded, so nothing after this fails the adopt: each step that is refused is a warning.
+
   if (read.thread.title !== title) await seam.rename(threadId, title).catch((err: unknown) => warn(`role: thread ${threadId} keeps its title: ${(err as Error).message}`));
   await seam.pin(threadId).catch((err: unknown) => warn(`role: thread ${threadId} is not pinned: ${(err as Error).message}`));
   const settle = await teamAutoSettleOff(seam, threadId);
@@ -544,7 +544,7 @@ async function statusOf(run: RoleRun, local: string, seam: () => Promise<T3Seam>
     header = await readThreadHeader(await seam(), run.thread_id);
   } catch (err) {
     if (err instanceof T3Error && err.kind === "refused") {
-      // A run with no machine recorded may be live on another machine's T3.
+
       return place === "unknown" ? { run, thread: "other-host", error: unknownMachineRefusal(run, host, local) } : { run, thread: "gone", error: null };
     }
     return { run, thread: "unread", error: `could not read thread ${run.thread_id}: ${(err as Error).message}` };
@@ -595,7 +595,7 @@ export async function endOpenRoleRun(
     if (!run) throw new AppError(`${team.name} ${role} has no open run`);
     const local = t3BaseUrl();
     const host = roleHost(backend);
-    // A run with no machine recorded may still be ended here: a person asked, and it is the way out for one whose thread is gone.
+
     if (runPlace(run, host, local) === "elsewhere") throw new AppError(otherHostRefusal(run, host, local));
     if (!run.thread_id) return recordRoleEnd(backend, team.name, run, reason, null);
     const s = await seam();
@@ -603,7 +603,7 @@ export async function endOpenRoleRun(
     try {
       await s.settle(run.thread_id);
     } catch (err) {
-      // A thread T3 no longer knows needs no settle; anything else (T3 unreachable) changes nothing.
+
       if (!(err instanceof T3Error && err.kind === "refused")) throw err;
       if (reason === "context") {
         if (err.code !== "thread_not_found") throw err;
@@ -624,7 +624,7 @@ export async function recordRoleEnd(backend: RoleBackend, team: string, run: Rol
     await s.unpin(run.thread_id).catch((err: unknown) => warn(`role: thread ${run.thread_id} is settled but still pinned: ${(err as Error).message}`));
   }
   const ended = await backend.update(team, run.id, { end_reason: reason });
-  // A row left on the settled thread would keep catching handoff notes (a sentinel outranks the architect).
+
   const rowId = teamRoleAgentId(team, run.role);
   try {
     if (run.thread_id && (await backend.team.registry.read(rowId))?.session_id === run.thread_id) await backend.team.dropRow(rowId);
@@ -699,14 +699,14 @@ export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam
   if (sub === "brief") {
     const facts = await gatherRoleBrief(briefSeams(backend), team, role, new Date());
     print(renderBriefOutput(facts, ctx.mode));
-    // Marked only after the print, so a brief that never reached the reader leaves the note waiting.
+
     if (facts.note && ctx.flags.peek !== true) await backend.noteShown(team, facts.note.run_id);
     return;
   }
   if (sub === "note") {
     const body = bodyFromFlags({ body: ctx.flags.body, "body-file": ctx.flags["body-file"] });
     if (body === undefined) throw new UsageError(`role note needs --body-file <path> or --body "<text>"`);
-    // Refused here too, so a client never sends a note the server would refuse.
+
     checkRoleNote(body);
     const run = await backend.note(team, role, body);
     if (ctx.mode === "json") print(JSON.stringify({ team, role, run_id: run.id, note_at: run.note_at, lines: roleNoteLines(body) }, null, 2));
@@ -755,7 +755,7 @@ async function runRoleNext(ctx: RoleRunCtx, backend: RoleBackend, team: string, 
   if (action === "add") {
     if (arg === undefined) throw new UsageError(`role next add needs the step text (${ROLE_NEXT_USAGE})`);
     if (note !== undefined) throw new UsageError("role next add takes --ticket, not --note");
-    // Refused here too, so a client never sends a step the server would refuse.
+
     const body = checkStepBody(arg);
     const step = await backend.steps.add(team, role, { body, ticket: ticket ?? null });
     if (ctx.mode === "json") print(JSON.stringify(step, null, 2));
@@ -832,7 +832,7 @@ export function storeTickBackend(store: Database | Store): TickBackend {
     staleBuilder: (name, hint) => recordStaleBuilder(store, name, hint),
     conflicts: async () => storeConflictSource(store),
     night: () => readNightLock(store),
-    // OS-311: the scheduled jobs straight on the store.
+
     schedules: {
       tick: (input) => tickScheduledJobs(store, input),
       finish: (runId, outcome) => finishScheduledJobRun(store, runId, outcome),

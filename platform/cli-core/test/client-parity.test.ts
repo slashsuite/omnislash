@@ -50,7 +50,7 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
   daemon("install");
   expect(registrations.splice(0).sort()).toEqual(ids);
   expect(active.sort()).toEqual(ids);
-  active = [...enabled]; // New user session starts only persisted registrations.
+  active = [...enabled];
   expect(active.sort()).toEqual(ids);
   for (const [i, [name, command, sub, interval]] of jobs.entries()) {
     const id = ids[i]!;
@@ -146,7 +146,7 @@ test("standalone client dispatches once and restores links and both user schedul
       }
     }
 
-    // Preload the seam inside each installed CLI process, including scheduler invocations.
+
     writeFileSync(join(home, "fake.ts"), `
       import { installFakeT3 } from ${JSON.stringify(join(root, "apps/cli/test/fake-t3.ts"))};
       import { appendFileSync } from "node:fs";

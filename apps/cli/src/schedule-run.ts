@@ -1,7 +1,7 @@
-// OS-311: run one claimed command job on THIS machine (`ob role tick`), never on the API server. `sh -c <command>`
-// in the job's cwd, stdout and stderr read together as they arrive, the last 4000 characters kept, stopped after a
-// timeout, and whatever it left running in its process group stopped when the shell exits. A command that cannot
-// start, fails or times out is an outcome to record, never a thrown error.
+
+
+
+
 import { homedir } from "node:os";
 import { boundTail, OUTPUT_TAIL_MAX, type ClaimedCommand } from "./scheduled-jobs.ts";
 
@@ -59,12 +59,12 @@ export async function runClaimedCommand(
     }
     keep(decoder.decode());
   };
-  // The command runs in its own process group, so this stops what it started too, not only the shell.
+
   const killGroup = (): void => {
     try {
       process.kill(-proc.pid, "SIGKILL");
     } catch {
-      // The group is gone already; the shell itself may not be.
+
       try {
         proc.kill("SIGKILL");
       } catch {}
@@ -81,11 +81,11 @@ export async function runClaimedCommand(
   } finally {
     clearTimeout(timer);
   }
-  // A child the command put in the background (`sleep 25 &`) would outlive the tick: the shell has ended, so the job
-  // has, and what is left of its group is stopped.
+
+
   killGroup();
-  // A child that left the group can still hold the pipes open: the output is read for a moment more, never waited on
-  // for good.
+
+
   let grace: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([drained, new Promise((resolve) => (grace = setTimeout(resolve, 2000)))]);
   clearTimeout(grace);

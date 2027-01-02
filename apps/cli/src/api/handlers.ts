@@ -1,12 +1,12 @@
-// ob 352 -- the endpoint handlers. One function per purpose-built endpoint, each taking a Store and
-// already-validated values, each returning a contract type.
-//
-// Every one of them calls the SAME core the CLI command calls. That is the point of the whole design: the
-// meaning of `close` (the local move, the linked GitHub issue, the event record) lives in one place and is
-// reached one way, so the API cannot be a second, subtly different tracker.
-//
-// Nothing here reads a request, a header or a token; nothing here formats output. Routing and auth are in
-// server.ts, and the human-readable rendering stays in the CLI where it belongs.
+
+
+
+
+
+
+
+
+
 import { releaseRegister, type RegisterFilter } from "../releases.ts";
 import { builderIdOf, refKey } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import { recordNoFlakeSlot, refuseHeldFlakeSlot } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
@@ -528,13 +528,13 @@ export async function configSet(store: Store, req: ConfigSetRequest): Promise<Co
   return { key: req.key, value: req.value };
 }
 
-// --- the ob<->issue pairs (169) -----------------------------------------------------------------------
-//
-// `ob issue link`/`unlink`/`list` are the STORE half of the command, and the store is the server's. The
-// repo defaults server-side (a bare `#<n>` names no repo), and the clash check `ob issue link` makes -- an
-// issue already paired with a DIFFERENT item -- is made here too, because the client cannot see the link
-// table. `landed`/`drift` take pairing facts from here and run git on the client (389). `reconcile` and
-// `add --issue` use the GitHub credential on this host.
+
+
+
+
+
+
+
 
 /** `ob issue list`: every item that carries a GitHub issue link, sorted by issue number like the CLI. */
 export async function issueLinks(store: Store): Promise<IssuesResponse> {
@@ -548,7 +548,7 @@ export async function issueLinks(store: Store): Promise<IssuesResponse> {
 export async function issueLink(store: Store, req: IssueLinkRequest): Promise<IssueLinkResponse> {
   const item = await requireItem(store, req.item_id);
   const repo = req.repo ?? (await trackerRepo(store));
-  // The same clash `ob issue link` refuses: one issue number belongs to ONE item.
+
   const clash = await issueClashMessage(store, { repo, number: req.number }, item.id);
   if (clash) throw new ApiFault("refused", 409, clash);
   const link = await linkIssue(store, item.id, { repo, number: req.number });
@@ -699,12 +699,12 @@ export async function focusSet(store: Store, req: FocusRequest): Promise<FocusRe
   return { focus_project: project.id };
 }
 
-// --- /triage (375) ------------------------------------------------------------------------------------
-//
-// The same functions `ob triage` calls -- `triageInbox`, `clearTriage`, `closeAndLand` -- so the inbox has
-// one set of semantics whether `ob` reached the store directly or over HTTP. The snippet lives in the
-// shared commands/triage.ts module for the same reason: the note a client renders is byte-identical to
-// the one the local command prints, because both halves call the same truncator.
+
+
+
+
+
+
 
 /** `ob triage`: the inbox, newest first, each row carrying the snippet the local renderer prints. */
 export async function triageInbox(store: Store): Promise<TriageResponse> {
@@ -738,17 +738,17 @@ export async function triageClear(store: Store, id: string): Promise<TriageActio
  */
 export async function triageReject(store: Store, id: string, req: TriageRejectRequest = {}): Promise<TrackerMoveResponse> {
   id = (await requireItem(store, id)).id;
-  // OB-1928: the same close door as `/close`: validated, on the trail, clears the flag, lands the spinoff
-  // rows, then mirrors onto the linked issue (a GitHub failure is `issue_error`, never a 500).
+
+
   const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor, ownerYes: req.owner_yes });
   if (marked.error) console.error(`spinoff: ${id} closed, but its spinoff rows were not marked landed: ${marked.error}`);
   return trackerMove(store, id, "closed", { github: true });
 }
 
-// --- /whatsapp (366) ----------------------------------------------------------------------------------
-//
-// The same functions `ob whatsapp search` / `ob whatsapp recent` call, so a hit over HTTP is the same
-// row the local command would have printed. sync/send/bridge have no handlers here on purpose.
+
+
+
+
 
 /** `ob whatsapp search <query>`: FTS over ingested message content. */
 export async function whatsappSearch(store: Store, query: WhatsappSearchQuery): Promise<WhatsappSearchResponse> {
@@ -839,7 +839,7 @@ export async function whatsappTranscribe(
   deps: WhatsappTranscribeDeps = {},
 ): Promise<WhatsappTranscribeResponse> {
   try {
-    // A Status voice note from someone who is not a favourite is not kept on disk, as GET /whatsapp/media does.
+
     const persist = await shouldPersistWhatsappMedia(store, req.chat_jid, req.id);
     const result = await transcribeWhatsappMessage(store, {
       chatJid: req.chat_jid,
@@ -853,11 +853,11 @@ export async function whatsappTranscribe(
   }
 }
 
-// --- /gmail + /cal (415) ------------------------------------------------------------------------------
-//
-// The same functions `ob gmail` / `ob cal` / `ob agenda` call. sync takes an optional GoogleClient so
-// tests inject a fixture and never hit Google; production leaves it undefined and the ingest layer
-// builds HttpGoogleClient from secret `google` (or the host token file).
+
+
+
+
+
 
 /** A test seam: one client for every account, or one per account. Production passes nothing. */
 type PerAccount<T> = T | ((account: string) => T);
@@ -982,7 +982,7 @@ export async function gmailSendDraft(
   account?: string,
 ): Promise<GmailSendDraftResult> {
   const a = await requireGoogleAccount(store, account, "send-draft");
-  // sendGmailDraft refuses confirm !== true or an empty hash (UsageError → 400) before Gmail is asked to send.
+
   return sendGmailDraft(await draftClient(store, a, client), id, confirm, hash);
 }
 
@@ -1000,15 +1000,15 @@ export async function calSync(
   return syncCalendar(store, req, client);
 }
 
-// --- /google (1305) -----------------------------------------------------------------------------------
-//
-// The HOSTED OAuth half: a browser-reachable authorize + callback so a phone can finish a re-auth with no
-// 127.0.0.1 receiver. It is NOT a second credential path — the minted JSON is persisted through the SAME
-// `setSecret(store, "google")` the desktop loopback (420) and `POST /secrets` use.
-//
-// These two routes are the ONLY unauthenticated ones on the API (a browser cannot send a bearer token),
-// so `state` is the guard and the server bypasses bearer auth for them by exact path (server.ts). The
-// authenticated `/google/auth-url` mints through the same store for `ob google auth-url`.
+
+
+
+
+
+
+
+
+
 
 export interface GoogleHostedDeps {
   /** The one-time state store shared by the mint routes and the callback. */
@@ -1078,14 +1078,14 @@ export async function googleAuthStart(
   deps: GoogleHostedDeps,
   account: string = PERSONAL_ACCOUNT,
 ): Promise<GoogleAuthUrlResponse> {
-  // The account rides in the minted state, never in a URL: the callback stores where the mint said.
+
   assertAccountName(account);
   const creds = await hostedClientCreds(store, deps);
   let state: string;
   try {
     state = deps.states.mint(redirectUri, deps.now?.() ?? Date.now(), account);
   } catch (e) {
-    // OB-1935: the persisted store could not be locked, read or saved. A 503 with the sentence, not a stack.
+
     if (e instanceof GoogleStateBusyError) throw new ApiFault("busy", 503, e.message);
     throw e;
   }
@@ -1121,8 +1121,8 @@ export async function googleCallback(
       clientSecret: creds.clientSecret,
     });
   } catch (e) {
-    // `httpExchangeAuthCode` throws a status-only AppError, so the message is ours and cannot carry the
-    // code; anything else is reported generically rather than risk a body that echoed the request.
+
+
     return {
       ok: false,
       reason: e instanceof AppError ? e.message : "the code exchange with Google failed — start again",
@@ -1130,9 +1130,9 @@ export async function googleCallback(
   }
   if (!resp.access_token) return { ok: false, reason: "the token exchange returned no access_token" };
   const token = tokenResponseToGoogleToken(resp, creds, deps.now?.() ?? Date.now());
-  // Merge over the stored token so a response with no refresh_token keeps the stored one (OB-1916).
-  // previousGoogleToken parses in a try/catch: an unparseable stored value means no merge, never an error.
-  // The client creds always come from `google`; the token goes to the account the state was minted for.
+
+
+
   const secret = googleSecretName(burned.account);
   const previous = secret === "google" ? stored : await getSecret(store, secret, keyOf(deps.secrets).get());
   const merged = mergeGoogleToken(previous ? previousGoogleToken(previous) : null, token);
@@ -1153,13 +1153,13 @@ export async function next(store: Store, project?: string, scope?: ProjectScope)
 
 export async function items(store: Store, query: ItemQuery, scope?: ProjectScope): Promise<ItemsResponse> {
   await requireScopedProject(store, scope, query.project);
-  // OS-179: a team outside the scope reads exactly like an unknown one.
+
   if (scope && query.team !== undefined && !(await teamInScope(store, scope, query.team))) throw new ApiFault("not_found", 404, new UnknownTeamError(query.team).message);
   const { items: rows, focusProject, raises } = await listWorklist(store, query, { allowedProjects: scope?.ids }).catch((e) => {
     if (e instanceof UnknownTeamError) throw new ApiFault("not_found", 404, e.message);
     throw e;
   });
-  // OS-216: each item's tags ride along, as `ob list --json` prints them locally.
+
   const tags = await tagsForItems(store, rows.map((i) => i.id));
   return { items: rows.map((i) => ({ ...itemView(i, focusProject, raises), tags: tags.get(i.id) ?? [] })), focus_project: focusInScope(scope, focusProject) };
 }
@@ -1169,17 +1169,17 @@ export async function create(
   input: CreateItemRequest & { priorityValue: number | null },
 ): Promise<CreateItemResponse> {
   assertGenericCreate(input.type);
-  // A project NAME is resolved to its id here rather than stored raw, because `ob add --project <name>`
-  // does the same: an item filed under the name and read back by id is an item that vanishes from its
-  // own project's list.
+
+
+
   let projectId: string | null = null;
   if (input.project) {
     const p = await getProject(store, input.project);
-    // A project always belongs to a team, so an item never registers one: an unknown name is a usage error.
+
     if (!p) throw new ApiFault("invalid_request", 400, unknownProjectRefusal(input.project));
     projectId = p.id;
   }
-  // One issue, one item (OB-1929): refuse before anything is created, as `issueLink` does.
+
   if (!input.issue) {
     const clash = await linkUrlClashMessage(store, input.link_url);
     if (clash) throw new ApiFault("refused", 409, clash);
@@ -1213,10 +1213,10 @@ export async function create(
 
 /** `byId` (OB-2704): the caller sent an internal id it already resolved (`?by=id`), not typed input. The scope still applies. */
 export async function item(store: Store, id: string, scope?: ProjectScope, opts: { byId?: boolean } = {}): Promise<ItemResponse> {
-  id = (await requireItem(store, id, { scope, trusted: opts.byId === true })).id; // so a missing item is a 404 rather than itemDetail's own throw
+  id = (await requireItem(store, id, { scope, trusted: opts.byId === true })).id;
   const detail = await itemDetail(store, id, { allowedProjects: scope?.ids });
   if (scope) {
-    // OS-178: links (parents and children among them) to an item outside the scope are dropped, not named.
+
     const kept = [];
     for (const l of detail.links) {
       const other = await getItem(store, l.other);
@@ -1234,10 +1234,10 @@ export async function item(store: Store, id: string, scope?: ProjectScope, opts:
  */
 export async function close(store: Store, id: string, req: TrackerMoveRequest): Promise<TrackerMoveResponse> {
   id = (await requireItem(store, id)).id;
-  // 1589: the close is the land, so the item's own building / handed-off rows read `landed` now. Best
-  // effort: a failure is logged, never a 500 over a close that happened (OB-1928: closeAndLand).
-  // OB-1993: the tokens are the client's reading (this host has no builder transcripts); a row it did not send reads here.
-  // OS-163: a row's merged PR comes from the client (it has gh and the checkout); the server never reads one
+
+
+
+
   const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor, ownerYes: req.owner_yes }, req.landById ?? {});
   if (marked.error) console.error(`spinoff: ${id} closed, but its spinoff rows were not marked landed: ${marked.error}`);
   return trackerMove(store, id, "closed", req);
@@ -1283,8 +1283,8 @@ export async function state(store: Store, id: string, req: StateRequest): Promis
       await readyItem(store, id, decision);
       break;
     case "block": {
-      // 1515: `note` is the same words as `reason`, exactly as it is on the CLI's block (`--note` may
-      // stand in for `--reason`), so an API caller that says why only once is not refused.
+
+
       const reason = req.reason?.trim() || req.note?.trim();
       if (!reason) throw new ApiFault("invalid_request", 400, "block requires a reason (or a note)");
       await blockItem(store, id, reason, req.owner?.trim() || null, decision);
@@ -1298,9 +1298,9 @@ export async function state(store: Store, id: string, req: StateRequest): Promis
     case "set": {
       const to = req.status?.trim();
       if (!to) throw new ApiFault("invalid_request", 400, "set requires a status");
-      // `done` is the one target this verb will not take. Landing an item closes the LINKED GITHUB ISSUE
-      // too (#77), and a generic state-setter that quietly skipped that half would be the undocumented
-      // second door to a half-close. Refuse by name and point at the endpoint that does it properly.
+
+
+
       if (to === "done") {
         throw new ApiFault(
           "refused",
@@ -1308,7 +1308,7 @@ export async function state(store: Store, id: string, req: StateRequest): Promis
           `refusing to set '${id}' to 'done' through /state: landing an item also closes its linked GitHub issue. Use POST /items/${id}/close`,
         );
       }
-      // OB-1928: the one move function `ob state` also uses. A reopen owes the mirror `/reopen` runs.
+
       const moved = await moveItem(store, id, to, {
         reason: req.reason?.trim() || null,
         owner: req.owner?.trim() || null,
@@ -1355,12 +1355,12 @@ export async function order(store: Store, id: string, req: OrderRequest): Promis
   if (req.priority !== undefined && req.top !== true) {
     throw new ApiFault("invalid_request", 400, "'priority' goes with 'top'; before / after take the band from their target");
   }
-  // The typed refs are guarded before the write (a bare number that names two items is refused, nothing changed);
-  // the core is handed the resolved ids.
+
+
   const subject = await requireItem(store, id);
   let move: QueueMove;
   if (req.top === true) {
-    // parsePriority("") is 0, so an empty string is refused rather than written as "none".
+
     const p = req.priority === undefined ? undefined : req.priority.trim() === "" ? null : parsePriority(req.priority);
     if (p === null) throw new ApiFault("invalid_request", 400, `'priority' must be one of ${PRIORITY_OPTIONS}`);
     move = { top: true, priority: p };
@@ -1422,7 +1422,7 @@ export async function search(store: Store, q: string, scope?: ProjectScope): Pro
   try {
     ids = await searchItemIds(store, q, { allowedProjects: scope?.ids });
   } catch {
-    // The query text is echoed because the CLIENT wrote it; nothing about the store leaks through here.
+
     throw new ApiFault("invalid_request", 400, `invalid search query: ${q}`);
   }
   const focusProject = await getFocusProject(store);
@@ -1441,8 +1441,8 @@ export async function status(store: Store): Promise<StatusResponse> {
 
 export async function agents(store: Store, includeExpired: boolean): Promise<AgentsResponse> {
   const rows = await listAgents(store, { includeExpired });
-  // "Where does this agent live?" is what you ask when something dies (#125), so the row carries its own
-  // launcher, else its launching spinoff's -- the same composition `ob agents` renders.
+
+
   const fromSpinoff = await agentLauncherMap(store);
   return { agents: rows.map((r) => ({ ...r, launcher: effectiveLauncher(r, fromSpinoff.get(r.id)) })) };
 }
@@ -1450,10 +1450,10 @@ export async function agents(store: Store, includeExpired: boolean): Promise<Age
 export async function agent(store: Store, req: AgentRequest): Promise<AgentResponse> {
   if (req.action === "heartbeat") {
     const found = await heartbeatAgent(store, req.id);
-    // A long build must not expire its own ticket/worktree lease (#97), so the heartbeat refreshes both
-    // the row and every lease this holder has -- exactly what `ob agent heartbeat` does.
+
+
     if (!found) throw new ApiFault("not_found", 404, `no agent '${req.id}'`);
-    // an expired lease is never revived: it is acquired afresh, and the caller is told (OB-1922)
+
     const { reacquired } = await heartbeatLeasesByHolder(store, req.id);
     const row = await getAgent(store, req.id);
     return {
@@ -1463,12 +1463,12 @@ export async function agent(store: Store, req: AgentRequest): Promise<AgentRespo
       released: [],
       kept: [],
       reacquired_leases: reacquired,
-      // OS-110: the row's ticket:/worktree: keys another session now holds live
+
       lost_leases: (await lostLeasesOf(store, row!)).map(({ resource, holder, since }) => ({ resource, holder, since })),
     };
   }
   if (req.action === "set-run") {
-    // OB-1923: the mirror's write. Update-only: a missing row is `found: false`, never a new row.
+
     const found = await setAgentRun(store, req.id, req.run!);
     return { agent: found ? await getAgent(store, req.id) : null, found, ticket_lease: null, released: [], kept: [] };
   }
@@ -1478,9 +1478,9 @@ export async function agent(store: Store, req: AgentRequest): Promise<AgentRespo
   }
   const ttlS = req.ttl_s ?? DEFAULT_AGENT_TTL_S;
   const existingAgent = await getAgent(store, req.id);
-  // The RECORDED ticket beats nothing being passed: the heartbeat form of register must refresh the same
-  // ticket lease it already holds, not drop it.
-  // OB-1991: a trial's leg b builder names the plain ticket; it registers on `<ref>-b`.
+
+
+
   const ticket = await legTicketFor(store, req.id, req.ticket ?? existingAgent?.ticket ?? null);
   let ticketLease: string | null;
   try {
@@ -1492,8 +1492,8 @@ export async function agent(store: Store, req: AgentRequest): Promise<AgentRespo
       noLease: req.no_lease === true,
     });
   } catch (e) {
-    // A live foreign holder is a REFUSAL, not a server error: another session is on that ticket, and the
-    // client must show the holder rather than retry.
+
+
     throw new ApiFault("refused", 409, e instanceof AppError ? e.message : String(e));
   }
   const row = await registerAgent(store, {
@@ -1501,10 +1501,10 @@ export async function agent(store: Store, req: AgentRequest): Promise<AgentRespo
     ticket,
     worktree: req.worktree ?? null,
     branch: req.branch ?? null,
-    // 1189: no status means the agent's own default on a NEW row and "leave it alone" on an existing one —
-    // the same rule as `ob agent register`, which is what this endpoint IS over the wire. A register that
-    // carries a `run` claims no workflow word, so a NEW row reads '-' beside its run. (The mirror itself
-    // writes through `set-run` since OB-1923, which never creates a row.)
+
+
+
+
     status: req.status ?? (existingAgent || req.run != null ? null : DEFAULT_AGENT_STATUS),
     run: req.run ?? null,
     note: req.note ?? null,
@@ -1545,8 +1545,8 @@ export async function sweepLeases(store: Store): Promise<SweepLeasesResponse> {
 
 export async function acquire(store: Store, req: AcquireLeaseRequest): Promise<AcquireLeaseResponse> {
   if (req.heartbeat) {
-    // OB-1922: a heartbeat on the caller's own EXPIRED lease is refused (LeaseExpiredError), not revived.
-    // `recorded` then names the caller with `expired: true`, which is how the client tells it apart.
+
+
     let beat = false;
     let expired = false;
     try {
@@ -1555,8 +1555,8 @@ export async function acquire(store: Store, req: AcquireLeaseRequest): Promise<A
       if (!(err instanceof LeaseExpiredError)) throw err;
       expired = true;
     }
-    // A heartbeat REFUSES to create a hold: `ob lease heartbeat` on a lease you do not hold must say so,
-    // not silently take it. That distinction is why this is a flag on acquire rather than a second verb.
+
+
     return {
       resource: req.resource,
       ok: beat,
@@ -1575,26 +1575,26 @@ export async function release(
   holder: string,
   force: boolean,
 ): Promise<ReleaseLeaseResponse> {
-  // Read the row BEFORE the release, because a successful release deletes it and there would be nothing
-  // left to name. `recorded` (353) is what lets a refusal say WHY: "held by <holder>, not you ... re-run
-  // as it with --holder <holder>", which is the sentence that stops someone reaching for --force. From
-  // `released: false` alone the client can only say it did nothing, and that reads like a bug.
+
+
+
+
   const before = await recordedHold(store, resource);
   const released = await releaseLease(store, resource, holder, force);
-  // After a real release the row is gone, and reporting a hold that no longer exists would be a lie in
-  // the one direction that matters: it would look like the lease is still someone's.
+
+
   return { resource, released, recorded: released ? null : before };
 }
 
-// --- secrets (357) ------------------------------------------------------------------------------------
-//
-// Decryption happens HERE, against the master key on this host, and the master key is the one thing that
-// does not move. These handlers are the only ones in this file that ever hold a plaintext value, and each
-// of them holds it for exactly as long as it takes to put it in a response or in the store.
-//
-// `secretDeps` exists so a test can drive the whole path with an in-memory master key: the real provider
-// shells out to the macOS Keychain, which a test run refuses outright (`realKeychainBlocked`), and a
-// handler that could only be exercised with a real key would not be exercised at all.
+
+
+
+
+
+
+
+
+
 
 export interface SecretDeps {
   masterKey?: MasterKey;
@@ -1647,12 +1647,12 @@ export async function readSecret(
   try {
     value = await getSecret(store, req.name, keyOf(deps).get());
   } catch (e) {
-    // A decrypt failure is GCM authentication or a missing master key; neither carries plaintext, and the
-    // message names the store's own problem so the caller knows it is not their token that is wrong.
+
+
     throw new ApiFault("internal", 500, `could not decrypt secret '${req.name}': ${(e as Error).message}`);
   }
-  // The same refusal `ob secret get` makes locally, so the sentence a human reads is the same one whether
-  // ob reached the store directly or over HTTP.
+
+
   if (value === null) throw new ApiFault("not_found", 404, `no secret \`${req.name}\` in the store`);
   return { name: req.name, value };
 }
@@ -1669,8 +1669,8 @@ export async function setSecretValue(
     rethrowRedacted(e, req.value);
   }
   await clearCredentialCheck(store, req.name);
-  // Read the age back rather than reporting `nowIso()`: the caller gets the row that is actually stored,
-  // which is what makes `ob secret list` afterwards agree with what this said.
+
+
   const row = (await listSecrets(store)).find((r) => r.name === req.name);
   if (!row) throw new ApiFault("internal", 500, `secret '${req.name}' was written but did not read back`);
   return { name: req.name, set: true, updated_at: row.updated_at };
@@ -1687,12 +1687,12 @@ export async function removeSecretByName(
   return { name: req.name, removed };
 }
 
-// --- project secrets --------------------------------------------------------------------------------
-//
-// A shared project's secrets (project-secrets.ts holds the lifecycle). Each handler resolves the project by
-// id or name, answering the unknown-project 404 for a missing one, the same sentence a scoped token gets for
-// a project outside its grant. Every read and every change writes one audit event naming the project, the
-// secret, the version and who did it. The value is never in an event, a list or an error message.
+
+
+
+
+
+
 
 /** The clock the lifecycle reads, injectable so a test moves past the 24-hour window without sleeping. */
 export interface ProjectSecretDeps {
@@ -1713,8 +1713,8 @@ async function recordProjectSecretEvent(
   at: number,
   e: { project: string; name: string; version: number | null; actor: string },
 ): Promise<void> {
-  // A plain insert, not recordEventFor: that one drops a row matching an earlier one (its re-sync idempotency),
-  // and two reads of the same version by the same user in the same millisecond are still two reads.
+
+
   await store.q.insert(store.t.event).values({
     ts: new Date(at).toISOString(),
     source: PROJECT_SECRET_EVENT_SOURCE,
@@ -1810,16 +1810,16 @@ export async function projectSecretRemove(
   return { project: p.name, name: req.name, removed };
 }
 
-// --- the spinoff queue (360) --------------------------------------------------------------------------
-//
-// The DATA half of `ob spinoff`, and nothing else. No handler here writes a file, probes a process table,
-// creates a worktree or opens a tab: those are the client's, on the machine that has them.
-//
-// Every one of these calls the same function the local command calls -- `enqueueSpinoff`,
-// `claimSpinoffRow`, `stampSpinoff`, `landSpinoff`, `reclaimSpinoffs` -- so the queue has one set of
-// semantics whether `ob` reached the store directly or over HTTP. That is what keeps ob 308's atomic claim
-// intact: the conditional `UPDATE ... WHERE status='pending' RETURNING *` is still one statement in one
-// place, and it is the database, not the client, that decides which of two drains gets the row.
+
+
+
+
+
+
+
+
+
+
 
 export async function spinoffConfig(store: Store): Promise<SpinoffConfigResponse> {
   const cfg = await readSpinoffLaunchConfig(store);
@@ -1841,11 +1841,11 @@ export async function spinoffLive(store: Store): Promise<SpinoffLive> {
 }
 
 export async function spinoffs(store: Store, query: SpinoffsQuery): Promise<SpinoffsResponse> {
-  // 1513: either spelling filters (a newer client may send `building`); an unknown value passes through
-  // unchanged and so matches no row, exactly as before.
+
+
   const status = query.status === undefined ? undefined : (toStoredSpinoffStatus(query.status) ?? query.status);
   const spinoffs = await listSpinoffs(store, status);
-  // Only the host can disambiguate a legacy dispatch number from a different item's id.
+
   for (const row of spinoffs) {
     if (!row.item_id && (row.status === "launched" || row.status === "ready-for-gate")) {
       row.item_id = await ticketItemIdFor(store, row.ticket_ref);
@@ -1899,37 +1899,37 @@ export async function spinoffOverlap(store: Store, req: SpinoffOverlapRequest): 
 
 /** `opts.dispatchedBy` is the scoped token user the server read off the request, never a body field; null is the owner. */
 export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { dispatchedBy: string | null } = { dispatchedBy: null }): Promise<EnqueueSpinoffResponse> {
-  // OB-2230: one flake fix on the whole machine. The slot lives here, so a held one refuses here, before the row.
+
   const flake = await refuseHeldFlakeSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.no_flake_slot, req.host ?? null);
-  // One regular builder per repo, refused here before the row. Leg b of a trial is exempt: leg a holds the slot for the pair.
+
   const repoSlot = req.trial_leg === "b" ? null : await refuseHeldRepoSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.parallel);
-  // OB-1825: the gate runs here, on the host with the store, so an old client cannot skip it.
-  // OS-134: a paused or archived project's ticket refuses here, before the row, unless --allow-paused.
+
+
   const paused = await refusePausedProject(store, req.ticket_ref, req.allow_paused);
   const warning = await refuseUncheckedDispatch(store, req.ticket_ref, { noCheck: req.no_check, actor: req.actor });
   const { row, deduped, collision, urgent, raisedFrom } = await enqueueSpinoff(store, {
     ticketRef: req.ticket_ref,
-    // Recorded VERBATIM. The client resolved it to a slug against its own checkouts (217); re-resolving it
-    // here would go looking for the owner's checkouts on a host that has none of them.
+
+
     repo: req.repo,
     branch: req.branch,
     worktree: req.worktree ?? undefined,
     mode: req.mode,
-    // OB-2230: a flake ticket's builder is told to test inside flake-box; the client said whether it has one.
+
     brief: flake ? withFlakeBoxBrief(req.brief, req.flake_box ?? true, await listFlakeHolds(store)) : req.brief,
-    // server.ts validated it against LAUNCHER_NAMES before this was called, the same way the CLI rejects
-    // an unknown `--launcher` up front rather than falling back to a launcher nobody asked for (#135).
+
+
     launcher: (req.launcher ?? null) as LauncherName | null,
-    // server.ts validated it against SPINOFF_TIERS (1480).
+
     tier: (req.tier ?? null) as SpinoffTier | null,
-    // OS-177: server.ts validated it as 1-10. It wins over `tier`; a tier-only client still routes by the tier's alias.
+
     complexity: req.complexity ?? undefined,
-    // server.ts validated it against SPINOFF_EFFORTS (OB-1815).
+
     effort: (req.effort ?? null) as SpinoffEffort | null,
     decision: { note: req.note, actor: req.actor },
     trialLeg: (req.trial_leg ?? null) as "a" | "b" | null,
     trialModel: req.trial_model ?? null,
-    model: req.model ?? null, // OS-132
+    model: req.model ?? null,
     dispatchedBy: opts.dispatchedBy,
     dispatcherThreadId: req.dispatcher_thread_id ?? null,
     baseSha: req.base_sha ?? undefined,
@@ -1938,7 +1938,7 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { 
   if (flake && req.no_flake_slot) await recordNoFlakeSlot(store, row, req.no_flake_slot, req.actor);
   if (repoSlot && req.parallel) await recordParallel(store, row, req.parallel, req.actor);
   if (paused && req.allow_paused) await recordAllowPaused(store, row, paused, req.allow_paused, req.actor);
-  // OS-108: the client checked the critical-only line (the usage cache is on its machine); the override goes on the trail here.
+
   if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
   if (req.no_pace?.trim()) await recordNoPace(store, row.ticket_ref, req.no_pace, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
   return { row, deduped, collision, warning, urgent, raised_from: raisedFrom, flake };
@@ -1964,14 +1964,14 @@ export async function spinoffLaunchable(store: Store, req: LaunchableRequest): P
       row,
       tags: await spinoffTicketTagsFor(store, row.ticket_ref, row.item_id),
       hold: hold ? { resource: hold.resource, holder: hold.holder } : null,
-      // The thread's name (1143): read HERE, where the item lives, because the launch (and so the title)
-      // happens on the client. Same one-lookup-per-row shape as the tags beside it, and the same identity
-      // (1163): the row's recorded item, so a hand-charted ticket is named by its mirror and not the
-      // wayfinder number its branch is named after.
+
+
+
+
       ticket_title: await ticketTitleFor(store, row.ticket_ref, row.item_id),
       raised_from: null,
       urgent: !row.trial_leg && !row.trial_model && (await itemIsUrgent(store, await rowItemId(store, row))),
-      paused: await pausedRowReason(store, row), // OS-134
+      paused: await pausedRowReason(store, row),
     });
   }
   return {
@@ -2046,18 +2046,18 @@ export async function spinoffReclaim(store: Store): Promise<ReclaimSpinoffsRespo
 export async function spinoffReady(store: Store, req: ReadySpinoffRequest): Promise<ReadySpinoffResponse> {
   const ref = req.id != null ? String(req.id) : req.ticket_ref?.trim();
   if (!ref) throw new ApiFault("invalid_request", 400, "give 'id' or 'ticket_ref'");
-  // 1552: the builder's tier-fit rating is validated BEFORE anything is looked up or stamped, and OUTSIDE the
-  // try so its UsageError reaches the route's own UsageError → 400 mapping instead of becoming a 409.
+
+
   const tierFit = tierFitOf(req.tier_fit, req.tier_fit_why);
   try {
     const found = await findSpinoffForReady(store, { ref });
-    // OB-1920: the same worktree checks the CLI handoff runs (dirty worktree, or a spike's commits), from the
-    // one shared function. A worktree this host does not have is not a refusal: the client checked it.
+
+
     const branch = req.branch?.trim() || null;
     assertHandoffWorktree(branch ? { ...found, branch } : found, isSpikeTagged(await spinoffTicketTagsFor(store, found.ticket_ref, found.item_id)));
-    // 1133: read the builder's own readying note BEFORE the stamp, which rewrites that row's note to
-    // "handed-off: the sentinel gates it". Done HERE rather than on the client so the read and
-    // the overwrite cannot drift apart across two processes — the readying note is composed from this.
+
+
+
     const builderNote = (await getAgent(store, builderIdOf(found)))?.note ?? null;
     const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor, pr_urls: req.pr_urls }, tierFit, branch, req.owner_yes ? "given" : null);
     return { ...result, builder_note: builderNote };
@@ -2194,7 +2194,7 @@ export async function spinoffCleanupGuard(
   };
 }
 
-// --- creds (357) --------------------------------------------------------------------------------------
+
 
 export interface CredsDeps {
   probes?: Probes;
@@ -2234,7 +2234,7 @@ export async function credsCheck(
   return { checks };
 }
 
-// --- 416: already-servable commands -------------------------------------------------------------------
+
 
 import {
   addConflict,
@@ -2320,7 +2320,7 @@ export async function projectCreate(store: Store, req: ProjectCreateRequest): Pr
       try {
         return await registerProject(store, { name: req.name, kind: req.kind as Kind, team, remote: req.remote ?? null, key: req.key ?? null, icon, displayName });
       } catch (e) {
-        // An unknown team is a usage error (400, exit 2 on the client), not `teamFault`'s 404.
+
         if (e instanceof UsageError) throw new ApiFault("invalid_request", 400, e.message);
         if (e instanceof AppError && !(e instanceof ProjectKeyError)) throw new ApiFault("refused", 409, e.message);
         throw e;
@@ -2365,7 +2365,7 @@ export async function projectRemove(store: Store, name: string, force: boolean):
   return { project: res.project };
 }
 
-// --- OB-2255: teams ------------------------------------------------------------------------------------
+
 
 export async function teams(store: Store): Promise<TeamsResponse> {
   return { teams: await listTeamViews(store) };
@@ -2434,7 +2434,7 @@ export async function teamRemove(store: Store, name: string, force: boolean): Pr
   return { team: res.team, members: res.members, threads: res.threads };
 }
 
-// --- role runs (`ob role`) -----------------------------------------------------------------------------
+
 
 export async function roleRunsOpen(store: Store, name: string, role: string | null): Promise<RoleRunsResponse> {
   return { runs: await teamFault(async () => openRoleRuns(store, name, role === null ? undefined : parseTeamRole(role, "'role'"))) };
@@ -2460,7 +2460,7 @@ export async function roleRunUpdate(store: Store, name: string, id: number, req:
   };
 }
 
-// --- a role's start brief and successor note (`ob role brief`, `ob role note`, OS-55) ----------------------
+
 
 export function dependencyReleases(store: Store, name: string) {
   return teamFault(() => reconcileDependencyReleases(store, name));
@@ -2490,7 +2490,7 @@ export async function roleNoteShown(store: Store, name: string, runId: number): 
   return { ok: true };
 }
 
-// --- a role's planned next steps (`ob role next`) -----------------------------------------------------------
+
 
 export async function roleActivity(store: Store, name: string): Promise<RoleActivityResponse> {
   return teamFault(() => architectActivity(store, name));
@@ -2521,7 +2521,7 @@ export async function roleStepUpdate(store: Store, name: string, id: number, req
   };
 }
 
-// --- a team role's inbox (`ob send`, `ob inbox`) ---------------------------------------------------------
+
 
 export async function roleMessageSend(store: Store, name: string, req: RoleMessageRequest): Promise<RoleMessageResponse> {
   const kind = req.kind ?? "message";
@@ -2621,7 +2621,7 @@ export async function alertsAck(store: Store, req: AlertAckRequest): Promise<Ale
   return { acked: req.key, alerts: alerts ?? [] };
 }
 
-// A UsageError from these (a bad project, an empty title, a non-reference id) is answered 400 by the server.
+
 export async function docsList(store: Store, project?: string): Promise<DocsResponse> {
   return { docs: await docList(store, project) };
 }
@@ -2804,7 +2804,7 @@ export async function slackUnread(store: Store, query: SlackUnreadQuery): Promis
   return { messages: await recentSlackMessages(store, limit) };
 }
 
-// --- 456: remaining DATA commands ---------------------------------------------------------------------
+
 
 import {
   addPersonFor,
@@ -2815,9 +2815,9 @@ import {
   rmPersonFor,
   setPersonFor,
 } from "../commands/person.ts";
-// OB-2271: the tournament store's core. The API calls it, never a second implementation.
+
 import { addTournament, listTournaments, pickTournament, recordMatch, setCandidate, showTournament } from "../tournament.ts";
-// OB-2097: the overnight log's core. The API calls it, never a second implementation.
+
 import { addSummaryLine, backfillImportedDates, decide, listRuns, showNight, startRun } from "../overnight.ts";
 import { syncGithub } from "../ingest/github.ts";
 import { rankClasses, scopeFromPr } from "../commands/reviewmiss.ts";
@@ -2947,9 +2947,9 @@ export async function whoisLookup(store: Store, handle: string): Promise<WhoisRe
   return { person: redactPerson(p) };
 }
 
-// --- OB-2271: persona tournaments ----------------------------------------------------------------------
-// Thin: every rule (the match file contract, the refusals, the finalists) lives in tournament.ts, so a refusal
-// reads the same over HTTP as it does locally.
+
+
+
 
 export async function tournamentList(store: Store, query: { repo?: string | undefined }): Promise<TournamentListResponse> {
   return { tournaments: await listTournaments(store, query) };
@@ -2975,8 +2975,8 @@ export async function tournamentPick(store: Store, id: number, req: TournamentPi
   return { tournament: await pickTournament(store, id, req.candidate, req.note ?? null) };
 }
 
-// --- OB-2097: the overnight decision log ---------------------------------------------------------------
-// Thin: every rule (the template, the sections, a night needs its run doc) lives in overnight.ts.
+
+
 
 export async function overnightStart(store: Store, req: OvernightStartRequest): Promise<OvernightStartResponse> {
   return startRun(store, req);
@@ -3061,7 +3061,7 @@ export async function testUserCreate(
   if (!req.label.trim()) throw new ApiFault("invalid_request", 400, "'label' is required");
   if (!req.value.trim()) throw new ApiFault("invalid_request", 400, "'value' is required");
   try {
-    // Resolve the key before the row exists, so a refused key leaves no orphan row (OB-1911).
+
     const key = (await writeKeyOf(deps, store)).get();
     const user = await addTestUserFor(store, {
       label: req.label,
@@ -3100,7 +3100,7 @@ export async function testUserCheck(store: Store, req: TestUserCheckRequest): Pr
   return { label: user.label, secret_ref: ref, secret_present };
 }
 
-// --- the rest of `ob whatsapp` (OB-1809) ----------------------------------------------------------------
+
 
 /** The seam a WhatsApp send reaches outside the process through; tests inject it. */
 export interface WhatsappSendDeps {
@@ -3135,9 +3135,9 @@ export async function whatsappSend(store: Store, req: WhatsappSendRequest, deps:
         throw new ApiFault("invalid_request", 400, "'file.name' must be a plain file name");
       }
       if (!BASE64_RE.test(data_base64)) throw new ApiFault("invalid_request", 400, "'file.data_base64' is not base64");
-      // Under a private directory, for the bridge to read during the send: it runs as this same user, and it
-      // takes a path rather than bytes. Described again here, so the allow-list holds for any caller.
-      // The bridge refuses a path outside its media roots, so the directory is made in its outbox.
+
+
+
       const outbox = expandHome(await settingFor(store, "whatsapp_outbox_dir"));
       mkdirSync(outbox, { recursive: true, mode: 0o700 });
       dir = mkdtempSync(join(outbox, "ob-whatsapp-send-"));
@@ -3147,8 +3147,8 @@ export async function whatsappSend(store: Store, req: WhatsappSendRequest, deps:
     }
     return await sendWhatsapp(store, { to: req.to, body: req.body, ...(file !== undefined && { file }), confirm: true, resend: req.resend === true, ...(deps.fetch !== undefined && { fetch: deps.fetch }) });
   } catch (e) {
-    if (e instanceof SendMaybeAlreadyGone) throw new ApiFault("refused", 409, e.message); // OB-1909: check the chat, or --resend
-    if (e instanceof BridgeOutcomeUnknown) throw new ApiFault("internal", 502, e.message); // the client says it may have gone
+    if (e instanceof SendMaybeAlreadyGone) throw new ApiFault("refused", 409, e.message);
+    if (e instanceof BridgeOutcomeUnknown) throw new ApiFault("internal", 502, e.message);
     throw e;
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -3173,9 +3173,9 @@ export async function syncRun(store: Store, req: SyncRequest = {}): Promise<Sync
   return { github: await syncGithub(store, opts) };
 }
 
-// --- OB-2276: GitHub webhooks, `ob ci main`, `ob github hooks` ------------------------------------------------
-// Thin: every rule (the signature, told once, the recovery, the hook plan) lives in ci-main.ts. The REST client is
-// built from the `github` secret on this host only when a call needs it; a note goes straight to the sentinel's inbox.
+
+
+
 import {
   ciMainList,
   ciMainNotify,
@@ -3235,7 +3235,7 @@ export async function githubHooksApply(store: Store, secrets: SecretDeps | undef
   return { rows: await hooksApply(store, lazyGithubRest(store, secrets), secret), dry_run: false };
 }
 
-// --- scheduled jobs (`ob schedule`, OS-310) --------------------------------------------------------------
+
 
 /** An invalid schedule or input is a 400 that wrote nothing; an unknown job or team a 404; any other refusal a 409. */
 async function scheduleFault<T>(run: () => Promise<T>): Promise<T> {
@@ -3287,8 +3287,8 @@ export async function scheduleRunFinish(store: Store, runId: number, req: Schedu
   return { run: await scheduleFault(() => finishScheduledJobRun(store, runId, req)) };
 }
 
-// --- The good-night lock ------------------------------------------------------------------------------------
-// Thin: every rule (an earlier end is refused, an early end needs a why) lives in night.ts. The server's clock is now.
+
+
 
 export async function night(store: Store): Promise<NightResponse> {
   return readNightLock(store);
@@ -3302,8 +3302,8 @@ export async function nightEnd(store: Store, req: NightEndRequest): Promise<Nigh
   return endNight(store, { why: req.why ?? null, project: req.project ?? null });
 }
 
-// --- Machine holds for flake work ---------------------------------------------------------------------------
-// Thin: every rule lives in flake-hold.ts.
+
+
 
 export async function flakeHolds(store: Store): Promise<FlakeHoldsResponse> {
   return { holds: await listFlakeHolds(store) };

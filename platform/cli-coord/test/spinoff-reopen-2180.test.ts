@@ -1,6 +1,6 @@
-// OB-2180: `ob spinoff reopen <row> --note '<why>'` puts a row that was marked landed by mistake back to
-// building. Refused for a row that is not landed, and for one whose work is on main (a landing commit naming
-// its ticket since base_sha). A real git repo stands in for the checkout; the database is a temp file.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -134,7 +134,7 @@ describe("ob spinoff reopen (OB-2180)", () => {
   test("an API client checks git here, reads a ticket the host does not know as not done, and asks the host to move the row", async () => {
     const t = await setup("merged");
     const stored = t.db.query("SELECT * FROM spinoff WHERE id = ?").get(t.rowId) as Record<string, unknown>;
-    const external = { ...stored, ticket_ref: "HC-9", item_id: null }; // a ticket with no item on the host
+    const external = { ...stored, ticket_ref: "HC-9", item_id: null };
     const BASE = "https://ob.example.test";
     const sent: Array<{ key: string; body: Record<string, unknown> }> = [];
     const transport: ApiTransport = async (req: ApiRequest) => {

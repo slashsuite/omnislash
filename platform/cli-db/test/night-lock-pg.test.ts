@@ -1,5 +1,5 @@
-// The good-night lock on Postgres: migration 0009_night_lock applies, and start, read and end behave as on SQLite.
-// Real local cluster over a unix socket (the ob 325 harness), no network, no live DB.
+
+
 import { expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { queryItems } from "../../../apps/cli/src/items.ts";

@@ -1,17 +1,17 @@
-// ob 337 pass 4 — `ob log` (the standup journal) on both engines, over the same sequence.
-//
-// The event store is where two of the migration's silent differences meet at once:
-//
-//   * the idempotency probe compared payloads with IFNULL, which is a SQLite builtin Postgres does not
-//     have. On Postgres that is an error, not a wrong answer -- but the shape it guards (record the same
-//     event twice, get one row) is the thing worth proving rather than the spelling;
-//   * the read orders by `ts`. `ts` is NOT NULL on both engines, so a DESC ordering here cannot meet the
-//     NULLS-first (Postgres) vs NULLS-last (SQLite) split. Ties CAN differ, so `id` breaks them, and
-//     three entries written at the same timestamp is exactly the case that proves it.
-//
-// Neither of those throws when it is wrong, so the only way to see them is to run the same sequence on
-// both engines and diff the results. The Postgres side is the ob 325 harness: a real embedded cluster
-// over a unix socket, no network and no live database.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,23 +39,23 @@ async function exercise(store: Store): Promise<Record<string, unknown>> {
   out.since = (await listJournal(store, { since: "2026-08-17T00:00:00Z" })).map((e) => e.text);
   out.until = (await listJournal(store, { until: "2026-08-16T23:59:59Z" })).map((e) => e.text);
 
-  // Idempotency: the same event recorded twice is ONE row. This is the IFNULL-vs-COALESCE path.
+
   await recordEventFor(store, { ts: "2026-08-18T09:00:00Z", source: "journal", type: "comment", payload: { text: "twice", about: null } });
   await recordEventFor(store, { ts: "2026-08-18T09:00:00Z", source: "journal", type: "comment", payload: { text: "twice", about: null } });
   out.afterDuplicate = (await listJournal(store, { since: "2026-08-18T00:00:00Z" })).map((e) => e.text);
 
-  // A null payload on both sides of the probe -- the other half of the COALESCE.
+
   await recordEventFor(store, { ts: "2026-08-18T10:00:00Z", source: "journal", type: "comment" });
   await recordEventFor(store, { ts: "2026-08-18T10:00:00Z", source: "journal", type: "comment" });
   out.afterNullPayload = (await listJournal(store, { since: "2026-08-18T09:30:00Z" })).length;
 
-  // Three entries at the SAME timestamp: `ts` alone leaves the order to the plan, so `id` breaks it.
+
   for (const text of ["tie a", "tie b", "tie c"]) {
     await recordEventFor(store, { ts: "2026-08-19T09:00:00Z", source: "journal", type: "comment", itemId: id, payload: { text, about: null } });
   }
   out.ties = (await listJournal(store, { since: "2026-08-19T00:00:00Z" })).map((e) => e.text);
-  // eventsForItemFor is the DESC ordering, which is where a NULLS difference would land if `ts` were
-  // nullable. It is not, on either engine -- this pins the tie-break instead.
+
+
   out.itemTrail = (await eventsForItemFor(store, id)).map((r) => r.ts);
 
   return out;
@@ -81,7 +81,7 @@ describe("ob 337 pass 4: the standup journal agrees across the two engines", () 
           expect({ [key]: fromPg[key] }).toEqual({ [key]: fromSqlite[key] });
         }
 
-        // Absolute anchors, so a bug that broke BOTH engines identically still fails here.
+
         expect(fromSqlite.ordered).toEqual(["kudos", "suggestion", "comment"]);
         expect(fromSqlite.byType).toEqual(["unblocked me on the cutover"]);
         expect(fromSqlite.since).toEqual(["gate it twice"]);

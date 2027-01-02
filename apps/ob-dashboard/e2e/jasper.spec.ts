@@ -5,8 +5,8 @@ import { BASE_URL } from "./world.ts";
 
 test("signed-in Jasper hydrates and saves a new request by POST", async ({ page, context }, testInfo) => {
   await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
-  // TanStack deletes $_TSR as soon as hydration and streaming both finish.
-  // Retain the original object so we can check its flag after the React effect runs.
+
+
   await page.addInitScript(() => {
     Object.defineProperty(window, "$_TSR", {
       configurable: true,

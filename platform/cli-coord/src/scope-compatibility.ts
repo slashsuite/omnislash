@@ -14,7 +14,7 @@ export interface ScopeGraph {
 }
 
 function normalize(input: BuildScope, graph: ScopeGraph) {
-  // Recompute the union even for wire data. Never trust a cached writes list alone.
+
   let scope: BuildScope;
   try {
     scope = projectScope(input.planner, input.checker);

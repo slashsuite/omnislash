@@ -1,6 +1,6 @@
-// Every project belongs to a team: project add needs --team, an existing name keeps its team, ob add never
-// registers a project, team move/leave/rm keep every project in a team, and `ob t3 doctor` names a project in no team.
-// The local half runs on a throwaway SQLite store; the API half sends the CLI's requests through the real server.
+
+
+
 import { ensureTracker } from "../../../apps/cli/src/scoping-plan.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -60,7 +60,7 @@ async function teamsStage(run: (a: string[]) => Promise<{ out: string }>): Promi
   return stage!;
 }
 
-// T3 is unreachable in every doctor test: nothing listens on port 1.
+
 let prevT3: string | undefined;
 beforeEach(() => {
   prevT3 = process.env.T3_BASE_URL;
@@ -189,7 +189,7 @@ describe("teams over the API", () => {
     });
   });
 
-  // Over the API the server refuses the unknown project with 400 before any insert, and the client exits 2.
+
   test("ob add with an unknown --project exits 2 naming project add and registers nothing", async () => {
     await withApi(async (deps) => {
       const run = (args: string[]) => runCli(freshDbPath(), args, deps);

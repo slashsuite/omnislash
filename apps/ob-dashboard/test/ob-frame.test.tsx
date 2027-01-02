@@ -105,7 +105,7 @@ describe("ObFrame nav (OS-24)", () => {
       "/schedules?team=slash",
     ]);
     expect(links.filter((l) => l.current).map((l) => l.label)).toEqual(["Queue"]);
-    // Brand link and AlertBell link preserve ?team= as well.
+
     expect(html).toContain('href="/?team=slash"');
     expect(html).toMatch(/<a[^>]*href="\/alerts\?team=slash"[^>]*aria-label="No alerts"|<a[^>]*aria-label="No alerts"[^>]*href="\/alerts\?team=slash"/);
   });
@@ -115,7 +115,7 @@ describe("ObFrame nav (OS-24)", () => {
     expect(bare.options.find((o) => o.selected)?.value).toBe("");
     const unknownHtml = await header("/?team=nonexistent", GROUPS);
     expect(teamSelect(unknownHtml).options.find((o) => o.selected)?.value).toBe("");
-    // The links drop a team that matches no group, so the header and the pages agree.
+
     expect(navLinks(unknownHtml).every((l) => !l.href.includes("team="))).toBe(true);
     expect(unknownHtml).not.toContain("team=nonexistent");
   });

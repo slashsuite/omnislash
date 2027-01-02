@@ -3,9 +3,9 @@ import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { CrossSiteRequestError } from "../src/server/same-origin.ts";
 import * as writes from "../src/server/writes.ts";
 
-// OB-2204: every guarded write refuses a cross-site POST before it opens the store, so it cannot write.
-// The store getter records whether it was called: refused means never called. A same-origin request
-// does reach it (the getter then throws a sentinel, so no real store is ever opened here).
+
+
+
 
 const URL_ = "https://ob.example.test/_serverFn/write";
 const crossSite = () => new Request(URL_, { method: "POST", headers: { "sec-fetch-site": "cross-site" } });
@@ -65,9 +65,9 @@ for (const [name, call] of Object.entries(WRAPPERS)) {
   });
 }
 
-// OS-312: a scheduled job may run a shell command, so its writes also refuse plain HTTP to a host that is not this
-// machine, before the store is opened; loopback over HTTP gets through.
-// OS-315: each of the four, so a wrapper that skipped the gate (and still checked the origin) fails here.
+
+
+
 for (const name of ["pauseSchedule", "resumeSchedule", "runScheduleNow", "deleteSchedule"]) {
   describe(`${name} over the network`, () => {
     test("plain HTTP to a LAN host is refused with a reason, and the store is never opened", async () => {

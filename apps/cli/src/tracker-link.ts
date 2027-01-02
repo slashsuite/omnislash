@@ -14,25 +14,25 @@ import { AppError, UsageError } from "./errors.ts";
 import { closeIssue, deriveBranch, reopenIssue, type IssueStateChange } from "./github-issues.ts";
 import { fetchIssuesLive, type GithubIssue, type IssueFetcher } from "./wayfinder.ts";
 
-// 77: the two trackers, kept in sync.
-//
-// Work here is tracked in TWO numberings: ob item ids and GitHub issues on `wayfinder_repo`. Landing a
-// change used to close whichever numbering the session happened to be holding, so the other side stayed
-// open (ob 55 landed as `Merge ob 55` while gh#110 stayed "to do", and a whole builder run was spent
-// re-verifying finished work). The #97 leases only stop two sessions working one ticket AT THE SAME
-// TIME; they say nothing about a ticket that is ALREADY finished. This module is that missing half:
-//   - the LINK between an ob item and its GitHub issue (read/write/lookup),
-//   - the "is this already on `main`?" check that stands in for remembering,
-//   - the drift + candidate-pair heuristics behind `ob issue reconcile` / `ob issue drift`.
-//
-// The link is NOT a new table. `ob add --issue` already stores the issue URL in `linear_ref.url` (with
-// `linear_id` NULL, since a GitHub URL carries no CUE-### id), which is what `ob show` renders. Reusing
-// that row keeps one place to look and needs NO migration.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const ISSUE_URL_RE = /^https?:\/\/(?:www\.)?github\.com\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)\/?$/i;
 
 export interface IssueRef {
-  repo: string; // owner/name
+  repo: string;
   number: number;
 }
 
@@ -67,7 +67,7 @@ export function sameRepo(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
-// --- the link, stored in linear_ref.url -------------------------------------
+
 
 export interface IssueLink extends IssueRef {
   url: string;
@@ -280,7 +280,7 @@ export async function trackerRepo(db: Database | Store): Promise<string> {
   return settingFor(db, "wayfinder_repo");
 }
 
-// --- landing closes BOTH trackers ------------------------------------------
+
 
 export type SyncSkipReason = "no-link" | "flag" | "foreign-repo" | "dry-run";
 
@@ -312,10 +312,10 @@ export async function syncIssueState(
   const link = await getIssueLink(db, itemId);
   if (!link) return { link: null, skipped: "no-link", change: null, error: null };
   if (opts.skip) return { link, skipped: "flag", change: null, error: null };
-  // EVERYTHING after this point is inside the try, including reading `wayfinder_repo`: by here the local
-  // close has already happened, so any throw must come back as an `error` the caller reports. A throw
-  // escaping to `run()` would exit 1 having printed nothing on stdout, which is the "we always report the
-  // drift" contract failing in exactly the machine-readable mode that relies on it.
+
+
+
+
   try {
     if (!sameRepo(link.repo, await trackerRepo(db))) {
       return { link, skipped: "foreign-repo", change: null, error: null };
@@ -331,10 +331,10 @@ export async function syncIssueState(
   }
 }
 
-// --- "is it already on main?" ----------------------------------------------
-//
-// No network: every signal below is local git state or the local spinoff table. An architect asking "was
-// this already built?" gets an answer from the repo instead of from memory.
+
+
+
+
 
 export type ShResult = { ok: boolean; err: string; out: string };
 export type Sh = (cmd: string[], cwd?: string) => ShResult;
@@ -472,7 +472,7 @@ export function mergedBranches(
       err = err || r.err || `cannot list branches merged into '${main}' in ${repo}`;
       continue;
     }
-    ok = true; // the local listing succeeding is enough; a repo with no remote has no remote branches
+    ok = true;
     for (const line of r.out.split(/\r?\n/)) {
       const [tip = "", raw = ""] = line.trim().split("\t");
       const name = raw.trim().replace(/^origin\//, "");
@@ -550,7 +550,7 @@ export type LandedAnswer = (typeof LANDED_ANSWERS)[number];
 
 export interface LandedHit {
   signal: LandedSignalName;
-  ref: string; // the numbering the hit was found under, e.g. "ob 55" / "#110"
+  ref: string;
   detail: string;
 }
 
@@ -563,9 +563,9 @@ export interface LandedReport {
   read_error: string | null;
   checkout: string;
   main: string;
-  refs: string[]; // the refs checked, namespace-labelled (`ob 55`, `#110`)
-  checked: readonly LandedSignalName[]; // every signal the check CONSIDERED
-  fired: readonly LandedSignalName[]; // only the signals that actually produced evidence
+  refs: string[];
+  checked: readonly LandedSignalName[];
+  fired: readonly LandedSignalName[];
   hits: LandedHit[];
   /**
    * Evidence that matched a number but could not be attributed to a namespace, so it was NOT counted.
@@ -579,22 +579,22 @@ export interface LandedReport {
   clean?: true;
 }
 
-// --- the two NAMESPACES, kept apart -----------------------------------------
-//
-// ob item ids and GitHub issue numbers are INDEPENDENT sequences that collide constantly: `main` carries
-// `Merge ob 75` for ob item 75 (lease --holder work) while GitHub #75 is a completely unrelated OPEN
-// ticket. Treating "75" as one integer made the guard report gh#75 as already landed and advise
-// `gh issue close 75` on unbuilt work. So evidence is only ever read WITH its marker:
-//   `ob <n>` / a spinoff `ticket_ref` of `<n>`   -> the ob namespace, and nothing else
-//   `#<n>`   / a spinoff `ticket_ref` of `#<n>`  -> the issue namespace, and nothing else
-//   a bare `<n>` in a commit scope (`docs(27):`) -> AMBIGUOUS, evidence for neither
-//   `#<n>` where `<n>` is ALSO an unlinked ob item  -> AMBIGUOUS too (129): the marker says issue, the
-//     history says the author meant the ob id, and nothing in the subject settles it
-// A signal found under one namespace may be reported for a ref in the OTHER only when an ob<->issue LINK
-// proves they are the same ticket. That link is the only bridge.
 
-// 1949 adds a third namespace, the per-project ref (`PS-12`). Its key is part of its identity: PS-12 and
-// HC-12 are different tickets, and neither says anything about `ob 12` or `#12`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 export type Namespace = "ob" | "issue" | "ref";
 
 /** A ref a commit/branch/spinoff row claims, carrying the namespace its marker established. */
@@ -650,7 +650,7 @@ function collisionNote(how: string, evidence: string, n: number, label: string):
  */
 function markedRefs(run: string): RefMention[] {
   const out: RefMention[] = [];
-  // A `PS-12` ref carries its own marker, its key (1949).
+
   for (const m of run.matchAll(/(#|\bob\s+)0*(\d+)\b|\b([A-Za-z]{2,4})-0*(\d+)\b/gi)) {
     if (m[3]) {
       out.push({ namespace: "ref", key: m[3].toUpperCase(), number: Number(m[4]) });
@@ -674,7 +674,7 @@ export function parseMergeSubject(subject: string): RefMention[] {
   const more = `(?:(?:issue\\s+)?(?:#|ob\\s+)?0*\\d+|${REF_TOKEN})`;
   const m = subject.trim().match(new RegExp(`^merge\\s+(${one}(?:\\s*[+,]\\s*${more})*)\\s*(?::|$)`, "i"));
   if (!m) return [];
-  // In `Merge #99 + #98` the marker is only written once; inherit it (and a ref's key) across the run.
+
   const run = m[1]!;
   const refs = markedRefs(run);
   if (refs.length === 0) return [];
@@ -827,7 +827,7 @@ export function ticketRefMention(ref: string): RefMention | null {
  */
 export function branchMatches(branch: string, n: number, key?: string): boolean {
   if (!Number.isSafeInteger(n) || n <= 0) return false;
-  // A per-project ref's branch is `ps-12` (1949): the key is in the name, so it matches only its own key.
+
   if (key) return new RegExp(`^${key}-0*${n}(?:-|$)`, "i").test(branch.trim());
   return new RegExp(`^0*${n}(?:-|$)`).test(branch.trim());
 }
@@ -908,7 +908,7 @@ export async function readRepoState(
   mainArg?: string,
   storeOrFacts?: Store | LandedStoreFacts,
 ): Promise<RepoState> {
-  // Unset means origin/main when the checkout has one (1874): the architect's local `main` never moves.
+
   const main = mainArg ?? (mainRefFor(checkout) === MAIN_BRANCH ? MAIN_BRANCH : `origin/${MAIN_BRANCH}`);
   const log = gitLog(checkout, main);
   const merged = mergedBranches(checkout, main);
@@ -978,9 +978,9 @@ export function landedIn(state: RepoState, refs: CheckedRef[]): LandedReport {
     const label = refLabel(ref);
     const via = ref.via === "link" ? " (via the link)" : "";
 
-    // A `#<n>` whose number is also an unlinked ob item is evidence for NEITHER numbering (129), so each
-    // commit signal is read twice: once for mentions that confidently belong to this ref, once for the
-    // collided ones, which become `ambiguous` lines instead of hits.
+
+
+
     const confident = (mentions: RefMention[]) =>
       mentions.some((m) => sameMention(m, ref) && !hashCollidesWithObItem(m, ref.number, state.unlinkedObItems));
     const collided = (mentions: RefMention[]) =>
@@ -1000,16 +1000,16 @@ export function landedIn(state: RepoState, refs: CheckedRef[]): LandedReport {
     for (const c of state.commits.filter((c) => collided(parseCommitRefs(c.subject, c.body)))) {
       ambiguous.push(collisionNote("commit", `${c.sha.slice(0, 7)} ${c.subject}`, ref.number, label));
     }
-    // A merged branch counts only when it BOTH carries commits of its own and is attributed to this ref's
-    // namespace by its spinoff row. A name-only match is reported as ambiguous, never as a hit: the same
-    // `<n>-<slug>` shape is produced from an issue number and from an ob id.
+
+
+
     for (const b of state.branches) {
-      // OB-1992: a clean repo's branch is a title slug that names no ref, so the branch the ROW recorded is
-      // what ties it to the ticket.
+
+
       const byRow = b.mention !== null && sameMention(b.mention, ref);
       if (!branchMatches(b.name, ref.number, ref.key) && !byRow) continue;
       if (!b.ownCommits) continue;
-      // A `ps-12` branch names its key, so unlike `<n>-<slug>` it needs no row to say which namespace (1949).
+
       if (b.mention ? sameMention(b.mention, ref) : ref.namespace === "ref") {
         hits.push({
           signal: "merged-branch",
@@ -1040,8 +1040,8 @@ export function landedIn(state: RepoState, refs: CheckedRef[]): LandedReport {
   );
   const fired = LANDED_SIGNALS.filter((s) => hits.some((h) => h.signal === s));
   const notes = state.readable ? [...new Set(ambiguous)] : [];
-  // A hit outranks an ambiguity: something did fire under this ref's own numbering, and the caller is told
-  // to read the merge either way. Ambiguity with NO hit is the case that must not read as "no evidence".
+
+
   const answer: LandedAnswer = !state.readable
     ? "could-not-read"
     : hits.length > 0
@@ -1050,8 +1050,8 @@ export function landedIn(state: RepoState, refs: CheckedRef[]): LandedReport {
         ? "could-not-tell"
         : "no-evidence";
   return {
-    // A checkout we could not read yields no hits for reasons that have nothing to do with the work, so it
-    // can never answer "landed".
+
+
     landed: state.readable && hits.length > 0,
     answer,
     readable: state.readable,
@@ -1067,7 +1067,7 @@ export function landedIn(state: RepoState, refs: CheckedRef[]): LandedReport {
   };
 }
 
-// --- candidate-pair heuristics (ob issue reconcile) -------------------------
+
 
 const STOPWORDS = new Set([
   "a", "an", "and", "the", "to", "for", "of", "on", "in", "it", "its", "is", "be", "with", "at", "by",
@@ -1198,7 +1198,7 @@ export async function unlinkedOpenItems(db: Database | Store): Promise<PairCandi
     .map((r) => ({ id: r.id, title: r.title, status: r.status, branch: r.branch }));
 }
 
-// --- drift (ob issue drift) ------------------------------------------------
+
 
 export interface DriftRow {
   kind: "issue-open-but-landed" | "issue-closed-but-item-open";
@@ -1209,8 +1209,8 @@ export interface DriftRow {
 }
 
 export interface DriftInput {
-  checkout: string; // the local checkout to read git state from
-  trackerRepo: string; // owner/name the issues belong to (link matching is repo-scoped)
+  checkout: string;
+  trackerRepo: string;
   issues: GithubIssue[];
   store?: Store;
   facts?: LandedStoreFacts;
@@ -1266,7 +1266,7 @@ export async function computeDrift(input: DriftInput): Promise<DriftRow[]> {
   return out;
 }
 
-// --- the issue-list seam ---------------------------------------------------
+
 
 const listIssuesSeam = defineSeam<IssueFetcher>("tracker-link.listIssues", fetchIssuesLive);
 

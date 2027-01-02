@@ -2,7 +2,7 @@
 
 ## Gate
 
-Fetch `origin/main` before checking refs. Run [gate.json](gate.json) in order from the worktree root with its environment settings: Moon, state-machine export, workflow checks, tracker refs and Knip. Require the hosted `gate` check on the exact PR head.
+Fetch `origin/main` before checking refs. Run [gate.json](gate.json) in order from the worktree root with its environment settings: Moon, state-machine export, workflow checks, tracker refs and Knip. Require the hosted `gate` check on the exact PR head. The gate runs the Rust comment policy across every tracked JavaScript and TypeScript source file, including in affected mode. Run `bun run lint` to check comments and Moon lint, or `bun run lint:fix` to apply the safe comment fixes and run lint. The comment policy requires Rust 1.99.1.
 
 The [tracker check](scripts/check-refs.ts) rejects new refs in added lines, added paths and non-merge commit messages, plus refs in PR titles. Path matching ignores case and the separator under `test/` and `docs/`. Elsewhere it requires either two or more digits or an uppercase prefix with a dash. Use synthetic fixture refs. If a fixture needs a real project prefix, end each affected line with a `refs-allowed` comment.
 

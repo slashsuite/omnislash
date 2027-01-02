@@ -9,7 +9,7 @@ const root = process.env.OB_SMOKESLASH_ROOT;
 if (root && root === process.env.TMPDIR && root === process.env.HOME) {
   test.beforeEach(async ({ context, baseURL }, info) => {
     expect(baseURL).toBe(BASE_URL);
-    // A different listener can claim the port while Vite builds. Check before seeding or sending cookies.
+
     const marker = await fetch(BASE_URL + "/smokeslash.txt", { redirect: "error" });
     expect(marker.status).toBe(200);
     expect(await marker.text()).toBe(readFileSync(new URL("../public/smokeslash.txt", import.meta.url), "utf8"));

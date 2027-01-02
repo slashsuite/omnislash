@@ -69,7 +69,7 @@ export async function jasperWrite<T>(
 
   const findings = inspect(spec);
   const refusal = findings.find(f => f.result.verdict === "refuse");
-  // Never look up or echo a suspect identifier, even when another field wins.
+
   const target = typeof spec.target === "string" ? spec.target
     : spec.identifier && findings.some(f => f.field === "id") ? spec.identifier.fallback : await spec.target();
   const ids: string[] = [];
@@ -84,7 +84,7 @@ export async function jasperWrite<T>(
 
   return asStore(db).txn(spec.name, async s => {
     const result = await save(s, stamp);
-    // Identical writes in one millisecond each need a stamp. recordEventFor deduplicates them.
+
     await s.q.insert(s.t.event).values({
       ts: deps.now?.().toISOString() ?? nowIso(), source: "jasper", type: "jasper.write", actor: stamp.by,
       payload: JSON.stringify({ write: spec.name, target, solo: stamp.solo, via: writeChannel.getStore(), session: stamp.session, person_id: stamp.personId, accountable: stamp.accountable }),

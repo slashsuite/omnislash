@@ -1,8 +1,8 @@
-// `ob jobs host fetch <id>` from an API client: the tree a succeeded host job wrote comes back to this machine.
-//
-// Hermetic: the client goes through a transport and a download seam into a REAL createObApi with a fake store. No kind
-// in this repo writes files, so each job here is laid out on disk as the host leaves one. A real tar runs, on temp
-// directories, because the stream and the unpack ARE tar.
+
+
+
+
+
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -181,7 +181,7 @@ describe("a host whose tar fails partway", () => {
 	}
 
 	test.each([
-		// The archive it sends is whole, so only tar's exit code says that a file is missing from it.
+
 		["it sent an archive", '"$TAR" "$@"', 0],
 		["it was done before the server sent its headers", '"$TAR" "$@"', 150],
 		["it wrote nothing", ":", 0],
@@ -199,7 +199,7 @@ describe("a host whose tar fails partway", () => {
 
 	test("a client that stops the download ends tar and the child that compresses for it, and the log stays quiet", async () => {
 		const pidFile = join(scratch, "tar.pids");
-		// `yes` stands in for gzip: tar's child, blocked on a pipe the client reads no further.
+
 		const w = wire(withTar(`yes & echo $$ $! > ${pidFile}; exec sleep 60`));
 		job();
 		const logged = serverLog();

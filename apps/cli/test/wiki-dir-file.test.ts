@@ -5,8 +5,8 @@ import { join, resolve } from "node:path";
 import { migratedDbPath, spawnBudget } from "./helpers.ts";
 import { addProject } from "./helpers.ts";
 
-// ~/.omnislash_wiki_dir names the default wiki for a standalone install. os.homedir() is fixed for the life of a
-// process, so each case runs `ob wiki` in a child whose environment is only HOME, PATH and what the case adds.
+
+
 
 const SRC = resolve(import.meta.dir, "..", "src");
 const dirs: string[] = [];

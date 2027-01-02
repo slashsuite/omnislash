@@ -8,7 +8,7 @@ const mayApprove = minuteLimit(30);
 const path = "/projects/cli-sign-in";
 const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 
-// Only log fixed reasons. Request data and database errors can contain credentials.
+
 const failures = {
   method: [405, "Open the sign-in page and submit the form."],
   origin: [403, "Open this page directly on the Projects dashboard and try again."],
@@ -21,7 +21,7 @@ const failures = {
   server: [500, "The dashboard could not complete your request. Check your terminal and try again."],
 } as const;
 
-// Drizzle wraps driver errors. Never copy arbitrary error fields into the log.
+
 function databaseReason(error: unknown) {
   for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
     const { code, errno } = error as Error & { code?: unknown; errno?: unknown };

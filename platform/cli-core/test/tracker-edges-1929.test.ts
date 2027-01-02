@@ -1,6 +1,6 @@
-// OB-1929: tracker edges. `project rm` and the drift report read "closed" per item type, `ob add --link` and
-// the API create refuse an issue another item already holds, `project rm` clears a stale focus. Fixture
-// stores, no network.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { addProject, freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";

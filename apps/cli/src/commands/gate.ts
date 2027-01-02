@@ -1,15 +1,15 @@
-// OS-210: `ob gate run`, one gate per repo, declared in the repo's `gate.json` and cached by commit.
-//
-// The gate used to live in three places that drifted: ci.yml's steps, the skill text and whatever a builder
-// typed. Now the repo's root `gate.json` lists the steps, `ob gate run` runs them in order, and CI's gate job
-// runs the same command, so the local gate and CI cannot disagree.
-//
-// A run is cached under the git common dir (`ob-gate/`, shared by every worktree of the repo) by the HEAD sha
-// plus the hash of gate.json and the affected selection: a second run at the same sha and file hash prints the stored result without
-// running anything. A worktree with uncommitted or untracked changes is not the sha, so it is run and never
-// cached. Red results are cached too (a red sha stays red); `--force` reruns and stores the new result.
-//
-// Every run, a dirty one too, keeps each step's whole output under `ob-gate/logs/` (gate-log.ts).
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -146,7 +146,7 @@ export async function runGate(
   const store = gateDir(root);
   const affected = process.env.OB_GATE_AFFECTED;
   const base = process.env.MOON_BASE || "origin/main";
-  // A remote-tracking branch can move while HEAD stays fixed.
+
   const revision = affected && Bun.spawnSync(["git", "rev-parse", "--verify", "--end-of-options", base + "^{commit}"], { cwd: root });
   const selection = affected ? JSON.stringify([affected, base, revision && revision.stdout.toString().trim()]) : "";
   const suffix = selection ? "-" + createHash("sha256").update(selection).digest("hex").slice(0, 16) : "";
@@ -157,7 +157,7 @@ export async function runGate(
       const result = JSON.parse(readFileSync(cachePath, "utf8")) as GateResult;
       if (result.sha === sha && result.file_hash === fileHash) return { result, cached: true, uncached: null };
     } catch {
-      // a torn cache file: run the gate and overwrite it
+
     }
   }
   const run = opts.runStep ?? runStepLive;

@@ -50,7 +50,7 @@ test("unchanged visual head survives an unrelated lint commit and clean shared d
       return { ok: true, err: "", out: JSON.stringify([evidence()]) };
     },
   }, message => new Error(message));
-  // This fixture checks full-gate reuse. An affected run must miss when the base moves.
+
   const gate = async () => {
     const affected = process.env.OB_GATE_AFFECTED;
     delete process.env.OB_GATE_AFFECTED;
@@ -125,7 +125,7 @@ test("missing targets and merge errors are unknown even with a stale tracking re
 
 test("250 simultaneous heads survive repeated target advances", async () => {
   const base = git("rev-parse", "main");
-  // Build distinct branches in one import without checking out hundreds of worktrees.
+
   const branches = Array.from({ length: 250 }, (_, i) => `topic-${i}`);
   const input = branches.map((branch, i) => {
     const path = i < 125 ? "dependency" : branch;

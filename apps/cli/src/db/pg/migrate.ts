@@ -149,10 +149,10 @@ function hasToken(haystack: string, token: string): boolean {
 	return haystack.toLowerCase().includes(token.toLowerCase());
 }
 
-// 1638: what a LATER migration drops. A migration that ran and was then undone by a later DROP (the Cue
-// tables 0013 removed, which 0000 created) no longer has its objects present, so checking for them would
-// call the baseline UNAPPLIED on a database built by the chain without bookkeeping, re-run it and collide
-// with the tables that survived. Those objects are skipped, not required.
+
+
+
+
 interface LaterDrops {
 	tables: Set<string>;
 	columns: Set<string>;
@@ -184,10 +184,10 @@ async function alreadyApplied(sql: PgSql, m: Migration, later: LaterDrops = late
 	const checks: Check[] = [];
 
 	for (const raw of m.statements) {
-		// A chunk may OPEN with the migration's own `--` note — the convention 0006 and 0009 follow, mirrored
-		// from the SQLite chain. Those lines are prose: a parser that matches `^ALTER TABLE` against them reads
-		// a one-statement migration as UNAPPLIED, which re-runs it and collides (measured: 0010 against a
-		// database built by applyPgChain). Strip the leading note, then read the DDL.
+
+
+
+
 		const t = stripNote(raw);
 		let match: RegExpMatchArray | null;
 		if ((match = t.match(/^DROP INDEX "([^"]+)"/i))) {
@@ -198,8 +198,8 @@ async function alreadyApplied(sql: PgSql, m: Migration, later: LaterDrops = late
 			droppedColumn.add(`${match[1]}.${match[2]}`);
 			continue;
 		}
-		// 1638: a DROP migration is applied when what it drops is gone. Without these it has no checks at
-		// all, so a chain-built database re-runs it and fails on the constraint it already dropped.
+
+
 		if ((match = t.match(/^DROP TABLE(?: IF EXISTS)? "([^"]+)"/i))) {
 			const name = match[1]!;
 			checks.push(async () => !(await tableExists(sql, name)));
@@ -235,7 +235,7 @@ async function alreadyApplied(sql: PgSql, m: Migration, later: LaterDrops = late
 		}
 		if ((match = t.match(/^ALTER TABLE "([^"]+)"\s+ADD CONSTRAINT "([^"]+)"/i))) {
 			const name = match[2]!;
-			// A DROP TABLE ... CASCADE takes the foreign keys that point at it along with it.
+
 			const references = t.match(/REFERENCES "[^"]+"\."([^"]+)"/i)?.[1];
 			if (later.tables.has(match[1]!) || later.constraints.has(name)) continue;
 			if (references && later.tables.has(references)) continue;
@@ -272,8 +272,8 @@ async function alreadyApplied(sql: PgSql, m: Migration, later: LaterDrops = late
 		}
 	}
 
-	// A dropped column the migration does not add back must be gone (0006 drops search_vec and re-adds it,
-	// which its ADD COLUMN check covers).
+
+
 	for (const key of droppedColumn) {
 		const [table, column] = key.split(".") as [string, string];
 		if (m.statements.some((s) => new RegExp(`ADD COLUMN "${column}"`, "i").test(s) && s.includes(`"${table}"`))) continue;
@@ -325,9 +325,9 @@ async function applyOne(sql: PgSql, m: Migration, later: LaterDrops): Promise<vo
 		await sql.begin(async (tx) => {
 			if (await isRecorded(tx, m)) return;
 			if (await alreadyApplied(tx, m, later)) {
-				// alreadyApplied checks objects only, so a backfill may never have run: re-run it where that is
-				// known to be safe (1949), and refuse by tag where it is not (OB-1913), rather than record the
-				// migration with its backfill unrun.
+
+
+
 				const replay = REPLAY_DATA_ON_REPAIR.has(m.tag);
 				if (!replay && m.statements.some(isDataStatement)) {
 					throw new PgMigrationError(

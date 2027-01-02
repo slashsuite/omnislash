@@ -25,28 +25,28 @@ import {
   type SearchGuard,
 } from "./search-guard.ts";
 
-// ── WhatsApp reply agent — the conversational panel beside the thread (#66) ──────────────────────────
-// The one-shot "extra context" field gave a single string in, a single draft out. This is the same
-// context (assembleSuggestContext + suggestPromptBlocks — ONE assembly, not a second drifting one) with
-// the conversation so far appended, so the owner can ask a question, react to the answer, and only THEN ask
-// for a message.
-//
-// A turn's output is STRUCTURED, not sniffed from prose: the model returns one JSON object with an
-// `answer` (what it says in the panel) and an OPTIONAL `message` (a proposed WhatsApp message). That is
-// what keeps "what did she say about Tuesday?" from silently overwriting the send box — an answer simply
-// carries no `message`. Anything we cannot parse degrades to an ANSWER ONLY; a proposal is never invented.
-//
-// SAFETY, unchanged: this path can NEVER send. It reads (read-only handle in the dashboard) and returns
-// text. A proposal only ever lands in the editable compose box; only the human's explicit "Confirm & send"
-// reaches sendWhatsapp with confirm: true. The thread stays untrusted DATA (lethal trifecta framing from
-// suggestPromptBlocks), and an `ai_disabled` chat (169) never reaches the model at all.
-//
-// WEB ACCESS (#121) is granted HERE AND ONLY HERE: this path's headless run gets WebSearch + WebFetch, so
-// "is that a good restaurant?" can be answered from sources instead of guessed. The sibling helpers
-// (describe.ts's Read-only run, suggest.ts's tool-less run) are UNCHANGED - the
-// panel has its own argv, its own timeout and its own guard. Because a query is egress, every query and
-// URL passes the search-guard PreToolUse hook first (blocked before the network if it carries local
-// private detail), is re-checked in process afterwards, and is surfaced in the panel with its sources.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** How many recent conversation turns ride in the prompt — bounded so a long session can't grow unbounded. */
 const MAX_PROMPT_TURNS = 16;
@@ -482,7 +482,7 @@ export function parseAgentReply(raw: string): AgentReply {
         };
       }
     } catch {
-      // Malformed JSON → fall through to the answer-only degrade below.
+
     }
   }
   return { answer: stripReplyPreamble(text), proposal: null };

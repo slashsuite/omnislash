@@ -18,14 +18,14 @@ import {
   setSecret,
 } from "../secrets.ts";
 
-// -----------------------------------------------------------------------------
-// `ob secret` (135): manage the encrypted secret store.
-//   set <name>   value from STDIN (never argv — no shell history)
-//   get <name>   decrypt → stdout (the ONLY intentional value-retrieval path)
-//   list         names + updated_at ONLY (never values)
-//   rm <name>
-//   import       copy each known token FILE → the store (idempotent; never deletes the file)
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
 
 export interface ImportResult {
   name: string;
@@ -78,7 +78,7 @@ export function renderSecretList(rows: Array<{ name: string; updated_at: string 
 
 export async function cmdSecret(ctx: Ctx): Promise<void> {
   const sub = ctx.args[0];
-  // Every path below reads and writes through the store, so `ob secret` is servable from Postgres.
+
   const store = ctx.store ?? sqliteStoreFor(ctx.db);
 
   if (sub === "set") {
@@ -98,13 +98,13 @@ export async function cmdSecret(ctx: Ctx): Promise<void> {
     if (!name) throw new UsageError("secret get requires a <name>");
     const value = await getSecret(store, name, defaultMasterKey().get());
     if (value === null) throw new AppError(`no secret \`${name}\` in the store`);
-    // The one intentional value-retrieval path — write the decrypted value verbatim to stdout.
+
     printRaw(`${value}\n`);
     return;
   }
 
   if (sub === "list") {
-    const rows = await listSecrets(store); // names + updated_at ONLY — never a value
+    const rows = await listSecrets(store);
     print(renderSecretList(rows, ctx.mode));
     return;
   }

@@ -1,7 +1,7 @@
-// OS-108: past the critical-only line (98% of the weekly Claude usage, until the window resets) a dispatch or
-// send-back of a ticket that is not critical is refused, leaving no row; `--over-usage '<why>'` overrides it for
-// a human run and goes on the Decisions trail. In-process against fresh SQLite databases, a fake T3, a faked
-// shell and a usage-cache fixture (`OB_USAGE_T3_CACHE`): no network, no live store, no live cache.
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +27,7 @@ let savedThread: string | undefined;
 beforeEach(() => {
   savedCache = process.env.OB_USAGE_T3_CACHE;
   savedThread = process.env.T3CODE_THREAD_ID;
-  delete process.env.T3CODE_THREAD_ID; // a builder runs this suite from a T3 thread; each test says which it is
+  delete process.env.T3CODE_THREAD_ID;
   resetUsageUnknownWarning();
 });
 afterEach(() => {
@@ -295,7 +295,7 @@ describe("the legacy ssh remote_host client (OS-108)", () => {
     (process.stderr.write as unknown) = (chunk: string) => ((err += chunk), true);
     process.env.OMNISLASH_DB = dbPath;
     try {
-      // The good-night lock read a guarded command makes first is not the dispatch.
+
       return { code: await run(argv, { exec }), err, calls: exec.calls.filter((c) => c[0] !== "night") };
     } finally {
       (process.stderr.write as unknown) = origErr;

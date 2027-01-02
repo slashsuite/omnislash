@@ -8,7 +8,7 @@ export const CLI_SESSION_DAYS = 14;
 const iso = (time: number) => new Date(time).toISOString();
 const secret = () => randomBytes(32).toString("hex");
 
-// Bound each process's work, including misses. Keep no attacker-controlled keys.
+
 export function minuteLimit(max: number) {
   let until = 0, remaining = 0;
   return (now = Date.now()) => {

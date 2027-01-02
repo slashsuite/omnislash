@@ -1,6 +1,6 @@
-// The ob API's WhatsApp thread, media and avatar reads: one chat's thread page as JSON, a message's media
-// bytes and a profile picture's bytes, behind the API token and refused on a team server. Real Postgres, a
-// local fake bridge on loopback; nothing reaches WhatsApp.
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -201,7 +201,7 @@ describe("GET /whatsapp/media", () => {
       expect(r.headers.get("cache-control")).toBe("private, max-age=86400");
       expect(r.headers.get("content-disposition")).toBe('inline; filename="photo.jpg"');
       expectNoBridgeSecrets(r);
-      // A bridge filename a header cannot carry as is still serves the bytes.
+
       await post(store, { id: "m3", chat: ALICE, sender: ALICE, ts: minutesAgo(4), media: "image" });
       bridge.download = downloadOk("CYRILLIC", 'фото "1".jpg');
       const odd = await call(`/whatsapp/media?chat_jid=${encodeURIComponent(ALICE)}&id=m3`);
@@ -235,7 +235,7 @@ describe("GET /whatsapp/media", () => {
         ["nope", bridge.download],
         ["text", bridge.download],
         ["m2", () => Response.json({ success: false, message: "gone" }, { status: 500 })],
-        // the bridge names a file that is not there: readFileSync throws a plain Error
+
         ["m2", () => Response.json({ success: true, path: join(dir, "missing-file"), filename: "x.jpg" })],
       ];
       const messages: string[] = [];
@@ -277,7 +277,7 @@ describe("GET /whatsapp/avatar", () => {
         expect(r.body.error.code).toBe("not_found");
         expectNoBridgeSecrets(r);
       }
-      // A bridge that is not listening: fetch throws a plain error naming the address, which must not cross.
+
       await setConfig(store, "whatsapp_bridge_url", "http://127.0.0.1:1");
       const down = await call(`/whatsapp/avatar?jid=${encodeURIComponent(BOB)}`);
       expect(down.status).toBe(404);

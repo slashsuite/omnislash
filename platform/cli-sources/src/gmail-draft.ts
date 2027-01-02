@@ -15,11 +15,11 @@ import type { MasterKey } from "../../../apps/cli/src/secrets.ts";
 import { fileParts, humanSize, listAttachments, messageText, type GmailAttachmentInfo } from "./gmail-message.ts";
 import { createHash, randomUUID } from "node:crypto";
 
-// -----------------------------------------------------------------------------
-// 1757: Gmail drafts. The safety line is that nothing sends without a human's explicit word, so ob
-// can CREATE a draft (any caller, any agent) and can SEND only an existing draft by id, behind a
-// `confirm: true` that the CLI sets from `--confirm` alone. There is no one-shot send path here.
-// -----------------------------------------------------------------------------
+
+
+
+
+
 
 /** One file for a draft, as it crosses the API: the CLI reads it on ITS machine and sends the bytes. */
 export interface GmailDraftAttachmentInput {
@@ -194,7 +194,7 @@ export function buildRawMessage(m: {
   if (files.length === 0) {
     return Buffer.from(`${[...lines, ...textHeaders].join("\r\n")}\r\n\r\n${bodyB64}\r\n`, "utf8").toString("base64url");
   }
-  // Every part below is base64 (or a header), and base64 has no "=_", so this boundary cannot appear in one.
+
   const boundary = `=_ob_${randomUUID()}`;
   lines.push(`Content-Type: multipart/mixed; boundary="${boundary}"`, "");
   const parts = [
@@ -355,7 +355,7 @@ export async function editGmailDraft(client: GmailDraftClient, id: string, edit:
   const payload = existing.message?.payload;
   const threadId = existing.message?.threadId;
 
-  // OB-1961: the draft's existing From survives an edit unless --from replaces it.
+
   const from = edit.from !== undefined ? await resolveSendAs(client, edit.from) : (header(payload, "From") ?? null);
   const to = headerValue("to", edit.to ?? header(payload, "To") ?? "");
   if (!to) throw new UsageError("a draft needs a recipient (--to)");
@@ -366,14 +366,14 @@ export async function editGmailDraft(client: GmailDraftClient, id: string, edit:
   if (edit.body !== undefined && !edit.body) throw new UsageError("a draft body cannot be empty");
 
   const inReplyTo = header(payload, "In-Reply-To");
-  // buildRawMessage appends In-Reply-To to References itself, so take it off the stored value first.
+
   let references = header(payload, "References");
   if (references && inReplyTo && references.trim().endsWith(inReplyTo)) {
     references = references.trim().slice(0, -inReplyTo.length).trim() || null;
   }
 
   let inputs = edit.attachments;
-  // Files that are only being kept were already accepted by Gmail (up to 25 MB), so the 10 MB cap is for new ones.
+
   const keeping = inputs === undefined;
   if (inputs === undefined) {
     inputs = [];

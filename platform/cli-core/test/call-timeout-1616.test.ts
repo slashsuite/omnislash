@@ -1,8 +1,8 @@
-// ob 1616: every call that can hang has a bounded wait that names itself.
-//
-// 2026-10-20: omnislash-web's Bun SQL pool leaked slots and every write hung 43 minutes with no error.
-// These tests inject the thing that hangs (a store thunk, a transport, a promise) so no database and no
-// network is involved: the assertion is that a never-answering dependency becomes a named error, fast.
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -37,7 +37,7 @@ describe("withDeadline (ob 1616)", () => {
 			rejectLate = reject;
 		});
 		await expect(withDeadline("late", 10, () => late)).rejects.toBeInstanceOf(CallTimeoutError);
-		rejectLate(new Error("too late")); // would crash the test run if nobody handled it
+		rejectLate(new Error("too late"));
 		await new Promise((r) => setTimeout(r, 10));
 	});
 
@@ -117,8 +117,8 @@ describe("ob API request deadline (ob 1616)", () => {
 });
 
 describe("postgres store calls are bounded (ob 1616)", () => {
-	// No pg here (no live DB in tests): the Postgres store is only constructible against a server, so the
-	// guard is on the source, the same way store-pool-431 guards the pool options.
+
+
 	const src = readFileSync(
 		join(dirname(fileURLToPath(import.meta.url)), "../../../apps/cli/src/db/store.ts"),
 		"utf8",

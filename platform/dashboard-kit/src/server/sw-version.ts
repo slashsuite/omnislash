@@ -1,11 +1,11 @@
-// ob 1693: serve public/sw.js with a build version. The worker's cache name carries it, so a deploy that
-// changes any built file changes the served sw.js, the browser installs the new worker, and its activate step
-// drops the old cache. The version is a hash of every built file's path and contents (the build is a few MB and this runs
-// once at start-up, so an icon or the offline page changing in place at the same size still changes it), so restarting on an
-// unchanged build yields the same version and does not churn every installed copy.
-//
-// It is stamped when serve.ts answers `/sw.js`, not by a Vite hook: the build copies `public/` after the
-// bundle hooks have run, so a stamp written there is overwritten by the raw file.
+
+
+
+
+
+
+
+
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";

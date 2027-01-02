@@ -1,8 +1,8 @@
-// OS-47: conflict detection, part 1. Before a parallel dispatch, the ticket's declared files (its newest `go`
-// check's sheets, directories and globs kept) are compared with every live spinoff row in the same repo. A live
-// row's files are its own declared files plus what its pushed branch already touched, read from this machine's
-// checkout (the API host has none). An overlap is a warning, never a refusal, in this part: the dispatch prints one
-// line per row, records one `overlap` decision on the ticket's trail, and launches anyway.
+
+
+
+
+
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import type { Database } from "bun:sqlite";
@@ -139,7 +139,7 @@ async function liveRows(ticket: Ticket, deps: OverlapDeps) {
   const repoPath = await deps.repoPath(ticket.repo);
   const live: OverlapRow[] = [];
   for (const row of await deps.rows()) {
-    // The ticket's own rows, a trial's `<ref>-b` leg among them, are left out by ref and by item.
+
     if (!IN_FLIGHT.has(row.status) || row.ticket_ref === ticket.ref || (itemId !== null && row.item_id === itemId)) continue;
     if ((await deps.repoPath(row.repo)) === repoPath) live.push(row);
   }
@@ -176,7 +176,7 @@ async function overlapFor(ticket: Ticket, deps: OverlapDeps, snapshot?: Awaited<
   if (mine === null) return { kind: "unknown" };
   const { live, repoPath } = snapshot ?? await liveRows(ticket, deps);
   if (live.length === 0 || mine.length === 0) return { kind: "checked", rows: [] };
-  deps.sh(["git", "-C", repoPath, "fetch", "--quiet", "origin"], undefined, FETCH_TIMEOUT_MS); // a failed fetch reads the refs as last fetched
+  deps.sh(["git", "-C", repoPath, "fetch", "--quiet", "origin"], undefined, FETCH_TIMEOUT_MS);
   const hits: OverlapHit[] = [];
   for (const row of live) {
     const declared = (await deps.declared(row.ticket_ref, row.item_id ?? null)) ?? [];

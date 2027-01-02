@@ -1,5 +1,5 @@
-// The one small read `ob spinoff sweep` decides from: what is live now, never the spinoff history. Served as
-// `GET /spinoffs/live`, so a host that does not know it answers an error, which can never pass as "nothing is live".
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { DECISION_SOURCE, DECISION_TYPE } from "../../../apps/cli/src/decisions.ts";

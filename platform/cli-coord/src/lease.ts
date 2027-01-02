@@ -1,31 +1,31 @@
-// ob 337: the lease primitive through ob 324's store seam.
-//
-// This one is load-bearing for CORRECTNESS rather than convenience: leases are how two sessions avoid
-// clobbering each other's worktrees and gates (decisions #37/#56/#97), and they live IN the database
-// being protected, which is exactly why they have to follow the cutover rather than stay behind on a
-// file nobody is writing to any more. (ob 308's file-lock is deliberately NOT a lease for the opposite
-// reason: it guards the moment before a database is open.)
-//
-// The conventions are items.ts's: signatures WIDEN to `Database | Store` via asStore, so every unported
-// caller and every existing test keeps passing a raw handle and keeps byte-identical sqlite behaviour;
-// every function is async and every builder is AWAITED, because .all()/.get()/.run() are the sqlite
-// dialect's synchronous terminators.
-//
-// What the engine differences do and do not touch here:
-//   - no aggregate is read, so readNumber is not needed. `ttl_s` is a plain integer column read back as
-//     a number on both.
-//   - no boolean column and no json column: `expired` is COMPUTED from timestamps, never stored.
-//   - the only ordering is `asc(resource)`, and `resource` is the PRIMARY KEY, so it is NOT NULL and the
-//     NULLS FIRST (postgres) vs NULLS LAST (sqlite) split cannot reach it. The nullable columns on this
-//     table (holder, acquired_at, ttl_s, heartbeat_at) are only ever filtered or read, never ordered by.
-//   - `excluded.*` in the upsert is standard on both engines (it is SQLite that copied it from Postgres).
-//
-// TRANSACTIONS. acquireLease and acquireLeases decide and then write, and that pair must be atomic or
-// two sessions can both read "free" and both write themselves in -- the whole point of the primitive. So
-// they use Store.txn, which is BEGIN IMMEDIATE on sqlite (317's reason: a deferred transaction that reads
-// then writes cannot upgrade its lock and fails instantly with SQLITE_BUSY) and the driver's own
-// transaction on Postgres, with the body bound to that connection. The body therefore uses the store it
-// is HANDED, never the outer one.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { constants as osConstants, hostname } from "node:os";
 import { realpathSync } from "node:fs";
@@ -237,9 +237,9 @@ export async function waitUntilAcquired<T extends { ok: boolean }>(
       await sleep(pollMs);
     }
   }
-  // A marked title must come back on Ctrl-C too (OB-2153), so a titled wait catches the signals while it is
-  // queued: the signal stops the wait before any further attempt, the title is restored, and the caller exits
-  // 128 + the signal, as the default handler would have. The sleep is async here so the handler can run.
+
+
+
   let signalled: NodeJS.Signals | null = null;
   let wake: (() => void) | null = null;
   const handlers = LEASE_WAIT_SIGNALS.map((sig) => {
@@ -343,7 +343,7 @@ export async function releaseLease(
   const row = await readLease(s, resource);
   if (!row) return false;
   if (!force && row.holder !== holder && !isLeaseExpired(row, nowMs)) return false;
-  // Only the hold that was read: another call may have taken an expired one since.
+
   const col = s.t.lease;
   const sameHold = force ? undefined : row.holder === null ? isNull(col.holder) : eq(col.holder, row.holder);
   const gone = (await s.q.delete(col).where(and(eq(col.resource, resource), sameHold)).returning({ resource: col.resource })) as unknown[];
@@ -379,8 +379,8 @@ export async function heartbeatLease(db: Database | Store, resource: string, hol
     const row = await readLease(tx, resource);
     if (!row || row.holder !== holder) return false;
     if (isLeaseExpired(row, nowMs)) throw new LeaseExpiredError(resource, holder);
-    // conditional on the beat we read, so a row changed under us (postgres takes no lock on the read)
-    // is a missed beat, never a write onto someone else's lease
+
+
     const changed = (await tx.q
       .update(tx.t.lease)
       .set({ heartbeat_at: now })
@@ -393,7 +393,7 @@ export async function heartbeatLease(db: Database | Store, resource: string, hol
       )
       .returning({ resource: tx.t.lease.resource })) as { resource: string }[];
     if (changed.length === 1) return true;
-    // a same-holder beat raced this one and moved heartbeat_at: the lease is still ours if it is live
+
     const now2 = await readLease(tx, resource);
     return !!now2 && now2.holder === holder && !isLeaseExpired(now2, Date.now());
   });
@@ -453,7 +453,7 @@ export async function sweepExpiredLeases(db: Database | Store, nowMs: number = D
 export async function leaseStatus(db: Database | Store): Promise<LeaseStatusRow[]> {
   const s = asStore(db);
   const nowMs = Date.now();
-  // resource is the primary key, so it is NOT NULL and this ordering is identical on both engines.
+
   const rows = (await s.q.select().from(s.t.lease).orderBy(asc(s.t.lease.resource))) as LeaseRow[];
   return rows.map((row) => ({ ...row, expired: isLeaseExpired(row, nowMs) }));
 }
@@ -481,26 +481,26 @@ export function leaseHolderId(): string {
   return `${process.pid}@${hostname()}`;
 }
 
-// ---------------------------------------------------------------------------
-// key classes (#97): tickets/worktrees/apps lease like ports (decision #37)
-// ---------------------------------------------------------------------------
-// The lease primitive is resource-agnostic, but the resources sessions actually contend over have a
-// shape worth naming, so a guard can derive the keys covering "the thing about to be destroyed":
-//   ticket:<ref>      the unit of work an architect gates/reviews/lands (`ticket:96`)
-//   worktree:<path>   the physical checkout that gets removed (absolute path, trailing slash stripped)
-//   app:<name>        a single-instance GUI app only one session may drive/verify (`app:<name>`)
-//   port:<n>          the pre-existing class (decision #37, a dev server)
-//   spinoff:<id>      the launch claim on one spinoff queue row (OB-1921, `spinoffClaimKey`; OB-1922)
-//   cpu:<name>        a machine-wide CPU slot only one run may hold (OB-2071, `cpu:browser`): every
-//                     Storybook and Playwright run takes it through `ob lease run`
-//   flake:slot        the one flake fix on the whole machine (OB-2230): `ob spinoff` takes it for a
-//                     `flake` ticket's builder and the handoff, close, abandon or a failed launch frees it
-//   repo:<project id> one regular builder per project: `ob spinoff` takes it at the claim and the handoff frees it
-//   role-delivery:<team>:<role>  the short hold a delivery into, a start of and an end of a role's run take in turn
-//                     (apps/cli/src/role-hold.ts)
-// A ticket maps ~1:1 to a worktree today, but adopted worktrees (#61) break that, so BOTH are keys and
-// holding EITHER blocks a destructive path. Ticket refs normalise loosely (a leading `#` dropped,
-// lowercased, non-`[a-z0-9._/-]` runs collapsed to `-`) so `#96`, `96` and `ticket:96` agree.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 export const LEASE_KEY_CLASSES = ["ticket", "worktree", "app", "port", "spinoff", "cpu", "flake", "repo", "role-delivery"] as const;
 export type LeaseKeyClass = (typeof LEASE_KEY_CLASSES)[number];
@@ -693,8 +693,8 @@ export async function acquireLeases(
       }
       for (const key of keys) {
         const claimed = await claimLease(tx, key, rows.get(key) ?? null, holder, ttlS, now, nowMs);
-        // A key lost to a concurrent acquirer after others were written: throw so the txn rolls every
-        // written key back, and the loser holds none of the set (OB-2288).
+
+
         if (!claimed.ok) throw new LostLeaseRace(leaseHold(key, claimed.row));
       }
       return { ok: true as const };
@@ -771,8 +771,8 @@ export async function heartbeatLeasesByHolder(
     .from(s.t.lease)
     .where(eq(s.t.lease.holder, holder))
     .orderBy(asc(s.t.lease.resource))) as { resource: string; ttl_s: number | null }[];
-  // Each key goes through the one checked beat, so a lease that lapses mid-loop is never revived: it is
-  // acquired afresh, which a live holder that took it in the meantime refuses (OB-1922).
+
+
   const beat: string[] = [];
   const reacquired: string[] = [];
   for (const r of rows) {

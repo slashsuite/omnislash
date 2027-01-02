@@ -1,5 +1,5 @@
-// OB-2041: `ob ports` states, flags, firewall check and the `next` claim. Fixtures only: no live network,
-// no real ss, no sudo, no database.
+
+
 import { describe, expect, test } from "bun:test";
 import {
   ufwAllowLine,
@@ -106,18 +106,18 @@ describe("parseUfwRules", () => {
     expect(parseUfwRules(rule("5100:5199", "10.0.0.0/24", "deny"), LAN)).toBe("missing");
     expect(parseUfwRules(rule("5100:5199", "10.0.0.0/24", "allow", "udp"), LAN)).toBe("missing");
     expect(parseUfwRules(rule("5100:5199", "10.0.0.0/24", "allow", "any"), LAN)).toBe("missing");
-    // ufw evaluates in order: a deny written before the allow blocks the LAN, the other way round it does not
+
     expect(
       parseUfwRules(rule("5100:5199", "10.0.0.0/24", "deny") + rule("5100:5199", "10.0.0.0/24"), LAN),
     ).toBe("missing");
     for (const [dport, src, proto] of [["5150", "10.0.0.0/24", "tcp"], ["5120:5130", "0.0.0.0/0", "tcp"], ["5100:5199", "10.0.0.0/16", "any"]] as const) {
       expect(parseUfwRules(rule(dport, src, "deny", proto) + rule("5100:5199", "10.0.0.0/24"), LAN)).toBe("missing");
     }
-    // a deny elsewhere (other port, other network, other destination address) does not block
+
     expect(
       parseUfwRules("### tuple ### deny tcp 5100:5199 172.17.0.1 any 10.0.0.0/24 in\n" + rule("5100:5199", "10.0.0.0/24"), LAN),
     ).toBe("present");
-    // a rate-limit rule is an accept, not a block
+
     expect(parseUfwRules(rule("5100:5199", "10.0.0.0/24", "limit") + rule("5100:5199", "10.0.0.0/24"), LAN)).toBe("present");
     expect(parseUfwRules(rule("8123", "10.0.0.0/24", "deny") + rule("5100:5199", "10.0.0.0/24"), LAN)).toBe("present");
     expect(parseUfwRules(rule("5100:5199", "172.16.0.0/12", "deny") + rule("5100:5199", "10.0.0.0/24"), LAN)).toBe("present");
@@ -125,7 +125,7 @@ describe("parseUfwRules", () => {
       parseUfwRules(rule("5100:5199", "10.0.0.0/24") + rule("5100:5199", "10.0.0.0/24", "deny"), LAN),
     ).toBe("present");
     expect(parseUfwRules("### tuple ### allow tcp 8123 0.0.0.0/0 any 10.0.0.119 in\n", LAN)).toBe("missing");
-    // a rule for one destination address, or one source port, does not open the range for the LAN
+
     expect(parseUfwRules("### tuple ### allow tcp 5100:5199 10.0.0.149 any 10.0.0.0/24 in\n", LAN)).toBe("missing");
     expect(parseUfwRules("### tuple ### allow tcp 5100:5199 0.0.0.0/0 4000 10.0.0.0/24 in\n", LAN)).toBe("missing");
     expect(parseUfwRules("", LAN)).toBe("missing");
@@ -135,10 +135,10 @@ describe("parseUfwRules", () => {
 describe("mergePorts", () => {
   const rows = mergePorts({
     leases: [
-      lease("port:5101", "ob-1"), // leased and listening on 0.0.0.0
-      lease("port:5104", "ob-2"), // leased, not listening
-      lease("port:5105", "ob-3", true), // expired: not leased
-      lease("ticket:OB-9", "ob-9"), // not a port
+      lease("port:5101", "ob-1"),
+      lease("port:5104", "ob-2"),
+      lease("port:5105", "ob-3", true),
+      lease("ticket:OB-9", "ob-9"),
     ],
     listeners: parseSs(SS),
     lanIp: "10.0.0.149",
@@ -162,10 +162,10 @@ describe("mergePorts", () => {
     expect(at(5173).loopbackOnly).toBe(true);
     expect(at(5173).unleased).toBe(true);
     expect(at(5173).url).toBeUndefined();
-    expect(at(5102).loopbackOnly).toBe(true); // ::1
+    expect(at(5102).loopbackOnly).toBe(true);
     expect(at(5101).loopbackOnly).toBe(false);
     expect(at(5101).unleased).toBe(false);
-    expect(at(5103).unleased).toBe(true); // `*` is reachable
+    expect(at(5103).unleased).toBe(true);
     expect(at(5103).loopbackOnly).toBe(false);
   });
   test("LAN URL for reachable listeners, never localhost", () => {

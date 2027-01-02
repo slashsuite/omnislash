@@ -1,11 +1,11 @@
-// The facts Jasper can give the shared release checks today, used by the Scoping page and the Scoped gate alike,
-// so both pages give a release the same check results.
+
+
 import { freezeChecks, type Check, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 
 import { POPIA } from "./popia.ts";
 
 export const NOT_RECORDED = "Not recorded in Jasper yet";
-// These checks pass on empty input, but Jasper has no store for their records yet, so they fail closed.
+
 export const UNRECORDED = new Set(["check-7", "check-8", "check-10", "recheck"]);
 const ROLLOUT_STEPS = [0, 1, 2, 3];
 
@@ -39,7 +39,7 @@ export function noDataGaps({ scope, requirements, popia }: ReleaseFacts) {
   return gaps;
 }
 
-// Frozen snapshots still use UNRECORDED until they carry immutable staff evidence.
+
 export function jasperChecks(facts: ReleaseFacts, staff?: Pick<ReleaseFacts,"sr1"|"sr4">): Check[] {
   const missing = noDataGaps(facts);
   return freezeChecks({ ...facts, ...staff }).map(c => {

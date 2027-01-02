@@ -1,4 +1,4 @@
-// Quiet ticks exit zero. Configuration, command exceptions and state errors fail the unit.
+
 import { closeSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 
@@ -36,8 +36,8 @@ function response({ code, out }: ReturnType<Command>) {
 }
 
 function positive(n: unknown) { return Number.isSafeInteger(n) && Number(n) > 0; }
-// Both entry points run under the installed external flock. Even an unreadable
-// record or interrupted temporary file is evidence against another start.
+
+
 function reserved(dir: string, sha: string) {
   return readdirSync(dir).some(name => name === sha || name.startsWith(sha + "-") || name.startsWith(sha + "."));
 }

@@ -134,7 +134,7 @@ test("preserves safe integer checkpoints, cursors and payloads at the upper boun
   using db = new Database();
   const ledger = usageLedger(db);
   const max = Number.MAX_SAFE_INTEGER;
-  // Seed the predecessor directly to avoid appending trillions of batches.
+
   db.run("INSERT INTO usage_batches VALUES (?, ?, ?)", [
     JSON.stringify(["air", "local"]), BigInt(max - 1), JSON.stringify({ ...first, sequence: max - 1 }),
   ]);

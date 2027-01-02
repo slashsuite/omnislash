@@ -1,16 +1,16 @@
-// OS-178 -- per-user scoped API tokens.
-//
-// The admin token (`~/.ob_api_token`, token.ts) reaches everything. A SCOPED token reaches only the route
-// families and the projects its entry in `~/.ob_api_tokens.json` names. The file holds the sha256 of each
-// token, never the token: the token is printed once, by `ob api-token add`, and lives only with its user.
-//
-// The rules are token.ts's rules, for the same reasons:
-//   1. No token and no hash appears in a log line or an error. Messages name the PATH.
-//   2. A file readable beyond its owner is refused, naming the path and the chmod.
-//   3. An ABSENT file means no scoped users, and the API behaves exactly as it did before OS-178.
-//
-// The file is re-read on every request that is not the admin's, so `ob api-token revoke` takes effect on the
-// next request without a restart.
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -77,7 +77,7 @@ function parseEntries(raw: string): ScopedTokenEntry[] {
     const o = e as Record<string, unknown>;
     const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === "string" && s.length > 0);
     if (!o || typeof o !== "object" || typeof o.user !== "string" || !o.user || typeof o.sha256 !== "string" || !HEX64.test(o.sha256) || !strings(o.projects) || !strings(o.families) || (o.threads !== undefined && !strings(o.threads))) {
-      // The entry index and the user (if any), never the hash.
+
       throw new TokensFileError(`entry ${i} must be { user, sha256 (64 hex), projects: string[], families: string[], threads?: string[] }`);
     }
     const entry: ScopedTokenEntry = { user: o.user, sha256: o.sha256, projects: o.projects as string[], families: o.families as string[] };
@@ -146,7 +146,7 @@ export function authenticate(presented: string | null, adminToken: string, scope
   return { ok: true, principal };
 }
 
-// --- the issuing side (`ob api-token`) -------------------------------------------------------------------
+
 
 /** Read the file for editing: absent is empty, a broken file is a thrown error naming the path. */
 export function readTokensForEdit(path: string = tokensPath()): ScopedTokenEntry[] {

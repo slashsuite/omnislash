@@ -1,5 +1,5 @@
-// A command plugin calls its own API routes and prints through ob's output queue, driven through runCli
-// with a fake transport and a fake download, so the real plugin path and the exit code are covered.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

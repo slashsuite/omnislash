@@ -7,15 +7,15 @@ import { settingFor } from "../../../../apps/cli/src/settings.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 import { fetchWhatsappMedia, isAudioMedia, mediaRow, type FetchMediaOpts } from "./media.ts";
 
-// ── WhatsApp voice-note transcription (158) ───────────────────────────────────────────────────────
-// Voice notes are ogg/opus audio. Transcription is ON-DEMAND (a dashboard button), local-first, and
-// degrades GRACEFULLY: if no local whisper (or ffmpeg, which whisper needs to decode ogg/opus) is on
-// this machine, we return a clear "unavailable" result WITHOUT throwing — the feed keeps working and the
-// row shows a "transcription unavailable (install whisper/ffmpeg)" hint instead of failing. The STT
-// engine is a seam (SttEngine) so tests never shell out; the default engine shells to whisper. Two whisper
-// flavours are supported behind that seam (201) — whisper.cpp (`whisper-cli`, model = a ggml-*.bin PATH,
-// ffmpeg pre-decodes ogg→wav) and openai-whisper (`whisper`, model = a NAME) — selected by config
-// `whisper_engine` or auto-detected from the whisper binary's basename (default: whisper.cpp).
+
+
+
+
+
+
+
+
+
 
 /** The outcome of a transcription attempt. `ok:false` is the graceful-degrade path — never a throw. */
 export type TranscribeResult = { ok: true; text: string } | { ok: false; reason: string };
@@ -54,7 +54,7 @@ export async function resolveWhisperEngineKind(store: Store): Promise<WhisperEng
   const base = basename(bin).toLowerCase();
   if (base === "whisper-cli" || base === "main") return "whisper.cpp";
   if (base === "whisper") return "openai-whisper";
-  return "whisper.cpp"; // unset/ambiguous → the installed flavour
+  return "whisper.cpp";
 }
 
 /**
@@ -66,8 +66,8 @@ export async function resolveWhisperEngineKind(store: Store): Promise<WhisperEng
 async function whisperCppEngine(store: Store): Promise<SttEngine> {
   const whisperBin = (await settingFor(store, "whisper_bin_path")) || "whisper-cli";
   const ffmpegBin = (await settingFor(store, "ffmpeg_bin_path")) || "ffmpeg";
-  // whisper.cpp: whisper_model is a PATH to a ggml-*.bin file (not a name). Default to the OmniSlash
-  // model dir so an unconfigured-but-installed machine still finds the base model.
+
+
   const model =
     (await settingFor(store, "whisper_model")) ||
     `${homedir()}/.local/share/omnislash/whisper-models/ggml-base.bin`;
@@ -94,7 +94,7 @@ async function whisperCppEngine(store: Store): Promise<SttEngine> {
       try {
         tmp = mkdtempSync(join(tmpdir(), "ob-whisper-cpp-"));
         const wavPath = join(tmp, "audio.wav");
-        // 1) ffmpeg-decode ogg/opus → 16kHz mono WAV (whisper.cpp only reads WAV).
+
         const ff = Bun.spawn([ffmpegBin, "-y", "-i", audioPath, "-ar", "16000", "-ac", "1", wavPath], {
           stdout: "pipe",
           stderr: "pipe",
@@ -104,7 +104,7 @@ async function whisperCppEngine(store: Store): Promise<SttEngine> {
           const err = (await new Response(ff.stderr).text()).trim();
           return { ok: false, reason: `transcription failed (ffmpeg exited ${ffCode})${err ? `: ${err.slice(0, 200)}` : ""}` };
         }
-        // 2) whisper-cli -m <model.bin> -f <wav> -otxt -np -of <stem> → writes "<stem>.txt".
+
         const stem = join(tmp, "audio");
         const proc = Bun.spawn([whisperBin, "-m", model, "-f", wavPath, "-otxt", "-np", "-of", stem], {
           stdout: "pipe",
@@ -166,7 +166,7 @@ async function openaiWhisperEngine(store: Store): Promise<SttEngine> {
           const err = (await new Response(proc.stderr).text()).trim();
           return { ok: false, reason: `transcription failed (whisper exited ${code})${err ? `: ${err.slice(0, 200)}` : ""}` };
         }
-        // whisper writes "<basename-without-ext>.txt" into outDir.
+
         const stem = basename(audioPath).replace(/\.[^.]+$/, "");
         const txtPath = join(outDir, `${stem}.txt`);
         if (!existsSync(txtPath)) return { ok: false, reason: "transcription produced no output" };
@@ -227,7 +227,7 @@ export async function transcribeWhatsappMessage(
   if (!row) throw new AppError(`no WhatsApp message ${id} in chat ${chatJid}`);
   if (!isAudioMedia(row.media_type)) throw new AppError(`WhatsApp message ${id} is not a voice note`);
 
-  // Already transcribed → return it (no bridge call, no STT).
+
   const existingRows = (await store.q
     .select({ transcript: store.t.whatsappMessage.transcript })
     .from(store.t.whatsappMessage)
@@ -237,7 +237,7 @@ export async function transcribeWhatsappMessage(
 
   const stt = engine ?? (await defaultSttEngine(store));
   const pre = stt.available();
-  if (!pre.ok) return pre; // graceful: engine/ffmpeg absent — don't download, don't store, don't throw
+  if (!pre.ok) return pre;
 
   const media = await fetchWhatsappMedia(store, { chatJid, id, ...mediaOpts });
   const result = await stt.transcribe(media.path);

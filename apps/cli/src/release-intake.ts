@@ -64,7 +64,7 @@ export async function createRequest(db: Db, directory: StaffDirectory, caller: {
   });
 }
 
-// SQLite holds BEGIN IMMEDIATE. The shared query type omits PostgreSQL row locks.
+
 export async function lockIntakeRows<T>(s: Store, query: PromiseLike<T>, mode: "key share" | "share" | "update" = "update") {
   if (s.kind === "postgres") return (query as unknown as { for(mode: "key share" | "share" | "update"): Promise<T> }).for(mode);
   return await query;
@@ -100,7 +100,7 @@ export async function editIntake(s: Store, directory: StaffDirectory, person: { 
   };
   const fields = { ...current, ...patch };
   validate(fields);
-  // Match the dashboard form without rewriting whitespace in untouched answers.
+
   const changed: string[] = [];
   for (const k of [...required, "timePerItem"] as const) {
     const value = fields[k].trim();
@@ -220,7 +220,7 @@ export async function intakeEvidence(store: Store, key: string, name: string, re
   const hold = await hasOpenHold(store, `intake:${id}`);
   const items = await q.select().from(p).where(and(eq(p.initiative, key), eq(p.release, name), eq(p.discovery, 1)));
   const [budget] = await q.select().from(budgetTable).where(eq(budgetTable.release_id, id));
-  // Intake needs the latest PM check even if its matches have no decision yet.
+
   const overlap = readOverlap && await releaseWorkspace(store, key, name)
     ? (await overlapRecord(store, key, name, "intake")).latest : null;
   return {

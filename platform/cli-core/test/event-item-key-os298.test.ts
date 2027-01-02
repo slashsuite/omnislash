@@ -1,5 +1,5 @@
-// OS-298: an event's idempotency key names its item. Two items given the same decision in the same millisecond
-// carry identical payloads; before the item joined the key, the second item's event was dropped as a duplicate.
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDbPath } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";

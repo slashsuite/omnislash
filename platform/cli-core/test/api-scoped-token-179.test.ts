@@ -1,8 +1,8 @@
-// OS-179: a scoped API token writes items, runs spinoffs and speaks for team roles, all filtered to its projects.
-//
-// Over a REAL Postgres store (the ob 325 harness), like OS-178's test: every filter is asserted on the rows
-// that come back and every refusal on its status, and the 404 for a hidden row is compared with the 404 for a
-// missing one.
+
+
+
+
+
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -143,7 +143,7 @@ describe("route grants (OS-179)", () => {
             expect(res.status, `${r.method} ${r.path}: ${res.text}`).toBeLessThan(500);
           }
         }
-        // A read-marked route answers a write with 403: the write half of GET /items/:id is DELETE.
+
         expect((await call("/items/x", { method: "DELETE" })).status).toBe(403);
         expect((await call("/spinoffs/config", post({}))).status).toBe(403);
       });
@@ -188,7 +188,7 @@ describe("item writes through a scoped token (OS-179)", () => {
         expect((await call(`/items/${a1}/edit`, post({ project: "" }))).status).toBe(400);
         expect((await call(`/items/${a1}`, { method: "DELETE" })).status).toBe(403);
 
-        // The beta item is untouched.
+
         const beta = await getItem(store, b1);
         expect(beta?.status).not.toBe("done");
         expect(beta?.title).toBe("beta secret");
@@ -206,7 +206,7 @@ describe("item writes through a scoped token (OS-179)", () => {
         const id = (await getItem(store, a1))!.id;
         const [latest] = await decisionsForItem(store, id);
         expect(latest?.who).toBe("erin");
-        // The admin token still writes as the body says.
+
         await call(`/items/${a1}/reopen`, { ...post({ actor: "mallory" }), token: ADMIN });
         expect((await decisionsForItem(store, id))[0]?.who).toBe("mallory");
       });
@@ -220,7 +220,7 @@ describe("spinoffs through a scoped token (OS-179)", () => {
     "an allowed ticket is enqueued, checked, claimed, stamped, readied and landed; the list is filtered; a disallowed row is 404",
     async () => {
       await withScopedApi(async ({ store, call, a1, b1 }) => {
-        // A beta row the admin queued.
+
         const beta = await enqueueSpinoff(store, { ticketRef: b1, repo: "beta", branch: "b1", mode: "agent", brief: "beta work" });
 
         const check = await call("/spinoffs/check", post({ ticket_ref: a1, architect: {}, checker: {}, resolutions: [] }));
@@ -241,7 +241,7 @@ describe("spinoffs through a scoped token (OS-179)", () => {
         expect(launchable.status, launchable.text).toBe(200);
         expect(launchable.body.rows.map((r: any) => r.row.id)).toEqual([id]);
 
-        // A beta row is the same 404 as a row that does not exist, on every row op.
+
         for (const op of ["claim", "stamp", "land", "ready", "sendback", "verdict", "note-error", "tokens"]) {
           const body = { id: beta.row.id, outcome: "launched", verdict: "pass", tokens: { input: 1 } };
           const hidden = await call(`/spinoffs/${op}`, post(body));
@@ -262,7 +262,7 @@ describe("spinoffs through a scoped token (OS-179)", () => {
         expect(land.status, land.text).toBe(200);
         expect(land.body.landed).toBe(true);
 
-        // The beta row is where the admin left it.
+
         const after = (await call("/spinoffs", { token: ADMIN })).body.spinoffs.find((r: any) => r.id === beta.row.id);
         expect(after.status).toBe("pending");
       });
@@ -342,7 +342,7 @@ describe("agents, leases, teams and inbox through a scoped token (OS-179)", () =
         expect((await call("/leases", post({ resource: `ticket:${b1}`, holder: "erin", ttl_s: 600 }))).status).toBe(404);
         expect((await call("/leases", post({ resource: "cpu:browser", holder: "erin", ttl_s: 600 }))).status).toBe(404);
         expect((await call(`/leases/${encodeURIComponent(`ticket:${b1}`)}?holder=someone&force=true`, { method: "DELETE" })).status).toBe(404);
-        // Release names erin as the holder whatever the query says, so another holder's lease cannot be forced.
+
         const rel = await call(`/leases/${encodeURIComponent(`ticket:${a1}`)}?holder=mallory&force=true`, { method: "DELETE" });
         expect(rel.status, rel.text).toBe(200);
         expect((await call("/leases")).body.leases).toEqual([]);
@@ -402,7 +402,7 @@ describe("agents, leases, teams and inbox through a scoped token (OS-179)", () =
         await addTeam(store, { name: "mixed" });
         await registerTestProject(store, { name: "gamma", kind: "side", team: "purple" });
         await registerTestProject(store, { name: "delta", kind: "side", team: "purple" });
-        // erin's scope is alpha only.
+
         expect((await call("/teams")).body.teams.map((t: any) => t.name)).toEqual(["red"]);
         expect((await call("/teams/red")).status).toBe(200);
         const hidden = await call("/teams/blue");
@@ -430,7 +430,7 @@ describe("agents, leases, teams and inbox through a scoped token (OS-179)", () =
           expect((await call(p, { method: m, ...(m === "POST" ? { body: {} } : {}) })).status, `${m} ${p}`).toBe(403);
         }
 
-        // The role agent of an in-scope team is in scope, another team's is not.
+
         await registerAgent(store, { id: "architect-red", ttlS: 600 });
         await registerAgent(store, { id: "architect-blue", ttlS: 600 });
         expect((await call("/agents")).body.agents.map((a: any) => a.id)).toEqual(["architect-red"]);

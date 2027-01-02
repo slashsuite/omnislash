@@ -1,6 +1,6 @@
-// The ob API's voice-note transcription: POST /whatsapp/transcribe runs the STT on this host, stores the
-// transcript on the message and answers {ok, transcript} or {ok:false, reason}. Real Postgres, a local fake bridge
-// on loopback and a stub engine; nothing reaches WhatsApp or a cloud STT.
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -224,7 +224,7 @@ describe("POST /whatsapp/transcribe", () => {
       const r = await transcribe(call, "v4");
       expect(r.body).toEqual({ ok: false, reason: "transcription failed" });
       expectNoBridgeSecrets(r);
-      // A bridge that is not listening: fetch throws a plain error naming the address.
+
       await post(store, { id: "v5", media: "audio" });
       await setConfig(store, "whatsapp_bridge_url", "http://127.0.0.1:1");
       const down = await transcribe(call, "v5");

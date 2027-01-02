@@ -20,8 +20,8 @@ import {
   writeMeta,
 } from "../../../apps/cli/src/replica.ts";
 
-// OB-1931: the replica meta. No ssh, no network: every remote call goes through a fake RemoteExec backed
-// by a real local DB, the same shape as remote-client.test.ts (copied, not imported from a test file).
+
+
 
 type Fake = RemoteExec & { calls: string[][]; fetches: number; onCapture?: () => void; onFetch?: () => void };
 
@@ -84,13 +84,13 @@ describe("replica meta: refreshed_at on a confirmed-unchanged token (OB-1931)", 
   test("a skipped refresh restarts the replica's age", async () => {
     const { dbPath, exec } = await seeded();
     const later = Date.now() + 10 * 60_000;
-    // ten minutes on, the replica reads as stale ...
+
     expect(stalenessNotice({ meta: readMeta(dbPath), unreachable: false, now: later }).stale).toBe(true);
     const out = refreshReplica({ dbPath, host: "ob@server", exec, now: () => later });
     expect(out.skipped).toBe(true);
     const meta = readMeta(dbPath);
     expect(Math.abs(Date.parse(meta.refreshed_at!) - later)).toBeLessThan(1000);
-    // ... and once the server has confirmed it current, it does not
+
     expect(stalenessNotice({ meta, unreachable: false, now: later }).stale).toBe(false);
   });
 });
@@ -169,7 +169,7 @@ describe("replica meta: schema skew backs off (OB-1931)", () => {
     expect(second.error).toContain("schema skew: backing off until");
     expect(second.error).toContain("--force");
     expect(second.reachable).toBe(true);
-    // the token call still ran
+
     expect(exec.calls.filter((c) => c[1] === "token").length).toBe(2);
 
     refreshReplica({ dbPath, host: "ob@server", exec, now: () => t0 + SKEW_BACKOFF_MS + 60_000 });
@@ -262,7 +262,7 @@ describe("replica meta: a deferral is recorded (OB-1931)", () => {
     expect(shown.skew_at).toBeNull();
     expect(shown.skew_backoff_until).toBeNull();
 
-    // a swap that lands clears it
+
     expect(refreshReplica({ dbPath, host: "ob@server", exec, lock: { waitMs: 2_000 } }).refreshed).toBe(true);
     expect(readMeta(dbPath).last_deferred_at).toBeNull();
   });

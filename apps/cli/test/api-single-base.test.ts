@@ -1,5 +1,5 @@
-// Every route goes to the one API base the client was given, including each class of route that once went to a
-// second server. Offline: the server is a real Bun server bound to 127.0.0.1 and nothing else.
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ApiClient, ApiError } from "../src/api/client.ts";
 import { ACCESS_CLIENT_ID_ENV, ACCESS_CLIENT_SECRET_ENV, ACCESS_FILE_ENV } from "../src/api/config.ts";
@@ -44,7 +44,7 @@ function fakeServer(): Fake {
 
 type Call = (c: ApiClient) => Promise<unknown>;
 
-// One route from each class that used to be sent elsewhere, and one that never was.
+
 const CALLS: Array<{ what: string; method: string; path: string; call: Call }> = [
   { what: "a team role route", method: "GET", path: "/api/ob/teams/alpha/runs", call: (c) => c.roleRuns("alpha") },
   { what: "a project status route", method: "GET", path: "/api/ob/next", call: (c) => c.next() },
@@ -63,7 +63,7 @@ let base: Fake;
 beforeEach(() => {
   saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   for (const k of ENV_KEYS) delete process.env[k];
-  // No Access file either: the default path in the home directory must not leak into these tests.
+
   process.env[ACCESS_FILE_ENV] = "/nonexistent/access.json";
   base = fakeServer();
 });

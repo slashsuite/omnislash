@@ -17,7 +17,7 @@ export const separate = "A different person must sign this part.";
 export async function passingPackage(s: Store, snapshotId: string) {
   const { items } = await showSnapshot(s, snapshotId);
   const checks = snapshotChecks(items);
-  // The display can reconstruct earlier packages. Signing needs every original result, including staff approval.
+
   const recorded = items.filter(i => i.source === "check");
   return checks.length === 13 && recorded.length === checks.length && checks.every(check => {
     const row = recorded.find(i => i.key === check.id)?.content;

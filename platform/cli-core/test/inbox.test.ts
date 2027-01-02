@@ -1,6 +1,6 @@
-// `ob send <team> <role>` and `ob inbox <team> <role>`: a team role's inbox, kept on the server.
-// Every case runs twice: locally against a throwaway SQLite store through `runCli`, and over the API, where the CLI's
-// own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database).
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -109,10 +109,10 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(res.code).not.toBe(0);
       expect(res.err).toContain("team 't' has no muse bound");
       expect(await rows(h.store)).toHaveLength(0);
-      // The architect always receives, bound or not.
+
       expect((await h.run(["send", "--no-deliver", "t", "architect", "hello", "--from", "sentinel-t"])).code).toBe(0);
       expect((await rows(h.store)).map((m) => [m.role, m.from_actor])).toEqual([["architect", "sentinel-t"]]);
-      // OS-181: so does the sentinel, bound or not: delivery starts one when the team has none.
+
       expect((await h.run(["send", "--no-deliver", "t", "sentinel", "hi"])).code).toBe(0);
     },
   ],
@@ -128,11 +128,11 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(all.map((m) => String(m.id))).toEqual([id, other]);
       expect(all[0]).toMatchObject({ read_by: "r1" });
       expect(all[0]!.read_at).not.toBeNull();
-      // A second reader is not recorded, and the output names the reader that is stored.
+
       const again = await h.run(["inbox", "t", "sentinel", "--read", id, "--by", "r2"]);
       expect(again.out).toContain(`#${id} was already read by r1`);
       expect((await inbox(h, ["--all"]))[0]).toMatchObject({ read_by: "r1" });
-      // An id that is not in this inbox marks nothing.
+
       const bad = await h.run(["inbox", "t", "sentinel", "--read", other, "999", "--by", "r2"]);
       expect(bad.code).not.toBe(0);
       expect(bad.err).toContain("no message 999");

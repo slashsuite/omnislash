@@ -11,7 +11,7 @@ test.beforeAll(() => {
 
 async function readPills(page: Page) {
   return page.getByRole("main").evaluate(main => {
-    // Let Chromium parse CSS colours and composite translucent layers in sRGB.
+
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;

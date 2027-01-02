@@ -15,8 +15,8 @@ function requireSafe(ok: unknown): asserts ok {
   if (!ok) throw new AppError("Unknown, changed or unsafe Jasper smoke run");
 }
 
-// SQLite transactions already hold BEGIN IMMEDIATE. The shared query type
-// exposes the SQLite interface, so narrow to the Postgres locking clause here.
+
+
 async function locked<T>(kind: Store["kind"], query: PromiseLike<T>) {
   if (kind === "postgres") return (query as unknown as { for(mode: "update"): Promise<T> }).for("update");
   return await query;
@@ -77,8 +77,8 @@ export function journeyRequest(store: Store, directory: StaffDirectory, token: s
     const { personId, runId } = await lockJourney(tx, token, domain);
     const fields = journeyFields(runId);
     requireSafe(await resolveActor(tx, directory, { personId }));
-    // Intake has no external sends. Exclude concurrent outbox writers until
-    // both run-specific checks after persistence have passed.
+
+
     if (tx.kind === "postgres") {
       await (tx.q as unknown as { execute(statement: SQL): Promise<unknown> })
         .execute(sql`lock table ${tx.t.needsYou}, ${tx.t.mailOutbox} in share mode nowait`);
@@ -145,8 +145,8 @@ export async function cleanupSmokeRun(store: Store, runId: string) {
     const by = `person:${await creator(tx)}`;
     const roots = await locked(tx.kind, q.select().from(i).where(eq(i.smoke_run_id, runId)));
     requireSafe(roots.length === 1);
-    // Foreign keys take a key-share lock on their parent. For loose references
-    // prevent phantoms explicitly and refuse immediately if a writer is active.
+
+
     if (tx.kind === "postgres") {
       const tables = [t.capability, t.capabilityNeed, t.planningDetail, t.archivePlanningDetail,
         t.popiaItem, t.popiaHistory, t.needsYou, t.mailOutbox];

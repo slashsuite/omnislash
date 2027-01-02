@@ -291,7 +291,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     let reads = 0;
     let confirming = false;
     const f = fixture(a, "first", work.google_sub, now => confirming && ++reads === 5 ? now + 300_000 : now);
-    // During confirmation the clock checks lookup, session, binding, pre-insert and post-insert.
+
     const attempt = await f.preview();
     confirming = true;
     await expect(attempt.confirm()).rejects.toThrow("Invalid sign-in link");

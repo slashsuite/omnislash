@@ -1,7 +1,7 @@
-// OS-134: a project's lifecycle status (active|paused|archived). `ob project pause|resume|archive`, `project list`
-// hiding archived unless --all, `ob next` leaving held projects out, and `ob spinoff` / `spinoff queue` / the drain /
-// the API enqueue refusing a held project's ticket unless `--allow-paused '<why>'`, whose reason goes on the trail.
-// In-process against fresh SQLite databases, a fake T3 and a faked shell: no network, no live store.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { Database } from "bun:sqlite";
@@ -187,8 +187,8 @@ describe("project status (OS-134)", () => {
       expect(drained.launched).toEqual([]);
       expect(drained.not_ready).toEqual([{ ticket: row.ticket_ref, reason: expect.stringContaining("project pp is paused") }]);
       expect((await listSpinoffs(store, "pending")).map((r) => r.id)).toEqual([row.id]);
-      // A dispatch carrying --allow-paused itself skips the trail read (a split client's replica may lag the
-      // server's write): the paused check passes, so the next gate (a done ticket) is what stops it here.
+
+
       await setStatus(store, id, "open", "done");
       const released = await launchQueuedRow(store, row, "", localSpinoffSteps(store), () => [], { paused: true });
       expect(released.kind === "not-ready" && released.reason).not.toContain("paused");

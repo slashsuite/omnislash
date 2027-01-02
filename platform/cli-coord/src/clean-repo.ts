@@ -1,11 +1,11 @@
-// OB-1992: a CLEAN repo is every repo that is not ob's own. ob is private, so a clean repo's PR title, body,
-// branch name, commits and squash commit carry nothing of ob: no ticket ref, no `State:`/`Gate:`/`Visual:`
-// line, no planner, architect, sentinel, muse, spinoff or omnibus, no `ob` command, no pointer to the private AGENTS.md. OmniSlash keeps
-// its own branch and builder id (the ref), but it is public, so its verdict is recorded on the row like a clean
-// repo's: only the private repo still carries the verdict as a `State:` line in git
-// (`verdictInGit`).
-//
-// Everything here is pure: no git, no store, no network. The callers bring the facts.
+
+
+
+
+
+
+
+
 
 import { STATE_VERDICT_TOKENS } from "./spinoff-vocab.ts";
 
@@ -195,7 +195,7 @@ export function verdictStateFor(row: RowVerdict, readGit: () => string | null): 
 
 /** The ticket ref as a local key (`PS-12` → `ps-12`): a clean repo's worktree suffix and builder id. Pure. */
 export function refKey(ticketRef: string): string {
-  // A bare `#<n>` issue ref has no project key: name it `issue-<n>`, never `-<n>` (a leading dash reads as a flag).
+
   const issue = /^#(\d+)$/.exec(ticketRef.trim());
   if (issue) return `issue-${issue[1]}`;
   return ticketRef.toLowerCase().replace(/[^a-z0-9._-]/g, "-");

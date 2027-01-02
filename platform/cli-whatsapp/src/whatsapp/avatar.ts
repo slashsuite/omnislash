@@ -7,15 +7,15 @@ import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 import { readBridgeToken } from "./send.ts";
 
-// ── WhatsApp profile-picture (avatar) proxy (163) ─────────────────────────────────────────────────
-// The Go bridge exposes GET /api/avatar?jid=<jid> (Bearer, loopback) → streams the profile-picture image
-// bytes (200) or 404 when there's none (163a). ob proxies that fetch so the BROWSER never sees the bridge
-// token: the token is read here (server-side, whatsapp_bridge_token_path), sent ONLY to the loopback
-// bridge in the Authorization header, and never returned. Avatars change rarely, so a hit is cached to
-// disk keyed by jid and served from there within a long TTL — the render never refetches every time. A
-// bridge 404 (no picture) surfaces as `null` so the endpoint 404s and the client shows initials. This is
-// READ-only plumbing (it never writes the bridge DB) and inherits ob's "only ever talks to localhost"
-// posture (the base is whatsapp_bridge_url, a loopback URL).
+
+
+
+
+
+
+
+
+
 
 const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8080";
 
@@ -81,12 +81,12 @@ export async function fetchWhatsappAvatar(
   const readFile = opts.readFile ?? ((p: string) => new Uint8Array(readFileSync(p)));
   const now = opts.now ?? Date.now;
 
-  // Cache hit within TTL — serve straight from disk; never touch the bridge.
+
   if (existsSync(cachePath) && now() - statSync(cachePath).mtimeMs < AVATAR_TTL_MS) {
     return { bytes: readFile(cachePath), contentType: "image/jpeg", path: cachePath };
   }
 
-  // Miss / stale — proxy the bridge fetch (token stays server-side, sent only to loopback).
+
   const base = ((await settingFor(store, "whatsapp_bridge_url")) || DEFAULT_BRIDGE_URL).replace(/\/$/, "");
   const token = await readBridgeToken(store);
   const doFetch = opts.fetch ?? fetch;
@@ -94,7 +94,7 @@ export async function fetchWhatsappAvatar(
     headers: { authorization: `Bearer ${token}` },
   });
 
-  if (res.status === 404) return null; // no picture → the caller 404s → the client shows initials
+  if (res.status === 404) return null;
   if (!res.ok) throw new AppError(`WhatsApp bridge avatar fetch failed (${res.status})`);
 
   const contentType = res.headers.get("content-type") || "image/jpeg";

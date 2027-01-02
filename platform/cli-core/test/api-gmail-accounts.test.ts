@@ -1,6 +1,6 @@
-// Gmail over more than one Google account: a personal one (secret `google`) and named ones
-// (secret `google-account-<name>`). Every test runs on a temp sqlite store with injected Google
-// fixtures, so no test reaches the network or a live database.
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -247,7 +247,7 @@ describe("hosted sign-in for a named account", () => {
     });
     expect(res.status).toBe(200);
     const url = new URL(((await res.json()) as { url: string }).url);
-    // The account rides in the state record, never in the consent URL.
+
     expect(url.search).not.toContain(account);
     return url.searchParams.get("state")!;
   }
@@ -260,7 +260,7 @@ describe("hosted sign-in for a named account", () => {
       const work = JSON.parse((await getSecret(store, "google-account-work", KEY.get()))!);
       expect(work.refresh_token).toBe("work-refresh");
       expect(work.client_id).toBe("stored-id.apps.googleusercontent.com");
-      // The personal token is untouched.
+
       expect(await getSecret(store, "google", KEY.get())).toBe(CREDS);
     });
   });
@@ -268,13 +268,13 @@ describe("hosted sign-in for a named account", () => {
   test("a state minted for one account cannot store into another", async () => {
     await withApi(async (store, call) => {
       const state = await mint(call, "work");
-      // An account named on the callback URL is not read: the state decides where the token goes.
+
       const res = await call(`/google/callback?state=${state}&code=the-code&account=other`);
       expect(res.status).toBe(200);
       expect(await getSecret(store, "google-account-other", KEY.get())).toBeNull();
       expect(await getSecret(store, "google", KEY.get())).toBe(CREDS);
       expect(await getSecret(store, "google-account-work", KEY.get())).not.toBeNull();
-      // The burned state cannot be replayed to store a second time.
+
       const again = await call(`/google/callback?state=${state}&code=the-code`);
       expect(again.status).not.toBe(200);
     });

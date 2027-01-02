@@ -7,14 +7,14 @@ export {
 
 const signedIn = extract(({ document }) => !document.location.pathname.startsWith("/projects/sign-in"));
 export const stayedSignedIn = always(() => signedIn.current);
-// TanStack deletes $_TSR when hydration and streaming finish. The root effect leaves a
-// persistent marker on the document, so a missing router alone cannot pass.
+
+
 const hydrated = extract(({ document, window }) =>
   window.$_TSR
     ? window.$_TSR.hydrated === true
     : document.documentElement.dataset.hydrated === "true");
 export const jasperHydrates = always(eventually(() => hydrated.current).within(3, "seconds"));
-// Bombadil serializes each browser callback separately. Keep DOM checks local.
+
 const homeDone = extract(({ document }) => {
   const account = document.querySelector<HTMLElement>("[data-account-name]");
   return document.location.pathname === "/projects/my-work" && account?.innerText === "Jasper smoke test" &&
@@ -40,8 +40,8 @@ export const journey = actions(() => {
   return [home(), steering()];
 });
 
-// The initial fragment carries only synthetic fields after staff preflight.
-// Session storage survives full page loads but grants no server authority.
+
+
 const testPage = extract(({ document, window }) => {
   const path = document.location.pathname;
   const raw = window.sessionStorage.getItem("fixture") || decodeURIComponent(document.location.hash.slice(1));

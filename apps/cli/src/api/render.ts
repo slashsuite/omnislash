@@ -1,10 +1,10 @@
-// ob 353: rendering an API answer exactly as the local command renders the same thing.
-//
-// Two of these reuse the CLI's own pure renderers outright (`renderIssueSync`, `mirrorDriftWarning`,
-// `renderStatusReport`) by adapting the wire shape back into the shape those
-// renderers already take. The one that cannot -- `ob show` -- is written here against the contract's
-// `ItemDetail`, line for line with cmdShow, because cmdShow renders from an ItemRow and the endpoint
-// answers with the composed detail (352's `itemDetail`).
+
+
+
+
+
+
+
 import { parseGithubIssueUrl } from "../tracker-link.ts";
 import type { IssueSyncOutcome, SyncSkipReason } from "../tracker-link.ts";
 import { priorityLabel, type Mode } from "../output.ts";
@@ -18,7 +18,7 @@ export function renderItemDetail(d: ItemDetail, mode: Mode): string {
 
 	const lines: string[] = [];
 	lines.push(`${d.ref ?? d.id}  ${d.title}`);
-	// 1949: the legacy number stays the item's id, and a move leaves its old refs behind as aliases.
+
 	if (d.ref) lines.push(`  id:        ${d.id}`);
 	if (d.aliases && d.aliases.length > 0) lines.push(`  was:       ${d.aliases.join(", ")}`);
 	lines.push(`  type:      ${d.type}`);
@@ -34,8 +34,8 @@ export function renderItemDetail(d: ItemDetail, mode: Mode): string {
 	lines.push(`  updated:   ${d.updated_at}`);
 	if (d.closed_at) lines.push(`  closed:    ${d.closed_at}`);
 	if (d.tags.length > 0) lines.push(`  tags:      ${d.tags.join(", ")}`);
-	// A GitHub issue link lives in the same ref row (77); label it for what it is so the two trackers are
-	// legible here, instead of a GitHub URL reading as a `linear:` ref.
+
+
 	const issueRef = d.linear ? parseGithubIssueUrl(d.linear.url) : null;
 	if (issueRef) lines.push(`  issue:     #${issueRef.number}  ${d.linear!.url}`);
 	else if (d.linear && d.linear.url) lines.push(`  linear:    ${d.linear.linear_id ?? "?"}  ${d.linear.url}`);
@@ -53,7 +53,7 @@ export function renderItemDetail(d: ItemDetail, mode: Mode): string {
 		lines.push("  body:");
 		for (const bl of d.body.split("\n")) lines.push(`    ${bl}`);
 	}
-	// An older host sends no `decisions`; print nothing rather than failing.
+
 	if (d.decisions && d.decisions.length > 0) {
 		lines.push("  Decisions:");
 		for (const dec of d.decisions) lines.push(`    ${renderDecision(dec)}`);

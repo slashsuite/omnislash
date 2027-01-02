@@ -1,6 +1,6 @@
-// OB-2172: a readying note that T3 refuses is retried once with the same request id, and a note that still
-// fails is kept on the row (`spinoff.note_error`) where `ob spinoff gateable` and `ob spinoff show` print it.
-// A later note that is sent clears it. A fake seam stands in for T3, which cannot be made slow here.
+
+
+
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -83,7 +83,7 @@ describe("announceReadyNote retries once (OB-2172)", () => {
   test("a send that throws once and then succeeds is sent twice with the same request id, and reports sent", async () => {
     const fake = flakySeam(1);
     const waits: number[] = [];
-    // The real wait, not the suite's zero: this is the one test that checks it.
+
     const restore = __setReadyNoteRetryMs(READY_NOTE_RETRY_MS);
     let out;
     try {
@@ -122,7 +122,7 @@ describe("announceReadyNote retries once (OB-2172)", () => {
     const failed = renderReadyNoteOutcome({ ticket: "OB-2172", threadId: "t", outcome: "failed", reason: "x", recordError: "disk full" });
     expect(failed.warning).toBe(true);
     expect(failed.line).toContain("could not record the failure on the row (note_error): disk full");
-    // A delivered note whose old record could not be cleared is named, not a warning: the architect was told.
+
     const sent = renderReadyNoteOutcome({ ticket: "OB-2172", threadId: "t", outcome: "sent", reason: null, recordError: "disk full" });
     expect(sent.warning).toBe(false);
     expect(sent.line).toContain("could not clear the row's earlier note failure (note_error): disk full");
@@ -164,7 +164,7 @@ async function seed(dbPath: string): Promise<ReturnType<typeof openDb>> {
   const { row } = await enqueueSpinoff(db, { ticketRef: "2172", repo: "/r/personal", branch: "ob-2172", mode: "interactive", brief: "retry the note", worktree: wt });
   db.query("UPDATE spinoff SET status = 'launched', agent_id = ?, launcher = 't3', t3_thread_id = 'builder-thread', base_sha = 'base123' WHERE id = ?").run("ob-2172", row.id);
   await registerAgent(db, { id: "ob-2172", ticket: "2172", branch: "ob-2172", worktree: wt, status: "readying", note: "gate green", ttlS: 900 });
-  // OB-2255: the note goes to the ticket's team, so the row serves an omnislash item and omnislash is a team.
+
   db.query("INSERT INTO project_group (name, created_at) VALUES ('omnislash', '2026-11-17T00:00:00Z')").run();
   db.query("INSERT INTO project (id, name, kind, created_at, group_name) VALUES ('omnislash', 'omnislash', 'side', '2026-11-17T00:00:00Z', 'omnislash')").run();
   const itemId = await createItem(db, { type: "task", title: "retry the note", projectId: "omnislash" });
@@ -212,7 +212,7 @@ describe("ob spinoff handoff keeps a failed note on the row (OB-2172)", () => {
     expect(show.out).toContain("readying note: NOT delivered at ");
     expect(show.out).toContain("The operation was aborted");
 
-    // The next handoff whose note is sent clears it, and the line goes.
+
     const again = await runCli(dbPath, ["spinoff", "handoff", "2172", "--ci-unchecked", "test"]);
     expect(again.code).toBe(0);
     expect(noteErrorOf(db)).toBeNull();
@@ -227,7 +227,7 @@ describe("ob spinoff handoff keeps a failed note on the row (OB-2172)", () => {
     restores.push(__setT3Seam(fake.seam));
     expect((await runCli(dbPath, ["spinoff", "handoff", "2172", "--ci-unchecked", "test"])).code).toBe(1);
     expect(noteErrorOf(db)).not.toBeNull();
-    // The send delivers the stored handoff too, so the repeat handoff finds nothing unread: that is a delivered note.
+
     const sent = await runCli(dbPath, ["send", "omnislash", "sentinel", "x"]);
     expect(sent.code).toBe(0);
     expect(sent.out).toContain("2 messages queued into run 1");

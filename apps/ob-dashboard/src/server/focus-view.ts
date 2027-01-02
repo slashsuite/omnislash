@@ -100,7 +100,7 @@ async function activity(store: Store, eligible: Map<string, Project>, open: (Tic
     }
   }
   const resolve = (ref: string) => refs.get(normalizeRef(ref) ?? ref.trim());
-  // Legacy rows can record a checkout path instead of a project id. Leave briefs and errors on the server.
+
   const t = store.t.spinoff;
   const [records, agents] = await Promise.all([
     store.q.select({
@@ -123,12 +123,12 @@ async function activity(store: Store, eligible: Map<string, Project>, open: (Tic
     const legacy = row.item_id ? null : resolve(row.ticket_ref);
     const project = legacy && eligible.get(projects.get(legacy)!);
     const id = row.item_id ?? (project && repoMatches(row.repo, project) ? legacy : null);
-    // A reused ref on an agent cannot override the item recorded on its live assignment.
+
     if (row.status !== "merged") {
       const agent = builderIdOf(row);
       const previous = assignments.get(agent);
       assignments.set(agent, previous === undefined || previous === id ? id : null);
-      // Registration gives leg B a separate lease ticket. Undo that spelling only for its live assignment.
+
       const request = requests.get(agent);
       if (request && row.trial_leg === "b" && row.status !== "pending" &&
           ticketLeaseKey(request) === ticketLeaseKey(legRef(row.ticket_ref, "b"))) {
@@ -150,7 +150,7 @@ async function activity(store: Store, eligible: Map<string, Project>, open: (Tic
 function workState(status: string, legs: Leg[], owner: boolean, human: boolean): { section: FocusSection; label: string } | null {
   if (owner) return { section: "review", label: "Owner review" };
   if (human) return { section: "active", label: "Human intervention" };
-  // A parallel build still in flight takes precedence over a review or a landing on another leg.
+
   const working = legs.find(r => r.status === "launched" && r.phase !== "reviewing");
   if (working?.phase === "pr_ci") return { section: "active", label: "PR checks" };
   if (working?.phase === "updating_pr") return { section: "active", label: "Updating PR" };
@@ -181,7 +181,7 @@ export async function focusView(store: Store, identity: Identity, now = new Date
   const [projects, candidates] = await Promise.all([
     listProjects(store), queryItems(store, { open: true, tag: `day-focus:${handle}` }),
   ]);
-  // The plan and visible predecessors span teams even when the work list is narrowed.
+
   const visible = new Map(projects.filter(p => !isProjectHeld(p)).map(p => [p.id, p]));
   const plans = candidates.filter(item => item.project_id && visible.has(item.project_id));
   const dated = plans.flatMap((item) => {
@@ -200,7 +200,7 @@ export async function focusView(store: Store, identity: Identity, now = new Date
     return { state: plans.length ? "stale" : "missing", date, handle, timeZone, previousDate };
   }
 
-  // Queue computes dependency priority inside the selected scope. Ignore stale project links.
+
   const project = projects.find(p => p.id === scope.project || p.name === scope.project);
   const queue = await queueView(store, { team: scope.team, project: project?.id });
   const scoped = new Set(queue.project ? [queue.project.id] : queue.group.projects.map(p => p.id));
@@ -211,7 +211,7 @@ export async function focusView(store: Store, identity: Identity, now = new Date
   const [closed, { legs, human }, links] = await Promise.all([
     queryItems(store, { status: "done", tag }), activity(store, visible, queued), blocksLinks(store),
   ]);
-  // A ticket can close after the queue snapshot. The later read supersedes its open state.
+
   const closedIds = new Set(closed.map(item => item.id));
   const open = queued.filter(item => !closedIds.has(item.id));
   const openIds = new Set(open.map((i) => i.id));

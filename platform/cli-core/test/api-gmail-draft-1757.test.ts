@@ -1,6 +1,6 @@
-// ob 1757 -- `ob gmail draft` / `ob gmail send-draft` over the API. The client half runs on a stubbed
-// transport (no network); the server half on a real store via the ob 325 harness with a fake Gmail drafts
-// client injected, so no draft is created and nothing is sent anywhere real.
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -186,7 +186,7 @@ describe("`ob gmail send-draft` over a stub transport (1757)", () => {
   });
 });
 
-// --- server half ---------------------------------------------------------------------------------------
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 
@@ -270,7 +270,7 @@ describe("server /gmail/drafts (1757)", () => {
   }, PG_BUDGET);
 });
 
-// --- 1680: read, attachment and --attach over the API ----------------------------------------------------
+
 
 const PDF_BYTES = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x0a]);
 const MSG_READ = {

@@ -1,5 +1,5 @@
-// OS-217: `ob project wire` builds a checkout's `.opencode/` from the public repo alone (no `repos/`), and a
-// private `repos/<project>/opencode/` file still wins over the built one.
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ let dir: string;
 
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "project-wire-"));
-  process.env.OB_REPOS_DIR = join(tmp, "repos"); // no repos/ at all: a fresh public clone
+  process.env.OB_REPOS_DIR = join(tmp, "repos");
   dir = join(tmp, "checkout");
   mkdirSync(dir);
   Bun.spawnSync(["git", "init", "-q", dir]);
@@ -97,7 +97,7 @@ describe("ob project wire", () => {
   });
 });
 
-// OS-246: the linked-worktree warning `ob project wire` prints after installing.
+
 describe("linkedWorktreeWarning", () => {
   test("a linked worktree (.git is a file) is warned about, naming the checkout", () => {
     writeFileSync(join(tmp, ".git"), "gitdir: /elsewhere/.git/worktrees/x\n");

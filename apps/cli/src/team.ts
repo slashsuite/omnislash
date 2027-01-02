@@ -1,16 +1,16 @@
-// OB-2255: teams (`ob t3 team`). A team is a named set of one or more projects with one architect thread, and
-// optionally a sentinel and a muse. It replaces OB-2245's project groups and the per-project thread that came before teams.
-//
-// The data is migration 0046's, unchanged (the DB is additive-only): `project_group` holds the teams and
-// `project.group_name` the membership, exported by both schemas under team names (`team`, `project.team_name`).
-// A team's roles work in role runs; the agent row `<role>-<team>` (`architect-acme`, `sentinel-slash`), launcher
-// `t3`, points at the open run's thread in `session_id`.
-//
-// Routing: a project's readying note goes to its team's sentinel, bound or not (`teamHandoffTarget`, OS-181); the
-// delivery starts a sentinel run when the team has none, and a start that fails holds the note. It never falls back to
-// the architect. A project in no team gets no note. A row a scoped token user dispatched is the exception: its note
-// goes straight to the T3 thread that user dispatched it from, never to the team's sentinel, and with no thread
-// recorded it fails by name.
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { nowIso } from "./db.ts";
@@ -360,7 +360,7 @@ export function teamInUseRefusal(name: string, members: string[], threads: strin
   return `team '${name}' still has ${parts.join(" and ")}; ${[moves, ends].filter(Boolean).join(" and ")}`;
 }
 
-// --- handoff routing -------------------------------------------------------------------------------------
+
 
 /** Where a handoff note goes: a team role's agent row, and the label its "no thread" skip says. */
 interface HandoffTarget {
@@ -446,7 +446,7 @@ export function teamOfIn(projects: Array<Pick<Project, "id" | "name"> & { team_n
   return async (project) => projects.find((p) => p.id === project || p.name === project)?.team_name ?? null;
 }
 
-// --- the --team filters ----------------------------------------------------------------------------------
+
 
 /**
  * The member projects of `team` out of a project list, refusing an unknown team by name. `teams` is the list of

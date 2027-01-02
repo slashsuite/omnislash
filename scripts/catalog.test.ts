@@ -1,6 +1,6 @@
-// Every dependency two workspace packages share resolves to one version (OS-209): each of them names it
-// `catalog:` (or `catalog:<name>`), and the version lives once, in the root package.json's catalogs. A `catalog:`
-// naming no entry is refused by `bun install` itself.
+
+
+
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

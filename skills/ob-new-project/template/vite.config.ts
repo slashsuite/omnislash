@@ -6,7 +6,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
-  // Bind the LAN so a dev server opens on a phone or tablet; take the port from `ob ports next`.
+
   server: { host: true },
   plugins: [
     cloudflare({ viteEnvironment: { name: "ssr" } }),

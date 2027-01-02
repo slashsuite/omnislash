@@ -13,7 +13,7 @@ export interface JasperAuth {
 const FLOW = "jasper_oidc_flow";
 const LABEL = "jasper oidc flow v1";
 const AUTH = "/projects/auth";
-// Keep the registered Google redirect URI and the flow cookie scoped to its path.
+
 const CALLBACK = "/jasper/auth/callback";
 const signIn = "/projects/sign-in";
 const loopback = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -42,7 +42,7 @@ function redirect(location: string, cookies: string[], status = 302) {
   return new Response(null, { status, headers });
 }
 
-// Only these fixed messages are safe to log. Fetch and database errors can include secrets.
+
 class SignInError extends Error {}
 
 async function issuerJson(auth: JasperAuth, url: string, init: RequestInit = {}) {
@@ -79,7 +79,7 @@ async function start(url: URL, config: Config, auth: JasperAuth) {
   return redirect(target.href, [cookie(url, FLOW, flow)]);
 }
 
-// OIDC Core 3.1.3.7 (6): only accept tokens directly from the authenticated TLS exchange.
+
 export function identity(token: unknown, config: Config, nonce: string) {
   if (typeof token !== "string" || token.split(".").length !== 3) return null;
   const claims: unknown = JSON.parse(new TextDecoder().decode(fromBase64url(token.split(".")[1]!)));

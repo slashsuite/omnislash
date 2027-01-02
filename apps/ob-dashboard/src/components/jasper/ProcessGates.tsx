@@ -188,7 +188,7 @@ function ProcessDiagram({ steps, phases }: { steps: Evidence["steps"]; phases: P
         {named.map(({ name, number, start, steps }) => (
           <Fragment key={number}>
             <div aria-hidden="true" className="border-l border-current/40" style={{ gridRow: `1 / ${end}`, gridColumn: start + 2 }} />
-            {/* Narrow phases show only the number. The heading below holds the full name. */}
+            { }
             <a href={`#phase-${number}`} aria-label={`Phase ${number}, ${name}`} title={name}
               className="@container z-[1] flex min-w-0 items-center px-0.5 leading-tight font-semibold hover:underline focus-visible:underline"
               style={{ gridRow: 1, gridColumn: `${start + 2} / span ${steps.length}` }}>
@@ -203,7 +203,7 @@ function ProcessDiagram({ steps, phases }: { steps: Evidence["steps"]; phases: P
               style={{ gridRow: row + top, gridColumn: 1 }}><span className="line-clamp-2">{lane || "Not recorded"}</span></strong>
           </Fragment>
         ))}
-        {/* The absolute box keeps the SVG's own ratio from setting the row height. */}
+        { }
         <div aria-hidden="true" className="relative" style={{ gridRow: `${top} / ${end}`, gridColumn: "2 / -2" }}>
           <svg className="absolute inset-0 size-full text-blue-400" viewBox={`0 0 ${steps.length} ${lanes.length}`} preserveAspectRatio="none">
             <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"
@@ -215,7 +215,7 @@ function ProcessDiagram({ steps, phases }: { steps: Evidence["steps"]; phases: P
             className="z-[1] grid size-8 place-items-center place-self-center rounded-full bg-blue-950 font-semibold text-blue-200 ring-1 ring-blue-400 hover:ring-3 focus-visible:ring-3"
             style={{ gridRow: row + top, gridColumn: step + 2 }}>{step + 1}</a>
         ))}
-        {/* Fades steps that run past the edge. At the end it covers only the empty last column. */}
+        { }
         <div aria-hidden="true" className="pointer-events-none sticky right-0 z-[2] w-6 justify-self-end bg-white [mask-image:linear-gradient(to_right,transparent,black)]"
           style={{ gridRow: `1 / ${end}`, gridColumn: "2 / -1" }} />
       </div>

@@ -287,8 +287,8 @@ export interface Flags {
   "no-deliver"?: boolean;
   book?: string;
   "external-id"?: string;
-  // ob 165 — person identity number + attached documents. `reveal` is the explicit opt-in that prints
-  // an identity number in full; without it every output path masks it.
+
+
   "id-number"?: string;
   reveal?: boolean;
   /** OB-2249: `ob profile set|list`. */
@@ -299,37 +299,37 @@ export interface Flags {
   path?: string;
   "issued-on"?: string;
   bind?: string;
-  // ob 220: TLS for `ob web` and the certificate `ob cert` maintains.
+
   "tls-cert"?: string;
   "tls-key"?: string;
-  // OB-2160: `ob web --prebuilt`, serve without building.
+
   prebuilt?: boolean;
-  // OB-2199 step 1: `ob web --app <name>` serves apps/<name> (default ob-dashboard, OS-214); `--port` sets its port.
+
   app?: string;
   port?: string;
   staging?: boolean;
-  // ob 323: `ob pg-export`, the SQLite -> Postgres data move.
+
   "to-file"?: string;
   truncate?: boolean;
   "verify-only"?: boolean;
   "allow-missing-target-tables"?: boolean;
   "allow-missing-target-columns"?: boolean;
   out?: string;
-  // `ob project-move archive`.
+
   manifest?: string;
-  // ob 200: `ob db snapshot`'s rotated local history.
+
   dir?: string;
   list?: boolean;
   "keep-hourly"?: string;
   "keep-daily"?: string;
   "max-bytes"?: string;
-  // ob 468: `ob vision compare`.
+
   as?: string;
   design?: string;
   "no-enforce"?: boolean;
   on?: string[];
   off?: string[];
-  // ob 582: `ob deploy record` fields.
+
   target?: string;
   /** OS-222: `ob db clone`. */
   "grant-role"?: string;

@@ -50,7 +50,7 @@ export async function closeAndLand(
     }
   });
   const result = await landClosedItemSpinoffs(db, id, decision, landById, prUrlHere);
-  // The ticket's unread handoffs in any role's inbox are moot now. Best effort: the close stands whatever happens.
+
   try {
     const item = await getItem(db, id);
     await withdrawHandoffs(db, [id, item?.id ?? "", item?.ref ?? "", ...result.landed, ...result.ended]);

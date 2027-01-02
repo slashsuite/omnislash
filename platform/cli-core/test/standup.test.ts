@@ -34,13 +34,13 @@ describe("standup store (086)", () => {
     (await setEdited(sqliteStoreFor(db), "2026-07-18", "my edit"));
     r = (await getStandup(sqliteStoreFor(db), "2026-07-18"))!;
     expect(r.status).toBe("edited");
-    expect(r.generated_md).toBe("generated body"); // generation preserved
-    expect(effectiveText(r)).toBe("my edit"); // edit wins
+    expect(r.generated_md).toBe("generated body");
+    expect(effectiveText(r)).toBe("my edit");
     expect(r.edited_at).toBeTruthy();
 
     expect((await markPosted(sqliteStoreFor(db), "2026-07-18"))).toBe(true);
     expect((await getStandup(sqliteStoreFor(db), "2026-07-18"))!.status).toBe("posted");
-    expect((await markPosted(sqliteStoreFor(db), "2026-07-19"))).toBe(false); // no row for that day
+    expect((await markPosted(sqliteStoreFor(db), "2026-07-19"))).toBe(false);
   });
 
   test("regenerate resets a prior edit; latest picks the newest date", async () => {
@@ -48,13 +48,13 @@ describe("standup store (086)", () => {
     (await saveGenerated(sqliteStoreFor(db), "2026-07-17", "old day"));
     (await saveGenerated(sqliteStoreFor(db), "2026-07-18", "gen v1"));
     (await setEdited(sqliteStoreFor(db), "2026-07-18", "edited v1"));
-    (await saveGenerated(sqliteStoreFor(db), "2026-07-18", "gen v2")); // regenerate same day
+    (await saveGenerated(sqliteStoreFor(db), "2026-07-18", "gen v2"));
     const r = (await getStandup(sqliteStoreFor(db), "2026-07-18"))!;
     expect(r.generated_md).toBe("gen v2");
-    expect(r.edited_md).toBeNull(); // edit cleared on regenerate
+    expect(r.edited_md).toBeNull();
     expect(r.status).toBe("generated");
 
-    expect((await latestStandup(sqliteStoreFor(db)))!.date).toBe("2026-07-18"); // newest by date
+    expect((await latestStandup(sqliteStoreFor(db)))!.date).toBe("2026-07-18");
   });
 
   test("set can precede a generation (upsert)", async () => {
@@ -68,13 +68,13 @@ describe("standup store (086)", () => {
   test("markPosted advances the since-last-standup boundary; save does not advance it", async () => {
     const db = freshDb();
     expect((await lastStandupAt(sqliteStoreFor(db)))).toBeNull();
-    // no boundary yet → standupSince falls back to ~24h ago (a real time in the past)
+
     expect(new Date((await standupSince(sqliteStoreFor(db)))).getTime()).toBeLessThanOrEqual(Date.now());
 
     (await saveGenerated(sqliteStoreFor(db), "2026-07-18", "draft"));
-    expect((await lastStandupAt(sqliteStoreFor(db)))).toBeNull(); // generating/saving must NOT advance the boundary
+    expect((await lastStandupAt(sqliteStoreFor(db)))).toBeNull();
 
-    (await markPosted(sqliteStoreFor(db), "2026-07-18")); // the deliberate "delivered" action advances it
+    (await markPosted(sqliteStoreFor(db), "2026-07-18"));
     const boundary = (await lastStandupAt(sqliteStoreFor(db)))!;
     expect(boundary).toBeTruthy();
     expect((await standupSince(sqliteStoreFor(db)))).toBe(boundary);
@@ -89,11 +89,11 @@ describe("standup store (086)", () => {
     const before = nowIso();
     expect((await markPosted(sqliteStoreFor(db), "2026-07-18"))).toBe(true);
 
-    expect((await lastStandupAt(sqliteStoreFor(db)))).toBe(T1); // NOT the wall-clock posting moment
+    expect((await lastStandupAt(sqliteStoreFor(db)))).toBe(T1);
     const r = (await getStandup(sqliteStoreFor(db), "2026-07-18"))!;
     expect(r.status).toBe("posted");
-    expect(r.posted_at).toBe(T1); // one time per standup: posted_at and the boundary agree, deliberately
-    expect(r.posted_at! < before).toBe(true); // and it is the generation moment, not now
+    expect(r.posted_at).toBe(T1);
+    expect(r.posted_at! < before).toBe(true);
   });
 
   test("work done between generation and posting lands in the NEXT standup, not nowhere (131)", async () => {
@@ -103,12 +103,12 @@ describe("standup store (086)", () => {
     const between = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
     (await saveGenerated(store, "2026-07-18", "draft written at T1"));
     stampTimes(db, "2026-07-18", { generated_at: T1 });
-    closeItemAt(db, "itm-between", between); // finished after the draft was assembled, before it was posted
+    closeItemAt(db, "itm-between", between);
 
     (await markPosted(store, "2026-07-18"));
 
-    // The next window opens at the GENERATION moment, not at the (later) posting moment, so the work
-    // done in between is inside it rather than falling into the gap between two standups (131).
+
+
     const since = await standupSince(store);
     expect(since).toBe(T1);
     expect(between > since).toBe(true);
@@ -157,7 +157,7 @@ describe("standup store (086)", () => {
 
   test("listStandups returns the history newest-first, capped by limit (QW3)", async () => {
     const db = freshDb();
-    expect((await listStandups(sqliteStoreFor(db)))).toEqual([]); // empty store
+    expect((await listStandups(sqliteStoreFor(db)))).toEqual([]);
 
     (await saveGenerated(sqliteStoreFor(db), "2026-07-16", "gen 16"));
     (await saveGenerated(sqliteStoreFor(db), "2026-07-17", "gen 17"));
@@ -165,12 +165,12 @@ describe("standup store (086)", () => {
     (await saveGenerated(sqliteStoreFor(db), "2026-07-18", "gen 18"));
 
     const all = (await listStandups(sqliteStoreFor(db)));
-    expect(all.map((r) => r.date)).toEqual(["2026-07-18", "2026-07-17", "2026-07-16"]); // newest-first
-    // rows carry the raw generated/edited text so the caller can compute effective text (edit wins)
+    expect(all.map((r) => r.date)).toEqual(["2026-07-18", "2026-07-17", "2026-07-16"]);
+
     const jul17 = all.find((r) => r.date === "2026-07-17")!;
     expect(effectiveText(jul17)).toBe("edit 17");
 
-    // limit caps the list (still newest-first)
+
     expect((await listStandups(sqliteStoreFor(db), { limit: 2 })).map((r) => r.date)).toEqual(["2026-07-18", "2026-07-17"]);
   });
 });

@@ -7,7 +7,7 @@ import { abandonRefusal, abandonSpinoff, abandonedError, isAbandoned, renderAban
 import { buildMix, type MixSource } from "../src/spinoff-mix.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 
-// 1697: `ob spinoff abandon` retires a launched-but-unbuilt spinoff without `ob close` (which stamps it landed).
+
 
 const row = (over: Partial<SpinoffRow> = {}): SpinoffRow =>
   ({

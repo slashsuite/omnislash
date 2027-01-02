@@ -31,7 +31,7 @@ async function root(s: Store, { initiative, release }: Scope, writing = false) {
 
 type Root = Awaited<ReturnType<typeof root>>;
 
-// Resolve the parent before any hold can be created, then recheck it in the save transaction.
+
 async function write<P, T>(
   s: Store, directory: StaffDirectory, { personId }: Caller, input: Scope, name: string,
   parent: (db: Store, release: Root) => Promise<P>,

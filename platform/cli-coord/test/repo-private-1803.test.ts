@@ -1,4 +1,4 @@
-// ob 1803: a repo's private agent rules + opencode wiring are served from omnislash's `repos/<project>/`.
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { omnislashVerdictLaunchLine } from "../src/clean-repo.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -73,7 +73,7 @@ describe("the launch prompt (1803)", () => {
   });
 });
 
-// OB-2103: the stage line rides at the top of the block, for every repo, AGENTS.md or not.
+
 describe("the stage in the launch prompt (OB-2103)", () => {
   const ALPHA = "Stage: alpha (anything may break, no compatibility work owed)";
   const BETA = "Stage: not set, treat as beta (breaks allowed, each flagged with ! and a Breaking: line)";
@@ -86,7 +86,7 @@ describe("the stage in the launch prompt (OB-2103)", () => {
     const withRules = rulesBlock("hackcove", "alpha");
     expect(withRules).toContain(`(ob project rules hackcove)\n\n${ALPHA}\n\n## Tracker\nprivate\n`);
     expect(rulesBlock("toggleslash", null)).toContain(BETA);
-    // a stage nobody could read leaves the block as it was: rules alone, or nothing
+
     expect(rulesBlock("toggleslash")).toBe("");
     expect(rulesBlock("hackcove")).not.toContain("Stage:");
   });
@@ -100,11 +100,11 @@ describe("the stage in the launch prompt (OB-2103)", () => {
     await registerTestProject(db, { name: "toggleslash", kind: "side" });
     await updateProject(db, "toggleslash", { stage: "alpha" });
     expect(await spinoffAskFor(db, "/nowhere/toggleslash", "TS-1", { brief: "b" })).toContain(ALPHA);
-    // a project the store has no row for is not set
+
     expect(await spinoffAskFor(db, "/nowhere/omnislash", "APP-12", { brief: "b" })).toBe(`b\n\n${omnislashVerdictLaunchLine("APP-12")}${rulesBlock("omnislash", null)}`);
     const viaApi = await spinoffAskFor(null, "/nowhere/omnislash", "APP-12", { brief: "b", readStage: async (slug) => (slug === "omnislash" ? "stable" : null) });
     expect(viaApi).toContain("Stage: stable (no break on the current version; a break waits for the next major)");
-    // a failed read is a warning, and the prompt goes without the line
+
     const failed = await spinoffAskFor(null, "/nowhere/omnislash", "APP-12", { brief: "b", readStage: async () => { throw new Error("down"); } });
     expect(failed).toBe(`b\n\n${omnislashVerdictLaunchLine("APP-12")}`);
   });
@@ -132,7 +132,7 @@ describe("installOpencodeWiring", () => {
     mkdirSync(join(dir, ".opencode"), { recursive: true });
     Bun.spawnSync(["git", "init", "-q", dir]);
     writeFileSync(join(dir, ".opencode/SOUL.md"), "theirs");
-    Bun.spawnSync(["git", "-C", dir, "add", ".opencode/SOUL.md"]); // tracked = the repo's own
+    Bun.spawnSync(["git", "-C", dir, "add", ".opencode/SOUL.md"]);
     const res = installOpencodeWiring("proj", dir);
     expect(res.kept).toEqual(["SOUL.md"]);
     expect(res.installed).toEqual(["plugins/ob-x.ts"]);
@@ -195,7 +195,7 @@ describe("installOpencodeWiring", () => {
 });
 
 describe("ob project rules / wire (1803)", () => {
-  // OB-2103: rules opens with the stage line; a fresh store has no row for the project, which reads as not set.
+
   const BETA = "Stage: not set, treat as beta (breaks allowed, each flagged with ! and a Breaking: line)";
 
   test("rules prints the stage line then the file; json wraps both", async () => {
@@ -249,7 +249,7 @@ describe("ob project rules / wire (1803)", () => {
   test("a store that cannot be opened still prints the rules, and stderr says why the stage is missing", async () => {
     seed("proj", "local rules");
     const prev = process.env.OMNISLASH_DB_CREATE;
-    process.env.OMNISLASH_DB_CREATE = "0"; // openDb refuses to create the missing file (198)
+    process.env.OMNISLASH_DB_CREATE = "0";
     try {
       const r = await runCli(join(tmp, "no-such.sqlite"), ["project", "rules", "proj"]);
       expect(r.code).toBe(0);

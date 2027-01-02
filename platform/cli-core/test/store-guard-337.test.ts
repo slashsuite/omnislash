@@ -1,9 +1,9 @@
-// ob 337: the two-live-stores guard.
-//
-// apps/cli is only partly ported to the store seam, so the question this file answers is not "does the
-// port work" but "is a PARTIAL port safe to cut over". It is safe exactly when an unported path REFUSES
-// under OMNISLASH_STORE=postgres instead of quietly opening the SQLite file and writing to it -- two live
-// stores being the one migration failure that cannot be fixed forward.
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,16 +26,16 @@ function tempDbPath(): string {
 }
 
 afterEach(() => {
-  // 337j: back to sqlite, NOT unset -- unset is now postgres, and a leaked default would send every
-  // later test file in this process at the live cluster.
+
+
   process.env[STORE_ENV] = "sqlite";
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe("ob 337 two-live-stores guard", () => {
-  // 337j: POSTGRES is now the default, so the guard's own default-case test inverts. An unset variable
-  // used to mean "open the file"; it now means "the file is a fossil, refuse". The suite reaches this
-  // with OMNISLASH_STORE=sqlite from preload.ts, so the unset case is asserted by deleting it here.
+
+
+
   test("postgres is the default, so an unset variable refuses the file rather than opening it", () => {
     const before = process.env[STORE_ENV];
     try {
@@ -62,8 +62,8 @@ describe("ob 337 two-live-stores guard", () => {
     process.env[STORE_ENV] = "postgres";
     const path = tempDbPath();
     expect(() => openDb(path, { create: true })).toThrow(/not ported to the store seam/);
-    // The file must not exist: a guard that fires after the handle is open has already written a WAL and
-    // run the migrations, which is the very thing being prevented.
+
+
     expect(existsSync(path)).toBe(false);
   });
 
@@ -91,8 +91,8 @@ describe("ob 337 two-live-stores guard", () => {
   });
 
   test("openStore({ kind: 'sqlite' }) still works while the env says postgres", async () => {
-    // The migration tooling's case: ob 323's exporter reads the SQLite source to copy it INTO Postgres,
-    // and it must be able to do that on a machine already configured for postgres.
+
+
     process.env[STORE_ENV] = "postgres";
     const path = tempDbPath();
     const store = await openStore({ kind: "sqlite", path, create: true });
@@ -102,17 +102,17 @@ describe("ob 337 two-live-stores guard", () => {
   });
 });
 
-// --- pass 2: the refusal NARROWS, and what it narrows to ---------------------
-//
-// Pass 1's guard refused every command, which was correct and useless: nothing was servable. Pass 2
-// ports config/project/tracker-link and wires cli.ts to open the STORE for an explicit list. The whole
-// safety property now rests on that list being right, so these are the tests that hold it honest: a
-// name on it must be genuinely ported, everything else must still refuse, and the stand-in handle a
-// servable command carries must be unusable rather than quietly real.
+
+
+
+
+
+
+
 describe("ob 337 pass 2: which commands are servable from Postgres", () => {
   test("the list is explicit and small, and the commands known NOT to be ported are absent", () => {
     expect(isPostgresServable("next")).toBe(true);
-    expect(isPostgresServable("wiki")).toBe(true); // OB-2006
+    expect(isPostgresServable("wiki")).toBe(true);
     expect(isPostgresServable("show")).toBe(true);
     expect(isPostgresServable("list")).toBe(true);
     expect(isPostgresServable("config")).toBe(true);
@@ -120,21 +120,21 @@ describe("ob 337 pass 2: which commands are servable from Postgres", () => {
     expect(isPostgresServable("focus")).toBe(true);
     expect(isPostgresServable("add")).toBe(true);
     expect(isPostgresServable("close")).toBe(true);
-    // 337 pass 4: the item-adjacent writes and search.
+
     expect(isPostgresServable("note")).toBe(true);
     expect(isPostgresServable("tag")).toBe(true);
     expect(isPostgresServable("untag")).toBe(true);
     expect(isPostgresServable("link")).toBe(true);
-    // `ob search` runs a DIFFERENT query on each engine on purpose (fts5 MATCH vs ob 322's tsquery
-    // against the generated search_vec column), which is exactly why it is listed rather than assumed.
+
+
     expect(isPostgresServable("search")).toBe(true);
     expect(isPostgresServable("log")).toBe(true);
-    // pass 6: the reporting reads.
+
     expect(isPostgresServable("status")).toBe(true);
     expect(isPostgresServable("report")).toBe(true);
     expect(isPostgresServable("metrics")).toBe(true);
-    // pass 7: the work loop, `ob brief`, and the three entity
-    // readers that turned out to be ported already.
+
+
     expect(isPostgresServable("edit")).toBe(true);
     expect(isPostgresServable("rm")).toBe(true);
     expect(isPostgresServable("state")).toBe(true);
@@ -144,10 +144,10 @@ describe("ob 337 pass 2: which commands are servable from Postgres", () => {
     expect(isPostgresServable("learning")).toBe(true);
     expect(isPostgresServable("roadmap")).toBe(true);
 
-    // `issue`'s reconcile/drift half fetches the issue list through git on this machine.
+
     expect(isPostgresServable("issue")).toBe(false);
     expect(isPostgresServable("")).toBe(false);
-    // 456: remaining DATA commands.
+
     for (const cmd of [
       "person",
       "whois",
@@ -161,36 +161,36 @@ describe("ob 337 pass 2: which commands are servable from Postgres", () => {
     }
   });
 
-  // branch K: the DASHBOARD pair. `web` is the one whose absence was already visible -- the dashboard
-  // has been down since the cutover because `ob web` refused -- and `alerts` is the CLI half of the same
-  // surface, whose count rides the dashboard's own snapshot.
+
+
+
   test("the dashboard pair is servable (branch K)", () => {
     expect(isPostgresServable("web")).toBe(true);
     expect(isPostgresServable("alerts")).toBe(true);
   });
 
-  // pass 6: the fleet pair. `daemon` is servable by CONSTRUCTION rather than by porting -- cmdDaemon
-  // renders launchd plists and shells out to launchctl, and touches no database at all -- and `jobs`
-  // reads job_run plus three settings through the store.
+
+
+
   test("pass 6 adds the fleet commands", () => {
     expect(isPostgresServable("daemon")).toBe(true);
     expect(isPostgresServable("jobs")).toBe(true);
-    // the backup pair: the ob 326 precondition, now pg_dump rather than VACUUM INTO.
+
     expect(isPostgresServable("backup")).toBe(true);
     expect(isPostgresServable("db")).toBe(true);
   });
 
-  // pass 3: the coordination core -- what makes a cut-over tracker WORKABLE rather than merely readable.
+
   test("pass 3 adds the coordination commands", () => {
     expect(isPostgresServable("lease")).toBe(true);
     expect(isPostgresServable("agent")).toBe(true);
     expect(isPostgresServable("agents")).toBe(true);
   });
 
-  // pass 5: `ob spinoff`, which is what makes it USABLE -- it is how every builder is launched. It was
-  // held off the list for two passes because its launcher routing, bundle probe and --repo
-  // lookup read config through the synchronous sqlite-only setting(); each now has an async `...For`
-  // form beside it, sharing one pure decision function with the sync one.
+
+
+
+
   test("pass 5 adds spinoff", () => {
     expect(isPostgresServable("spinoff")).toBe(true);
   });
@@ -208,7 +208,7 @@ describe("ob 337 pass 2: which commands are servable from Postgres", () => {
     expect(message).toContain("these ARE servable from Postgres today");
     expect(message).toContain("next");
     expect(message).toContain("show");
-    // Still the one thing that must never be lost: the way back.
+
     expect(message).toContain(`${STORE_ENV}=sqlite`);
     expect(existsSync(path)).toBe(false);
   });
@@ -234,8 +234,8 @@ describe("ob 337 pass 2: which commands are servable from Postgres", () => {
   });
 
   test("asStore does not mistake the stand-in for a Store", () => {
-    // `asStore` tells the two apart with `"kind" in db`. A proxy that threw on the membership test, or
-    // answered true, would send a raw handle down the store branch and produce a store over nothing.
+
+
     const db = unusableSqliteHandle("'ob next'");
     expect("kind" in (db as unknown as Record<string, unknown>)).toBe(false);
   });

@@ -1,6 +1,6 @@
 # Comment policy
 
-This standalone Rust command checks JavaScript and TypeScript source and is read-only by default. It uses Oxc directly, so a linter suppression cannot hide comments. It is optional and is outside the repository gate.
+This standalone Rust command checks JavaScript and TypeScript source and is read-only by default. It uses Oxc directly, so a linter suppression cannot hide comments. The repository gate runs its Rust tests and checks all tracked JavaScript and TypeScript sources after Moon. Use `bun run lint` for the comment check and Moon lint.
 
 ## Build and run
 
@@ -18,10 +18,10 @@ A clean scan exits 0. Violations and errors exit 1 with path, one-based line, UT
 
 ## Remove prohibited comments
 
-Review the scan first. To edit one file, put `--fix` first and pass its path. **With no paths, `--fix` edits all affected tracked files in the checkout.** It reads the working copy, including uncommitted changes. Review the resulting diff.
+Review the scan first. Run `bun run lint:fix` for all tracked sources, or pass literal paths to fix only those files. It runs the full read-only lint check after fixing. When invoking the standalone binary, put `--fix` first to edit. **With no paths, `--fix` edits all affected tracked files in the checkout.** It reads the working copy, including uncommitted changes. Review the resulting diff.
 
 ```sh
-./out/comment-policy/release/comment-policy --fix path/to/file.ts
+bun run lint:fix path/to/file.ts
 git diff -- path/to/file.ts
 ```
 

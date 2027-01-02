@@ -99,13 +99,13 @@ async function main(): Promise<void> {
   const baseUrl = t3BaseUrl(env);
   console.log(`T3 transport probe · ${baseUrl} · build probe\n`);
 
-  // 0. preflight — reachability without a credential.
+
   const pre = new T3Client({ baseUrl, env, credential: null });
   const reach = await pre.reachable();
   record("preflight", reach.ok, reach.ok ? `server reachable (${reach.detail})` : reach.detail);
   if (!reach.ok) throw new Error(`T3 not reachable at ${baseUrl}`);
 
-  // 1. refusal — a `t3 auth session` bearer is not an MCP credential.
+
   const session = sh(["t3", "auth", "session", "issue", "--ttl", "5m", "--label", "ob-t3-probe", "--token-only"]);
   if (session.code === 0 && session.out.trim().length > 0) {
     const res = await fetch(`${baseUrl}/mcp`, {
@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     record("refusal", false, `could not issue a session bearer: ${session.err.trim().slice(0, 200)}`);
   }
 
-  // 2. issue — mint the MCP credential.
+
   const mint = await mintCredential({ baseUrl, env, access: T3_ACCESS });
   const tokenLine = decodeTokenClaims(mint.credential.accessToken);
   record(
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
     }`,
   );
 
-  // 3. renewal — revoke (the server's own invalidation), prove the refusal, re-mint.
+
   const sid = tokenLine.sid;
   let revokedRefused = false;
   if (sid) {
@@ -162,7 +162,7 @@ async function main(): Promise<void> {
     record("renewal/1", false, "minted credential carried no session id (sid)");
   }
 
-  // 4. a connected client, from the credential file doctor will read.
+
   const client = await T3Client.connected({ baseUrl, env });
   const environment = await client.environment();
   record("connected", true, `${environment.label} · T3 Code ${client.version}`, JSON.stringify(environment, null, 2));
@@ -177,7 +177,7 @@ async function main(): Promise<void> {
   const model = await pickModel(client);
   record("model", true, `${model.instanceId} · ${model.model}`);
 
-  // 5. launch.
+
   const launched = await client.launch({
     projectId: omnislash.id,
     title: "ob-t3-transport-probe",
@@ -191,17 +191,17 @@ async function main(): Promise<void> {
   if (!threadIdPresent) throw new Error("launch returned no thread id");
   const threadId = launched.threadId;
 
-  // 6. read its run status (must be a real status, not undefined).
+
   await new Promise((r) => setTimeout(r, 1500));
   const read = await client.read(threadId, { limit: 10 });
   const status = read.thread?.status;
   record("read", typeof status === "string" && status.length > 0, `run status = ${status} (thread ${read.thread?.title})`, JSON.stringify({ status, recentRuns: read.recentRuns, worktreePath: read.thread?.worktreePath }, null, 2));
 
-  // 7. wait for the run to leave the active states (bounded; a provider failure is still a settled run).
+
   const waited = await client.wait(threadId, 120_000);
   record("wait", typeof waited.status === "string", `wait → ${waited.status}${waited.timedOut ? " (timed out)" : ""}`, JSON.stringify(waited, null, 2));
 
-  // 8. rename, and observe it.
+
   const newTitle = `ob-t3-transport-probe ${new Date().toISOString().slice(11, 19)}`;
   await client.rename(threadId, newTitle);
   await new Promise((r) => setTimeout(r, 750));
@@ -209,14 +209,14 @@ async function main(): Promise<void> {
   const renameVisible = afterRename.thread?.title === newTitle;
   record("rename", renameVisible, `title is now ${JSON.stringify(afterRename.thread?.title)}`, JSON.stringify({ expected: newTitle, actual: afterRename.thread?.title }, null, 2));
 
-  // 9. settle, and observe it.
+
   await client.settle(threadId);
   await new Promise((r) => setTimeout(r, 750));
   const afterSettle = await client.read(threadId, { limit: 1 });
   const settled = afterSettle.thread?.settled === true;
   record("settle", settled, `settled = ${afterSettle.thread?.settled}`, JSON.stringify({ settled: afterSettle.thread?.settled, settledAt: (afterSettle.thread as unknown as { settledAt?: string })?.settledAt }, null, 2));
 
-  // 10. provider-refusal surfacing: activity items carry `type:"error"` with the upstream text.
+
   const activity = await client.activity(threadId);
   const errorItem = activity.items.find((i) => i.type === "error");
   record(
@@ -272,7 +272,7 @@ main().catch((err) => {
   try {
     writeTranscript(args().transcript, t3BaseUrl(), "unknown");
   } catch {
-    /* transcript is best-effort on a hard failure */
+
   }
   console.error(`\nPROBE FAILED: ${(err as Error).message}`);
   process.exit(1);

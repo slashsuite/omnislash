@@ -68,10 +68,10 @@ import {
   type SpinoffLaunchConfig,
 } from "../src/commands/spinoff.ts";
 
-// ---------------------------------------------------------------------------
-// A fake T3: enough of the surface to drive the whole dispatch path in-process,
-// with no server, no credential and no network.
-// ---------------------------------------------------------------------------
+
+
+
+
 
 const PROJECT_ID = "proj-omnislash";
 
@@ -97,7 +97,7 @@ interface FakeT3 {
   searches: string[];
 }
 
-const CLAUDE_EFFORT_OPTION = FAKE_EFFORT_OPTIONS[0]!; // OB-1815: Claude's `effort` list, T3's own `ultrathink` among the values
+const CLAUDE_EFFORT_OPTION = FAKE_EFFORT_OPTIONS[0]!;
 
 function fakeT3(
   opts: {
@@ -122,7 +122,7 @@ function fakeT3(
     id: PROJECT_ID,
     title: "omnislash",
     workspaceRoot: opts.repoPath,
-    // The live omnislash shape: the project default is Opus on the Claude instance (1480 swaps the MODEL by tier).
+
     defaultModelSelection: opts.defaultModel === false ? null : { instanceId: "claudeAgent", model: "claude-opus-5-5" },
     deletedAt: null,
   };
@@ -235,7 +235,7 @@ function fakeT3(
         }
       },
       wait: async () => ({ runId: null, status: "idle", timedOut: false }),
-      // 1205: nothing is HELD by this fake's threads, so a close finds no readying note to withdraw.
+
       queue: async () => ({ items: [], complete: true }),
       queueCancel: async () => {},
     },
@@ -254,7 +254,7 @@ function threadOf(over: Partial<FakeThread> = {}): FakeThread {
     group: null,
     settled: false,
     archived: false,
-    model: "claude-sonnet-5-5", // the default tier's model, so an adoption is a same-model retry
+    model: "claude-sonnet-5-5",
     providerInstanceId: "claudeAgent",
     activeRunId: "run-9",
     latestRunId: "run-9",
@@ -265,7 +265,7 @@ function threadOf(over: Partial<FakeThread> = {}): FakeThread {
 
 /** A temp dir that looks like a git checkout (`--repo` resolution needs the `.git` marker). */
 function fakeRepo(): string {
-  // Named omnislash (OB-1992): any other repo is a clean repo, whose branch is a title slug.
+
   const dir = join(mkdtempSync(join(tmpdir(), "ob-t3-repo-")), "omnislash");
   mkdirSync(join(dir, ".git"), { recursive: true });
   return dir;
@@ -316,7 +316,7 @@ function stubGit(): void {
   setSh(() => ({ ok: true, err: "", out: "" }));
 }
 
-// ---------------------------------------------------------------------------
+
 
 describe("t3 dispatch — pure resolution (1120)", () => {
   test("the retry key is derived from the row id and never changes", () => {
@@ -325,14 +325,14 @@ describe("t3 dispatch — pure resolution (1120)", () => {
   });
 
   test("ob titles a builder thread `<ticket> · <name>`, where the name is the ticket's own ob title (1143)", () => {
-    // the ref stays FIRST and is the identity; the name is what the ticket calls itself
+
     expect(builderThreadTitle("1120", "1120", "See T3 from ob (read surface)")).toBe("1120 · See T3 from ob (read surface)");
-    // a title that repeats the ref drops the repeat: the number is already in front of it
+
     expect(builderThreadTitle("1143", "1143", "1143: spinoff threads wear the ticket's name")).toBe("1143 · spinoff threads wear the ticket's name");
     expect(builderThreadTitle("1143", "1143", "1143 threads wear a name")).toBe("1143 · threads wear a name");
-    // whitespace collapses to ONE line -- an ob title can carry a newline
+
     expect(builderThreadTitle("1143", "1143", "  two\nlines\there  ")).toBe("1143 · two lines here");
-    // a ref that only PREFIXES the title is not the ref: '11431' is a different ticket
+
     expect(builderThreadTitle("1143", "1143", "11431 is not this ticket")).toBe("1143 · 11431 is not this ticket");
   });
 
@@ -340,9 +340,9 @@ describe("t3 dispatch — pure resolution (1120)", () => {
     expect(teamThreadTitle({ name: "slash", icon: "⚔️", display_name: "Slash" }, "architect")).toBe("⚔️ Slash · architect");
     expect(teamThreadTitle({ name: "slash", icon: null, display_name: "Slash" }, "sentinel")).toBe("Slash · sentinel");
     expect(teamThreadTitle({ name: "slash", icon: null, display_name: null }, "muse")).toBe("slash · muse");
-    // an icon with no display name still leads, in front of the name
+
     expect(teamThreadTitle({ name: "hackcove", icon: "🏴‍☠️", display_name: "  " }, "architect")).toBe("🏴‍☠️ hackcove · architect");
-    // the needs-you marker goes in front of the icon and comes off again
+
     const title = teamThreadTitle({ name: "slash", icon: "⚔️", display_name: "Slash" }, "architect");
     const marked = titleWithNeedsYou(title, "needs-human");
     expect(marked).toBe("🙋 ⚔️ Slash · architect");
@@ -356,25 +356,25 @@ describe("t3 dispatch — pure resolution (1120)", () => {
       builderThreadTitle("OB-2255", "ob-2255", "teams under ob t3"),
       builderThreadTitle("OB-12", "ob-12", "architect"),
       builderThreadTitle("OB-12", "ob-12", "split the · architect"),
-      "omnislash · planner", // the retired role is not a team thread
+      "omnislash · planner",
       "omnislash · architects",
     ]) expect(isTeamRoleTitle(t)).toBe(false);
   });
 
   test("the title's fallbacks, in order: the branch, then the number alone (1143)", () => {
-    // FALLBACK 1: no title at all -> the pre-1143 `<ticket> · <branch>` (a named branch still says something)
+
     expect(builderThreadTitle("1120", "t3-dispatch", null)).toBe("1120 · t3-dispatch");
     expect(builderThreadTitle("1120", "t3-dispatch", "")).toBe("1120 · t3-dispatch");
     expect(builderThreadTitle("1120", "t3-dispatch", "   ")).toBe("1120 · t3-dispatch");
-    // FALLBACK 2: nothing usable -> the ticket alone (branch IS the ticket, the common case)
+
     expect(builderThreadTitle("1120", "1120")).toBe("1120");
-    // a title that IS only the ref is nothing usable: the number would otherwise appear twice
+
     expect(builderThreadTitle("1120", "1120", "1120")).toBe("1120");
     expect(builderThreadTitle("1120", "1120", "1120:")).toBe("1120");
     expect(builderThreadTitle("1120", "1120", "#1120 ")).toBe("1120");
-    // a very long title is cut to one sidebar line, with an ellipsis
+
     expect(builderThreadTitle("1120", "1120", "y".repeat(200))).toBe(`1120 · ${"y".repeat(59)}…`);
-    // exactly at the cut: unchanged; one past it: cut
+
     expect(builderThreadTitle("1120", "1120", "z".repeat(60))).toBe(`1120 · ${"z".repeat(60)}`);
     expect(builderThreadTitle("1120", "1120", "z".repeat(61))).toBe(`1120 · ${"z".repeat(59)}…`);
   });
@@ -385,21 +385,21 @@ describe("t3 dispatch — pure resolution (1120)", () => {
     const gone: T3Project = { id: "b", title: "omnislash", workspaceRoot: "/r/other", deletedAt: "2026-01-01" };
     expect(t3ProjectFor([gone, live], repo)?.id).toBe("a");
     expect(t3ProjectFor([live], "/r/nowhere")).toBeNull();
-    // a worktree beside the checkout resolves to the checkout's project (the project IS the repo)
+
     const wt = trackedDir(`${repo}.1120`);
     writeFileSync(join(wt, ".git"), "gitdir: somewhere\n");
     expect(worktreeRepoOf(wt)).toBe(repo);
     expect(t3ProjectFor([live], wt)?.id).toBe("a");
-    // a directory that merely LOOKS like a worktree (no checkout beside it) is not one
+
     expect(worktreeRepoOf("/r/omnislash.1120")).toBeNull();
-    expect(worktreeRepoOf(repo)).toBeNull(); // no dot: the repo itself
+    expect(worktreeRepoOf(repo)).toBeNull();
   });
 
   test("a linked worktree NOT beside its repo (T3's ~/.t3/worktrees/<repo>/t3-<id>) resolves through git's commondir (1414)", () => {
     const repo = trackedRepo();
     const live: T3Project = { id: "a", title: "omnislash", workspaceRoot: repo, deletedAt: null };
-    // What `git worktree add` writes: the worktree's `.git` FILE → <repo>/.git/worktrees/<name>, whose
-    // `commondir` points back at the repo's `.git`.
+
+
     const gitdir = join(repo, ".git", "worktrees", "t3-a5991f8d");
     mkdirSync(gitdir, { recursive: true });
     writeFileSync(join(gitdir, "commondir"), "../..\n");
@@ -407,7 +407,7 @@ describe("t3 dispatch — pure resolution (1120)", () => {
     writeFileSync(join(wt, ".git"), `gitdir: ${gitdir}\n`);
     expect(worktreeRepoOf(wt)).toBe(repo);
     expect(t3ProjectFor([live], wt)?.id).toBe("a");
-    // a `.git` file git did not write (no commondir behind it) is not a worktree
+
     const stray = trackedDir(mkdtempSync(join(tmpdir(), "ob-t3-stray-")) + "/t3-x");
     writeFileSync(join(stray, ".git"), "gitdir: /nowhere\n");
     expect(worktreeRepoOf(stray)).toBeNull();
@@ -423,11 +423,11 @@ describe("t3 dispatch — pure resolution (1120)", () => {
     };
     const withDefault = (instanceId: string, model: string): T3Project => ({ id: "p", title: "omnislash", workspaceRoot: "/r", defaultModelSelection: { instanceId, model }, deletedAt: null });
     expect(modelSelectionFor(withDefault("opencode", "m"), caps)).toEqual({ selection: { instanceId: "opencode", model: "m" }, error: null });
-    // no default at all: refuse rather than pick whatever is first in the catalog
+
     expect(modelSelectionFor({ id: "p", title: "omnislash", workspaceRoot: "/r", defaultModelSelection: null, deletedAt: null }, caps).error).toContain("no default model");
-    // a provider T3 reports as unusable: refuse naming ITS constraint
+
     expect(modelSelectionFor(withDefault("codex", "x"), caps).error).toContain("not authenticated");
-    // a provider that is not advertised at all
+
     expect(modelSelectionFor(withDefault("pi", "x"), caps).error).toContain("does not advertise");
   });
 
@@ -447,10 +447,10 @@ describe("t3 dispatch — pure resolution (1120)", () => {
 
   test("an unreadable tickets directory is a FAULT, not 'no ticket file' (1162)", () => {
     const repo = trackedRepo();
-    // absence: no wayfinder/ at all -> null, the fallback every caller has
+
     expect(ticketFilePath(repo, "1120")).toBeNull();
-    // a directory that EXISTS and cannot be read is reported, not read as absence: silently treating it
-    // as "no file" downgrades a composed brief to a pointer (and a runtimeMode to the default)
+
+
     const tickets = join(repo, "wayfinder", "tickets");
     mkdirSync(tickets, { recursive: true });
     chmodSync(tickets, 0o000);
@@ -480,8 +480,8 @@ describe("t3 dispatch — pure resolution (1120)", () => {
     expect(liveRunReason(threadOf({ status: "idle", activeRunId: null }))).toBeNull();
     expect(liveRunReason(threadOf({ settled: true, activeRunId: null }))).toBeNull();
     expect(liveRunReason(threadOf({ archived: true, activeRunId: null }))).toBeNull();
-    // `settled` is organisational, not a statement that the run ended: a settled thread whose run is
-    // still in flight still blocks (its worktree is not free because the human tidied the sidebar).
+
+
     expect(liveRunReason(threadOf({ settled: true }))).toContain("live run");
   });
 
@@ -493,15 +493,15 @@ describe("t3 dispatch — pure resolution (1120)", () => {
     const cfg: SpinoffLaunchConfig = { repoCheckouts: { omnislash: repo }, launcher: "t3", launcherByRepo: {}, engine: "claude" };
     const row = { id: 7, ticket_ref: "1120", repo: "omnislash", branch: "1120", worktree, brief: "do it", status: "launching", launcher: "t3", launch_attempts: 0 } as unknown as SpinoffRow;
 
-    // 1143: a CLIENT drain has no store of its own, so the name arrives on the launchable row.
+
     const effect = await launchRowIn(cfg, T3_LAUNCHER, row, "See T3 from ob (read surface)");
     expect(effect.t3ThreadId).toBe("t3-1");
     expect(effect.t3RunId).toBe("run-1");
     expect(fake.launches[0]!.title).toBe("1120 · See T3 from ob (read surface)");
     expect(fake.launches[0]!.clientRequestId).toBe(clientRequestIdFor(7));
-    // the thread is bound to the row's worktree, resolved through the config's checkout map
+
     expect(fake.launches[0]!.workspaceStrategy).toEqual({ type: "existing_worktree", worktreePath: worktree, branch: "1120" });
-    // no name on the wire -> the old fallback, never a broken title
+
     fake.threads.length = 0;
     await launchRowIn(cfg, T3_LAUNCHER, row, null);
     expect(fake.launches[1]!.title).toBe("1120");
@@ -530,7 +530,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
 
     expect(fake.launches).toHaveLength(1);
     const launch = fake.launches[0]!;
-    // no ob item "1120" exists in this db, so the name falls back: branch IS the ref -> the number alone
+
     expect(launch.title).toBe("1120");
     expect(launch.message).toBe("do the thing\n\n## Build scope — conservative (missing ticket)");
     expect(launch.projectId).toBe(PROJECT_ID);
@@ -538,7 +538,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     expect(launch.workspaceStrategy).toEqual({ type: "existing_worktree", worktreePath: worktree, branch: "1120" });
     expect(launch.clientRequestId).toBe(clientRequestIdFor(row.id));
 
-    // the agent row is registered against the thread id, under `launcher t3`
+
     const agent = await getAgent(db, "1120");
     expect(agent?.launcher).toBe(T3_LAUNCHER);
     expect(agent?.session_id).toBe("t3-1");
@@ -595,7 +595,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     stubGit();
     const fake = fakeT3({ repoPath: repo });
     const realLaunch = fake.seam.launch;
-    // T3 creates the thread, then the answer is too slow: the client gives up with a timeout.
+
     fake.seam.launch = async (input) => {
       await realLaunch(input);
       throw t3Timeout("t3_thread_launch", 30_000, 30_000);
@@ -648,7 +648,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     stubGit();
     const fake = fakeT3({ repoPath: repo });
     setT3Seam(fake.seam);
-    // THE NAME LIVES IN OB: the row's ticket is an ob item, and its title is what the sidebar should read.
+
     const ticketRef = await createItem(db, { type: "task", title: "Spinoff threads wear the ticket's name" });
     const branch = `${ticketRef}-names`;
     trackedDir(`${repo}.${branch}`);
@@ -657,9 +657,9 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     const res = await drainSpinoffs(db);
     expect(res.failed).toEqual([]);
     expect(fake.launches).toHaveLength(1);
-    // The row carries the item's ref (1949), and the title leads with it.
+
     expect(fake.launches[0]!.title).toBe(`OB-1 · Spinoff threads wear the ticket's name`);
-    // the ref is FIRST and stays the identity: the title is never parsed back into a ticket
+
     expect(fake.launches[0]!.title.startsWith(`OB-1 · `)).toBe(true);
   });
 
@@ -672,7 +672,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     setT3Seam(fake.seam);
     await enqueueSpinoff(db, { ticketRef: "1120", repo, branch: "1120", mode: "interactive", brief: "do the thing", launcher: "t3" });
 
-    // PASS 1: the launch happens, the database half does not (the drain "dies" between the two).
+
     const dyingSteps = { ...localSpinoffSteps(db), stamp: async () => "the server went away" };
     const first = await drainSpinoffs(db, "", {}, dyingSteps);
     expect(first.db_failures).toHaveLength(1);
@@ -680,20 +680,20 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     expect(fake.calls.launch).toBe(1);
     expect((await listSpinoffs(db))[0]!.status).toBe("launching");
 
-    // The claim lapses (the TTL is what makes the reaper safe rather than racy), and reclaim re-queues it.
+
     db.query("UPDATE lease SET heartbeat_at = '2020-01-01T00:00:00.000Z' WHERE resource LIKE 'spinoff:%'").run();
     const reclaimed = await reclaimSpinoffs(db);
     expect(reclaimed).toEqual([{ id: 1, ticket: "1120", status: "pending", attempts: 1 }]);
 
-    // PASS 2: the retry ADOPTS the thread pass 1 opened instead of opening a second one.
+
     const second = await drainSpinoffs(db);
     expect(second.launched).toEqual(["1120"]);
-    expect(fake.calls.launch).toBe(1); // still one launch, ever
-    expect(fake.threads).toHaveLength(1); // and exactly one thread exists
+    expect(fake.calls.launch).toBe(1);
+    expect(fake.threads).toHaveLength(1);
 
     const after = (await listSpinoffs(db))[0]!;
     expect(after.status).toBe("launched");
-    expect(after.t3_thread_id).toBe("t3-1"); // the SAME thread pass 1 created
+    expect(after.t3_thread_id).toBe("t3-1");
     expect(after.t3_run_id).toBe("run-1");
   });
 
@@ -735,9 +735,9 @@ describe("t3 dispatch — reconcile mirrors T3's run state (1120)", () => {
     await launchedT3Row(db, "t3-9");
     expect((await reconcileT3Runs(db)).mirrored).toEqual([{ ticket: "1120", threadId: "t3-9", status: "running" }]);
     expect((await getAgent(db, "1120"))?.run).toBe("running");
-    expect((await getAgent(db, "1120"))?.status).toBe("working"); // the mirror never touches ob's word
+    expect((await getAgent(db, "1120"))?.status).toBe("working");
 
-    // ... and the agent's OWN register writes `status` without touching `run`: one writer per field (1189).
+
     await registerAgent(db, { id: "1120", status: "needs-human", ttlS: 900 });
     const both = await getAgent(db, "1120");
     expect(both?.status).toBe("needs-human");
@@ -763,8 +763,8 @@ describe("t3 dispatch — reconcile mirrors T3's run state (1120)", () => {
     expect(res.mirrored).toEqual([]);
     expect(res.skipped[0]?.reason).toContain("unknown thread status");
     const row = await getAgent(db, "1120");
-    expect(row?.run).toBeNull(); // untouched
-    expect(row?.status).toBe("working"); // and so is the agent's own word
+    expect(row?.run).toBeNull();
+    expect(row?.status).toBe("working");
   });
 
   test("a settled thread is still mirrored, and the spinoff QUEUE status is never touched", async () => {
@@ -774,10 +774,10 @@ describe("t3 dispatch — reconcile mirrors T3's run state (1120)", () => {
     await launchedT3Row(db, "t3-9");
     await reconcileT3Runs(db);
     expect((await getAgent(db, "1120"))?.run).toBe("completed");
-    expect((await listSpinoffs(db))[0]!.status).toBe("launched"); // queue state is ob's, and unchanged
+    expect((await listSpinoffs(db))[0]!.status).toBe("launched");
   });
 
-  // OB-1923: the mirror's write is update-only, and liveness follows the run.
+
   test("a deleted agent gets no row back and is a named skip (store path)", async () => {
     const db = freshDb();
     const fake = fakeT3({ repoPath: "/r/repo", threads: [threadOf({ threadId: "t3-9", status: "running" })] });
@@ -817,7 +817,7 @@ describe("t3 dispatch — reconcile mirrors T3's run state (1120)", () => {
     db.query("UPDATE spinoff SET status = 'ready-for-gate' WHERE id = 1").run();
     expect((await reconcileT3Runs(db)).mirrored).toEqual([{ ticket: "1120", threadId: "t3-9", status: "running" }]);
     expect((await getAgent(db, "1120"))?.run).toBe("running");
-    expect((await listSpinoffs(db))[0]!.status).toBe("ready-for-gate"); // the row's own status is untouched
+    expect((await listSpinoffs(db))[0]!.status).toBe("ready-for-gate");
 
     db.query("UPDATE spinoff SET status = 'merged' WHERE id = 1").run();
     fake.threads[0]!.status = "completed";
@@ -844,7 +844,7 @@ describe("t3 dispatch — reconcile mirrors T3's run state (1120)", () => {
 
   test("a machine with no t3 rows never reaches for a credential", async () => {
     const db = freshDb();
-    // no seam override: the real seam would try to read ~/.omnislash/t3-mcp-credential.json
+
     expect(await reconcileT3Runs(db)).toEqual({ mirrored: [], skipped: [] });
     expect(await settleT3ThreadsForTicket(db, "1120")).toEqual([]);
     expect(await t3WorktreeHold(db, "/r/repo.1120")).toBeNull();
@@ -906,7 +906,7 @@ describe("t3 dispatch: a team thread's needs-human clears on the owner's next me
     expect(res.skipped).toEqual([]);
     const row = await getAgent(db, "architect-omnislash");
     expect(row?.status).toBe("planning");
-    expect(row?.ttl_s).toBe(900); // the architect's own lease is not rewritten
+    expect(row?.ttl_s).toBe(900);
     expect(fake.threads[0]!.title).toBe("omnislash · architect");
   });
 
@@ -922,9 +922,9 @@ describe("t3 dispatch: a team thread's needs-human clears on the owner's next me
 
   test("a run that was not his message does not clear: a queued ob note, a scheduled watchdog, his message from before the stamp", async () => {
     for (const items of [
-      [message({ updatedAt: AFTER, createdBy: "agent", creationSource: "mcp" })], // handoff/landed note
-      [message({ updatedAt: AFTER, createdBy: "user", creationSource: "scheduled-task" })], // watchdog
-      [message({ updatedAt: BEFORE })], // the message that started the stamping run
+      [message({ updatedAt: AFTER, createdBy: "agent", creationSource: "mcp" })],
+      [message({ updatedAt: AFTER, createdBy: "user", creationSource: "scheduled-task" })],
+      [message({ updatedAt: BEFORE })],
       [{ type: "assistant_message", createdBy: "agent", updatedAt: AFTER } as Item],
     ]) {
       const db = freshDb();
@@ -964,7 +964,7 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     setT3Seam(fake.seam);
     await enqueueSpinoff(db, { ticketRef: "1120", repo: "/r/repo", branch: "1120", mode: "interactive", brief: "x", launcher: "t3" });
     db.query("UPDATE spinoff SET status = 'launched', launcher = 't3', t3_thread_id = 't3-1' WHERE id = 1").run();
-    // A second live row is written directly: the enqueue would reuse the first one.
+
     db.query("INSERT INTO spinoff (ticket_ref, repo, branch, worktree, mode, brief, status, request_at, launcher, t3_thread_id) SELECT ticket_ref, repo, branch, worktree, mode, brief, 'launched', request_at, 't3', 't3-2' FROM spinoff WHERE id = 1").run();
 
     const outcomes = await settleT3ThreadsForTicket(db, "1120");
@@ -978,10 +978,10 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     expect(failed[0]?.error).toContain("unavailable");
   });
 
-  // -------------------------------------------------------------------------
-  // 1163 — the row is joined to the closed ITEM, not to a string that happens
-  // to match across two namespaces.
-  // -------------------------------------------------------------------------
+
+
+
+
 
   /** Item 1134, whose record names the wayfinder ticket 1124 it mirrors — row 591's real shape. */
   function chartedMirror(db: ReturnType<typeof freshDb>) {
@@ -996,16 +996,16 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     chartedMirror(db);
     const fake = fakeT3({ repoPath: "/r/repo", threads: [threadOf({ threadId: "t3-1124" })] });
     setT3Seam(fake.seam);
-    // Row 591's shape: dispatched as 1124, so `ticket_ref` is the wayfinder number and `item_id` is NULL
-    // (queued before the identity column existed). Item 1134's record names that very ref.
+
+
     await enqueueSpinoff(db, { ticketRef: "1124", repo: "/r/repo", branch: "1124", mode: "interactive", brief: "x", launcher: "t3" });
     db.query("UPDATE spinoff SET status = 'launched', t3_thread_id = 't3-1124', item_id = NULL WHERE id = 1").run();
 
     const outcomes = await settleT3ThreadsForTicket(db, "1134");
     expect(outcomes.map((o) => [o.threadId, o.settled])).toEqual([["t3-1124", true]]);
     expect(fake.threads[0]!.settled).toBe(true);
-    // What joined them: the closed item's own record names the ref the row carries. The OLD rule (the item
-    // id compared to `ticket_ref` as strings) found nothing here, which is the bug this pins.
+
+
     expect(itemDispatchRefs({ id: "1134", body: "wayfinder/tickets/1124-t3-read-surface.md — the read half" })).toEqual([
       "1134",
       "1124",
@@ -1030,13 +1030,13 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     db.query("INSERT INTO item (id, type, title, body, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)").run(
       "1142", "task", "The stamp route", null, "open", ts, ts,
     );
-    // a hand-charted ticket dispatched by its wayfinder number: the mirror's id is what gets recorded
+
     const wayfinder = await enqueueSpinoff(db, { ticketRef: "1124", repo: "/r/repo", branch: "1124", mode: "interactive", brief: "x" });
     expect(wayfinder.row.item_id).toBe("1134");
-    // the `ob add` numbering: the ref IS the item
+
     const byId = await enqueueSpinoff(db, { ticketRef: "1142", repo: "/r/repo", branch: "1142", mode: "interactive", brief: "x" });
     expect(byId.row.item_id).toBe("1142");
-    // a ref the tracker does not hold records no identity rather than a guess
+
     const pinned = await enqueueSpinoff(db, { ticketRef: "CUE-9894", repo: "/r/repo", branch: "cue-9894", mode: "interactive", brief: "x" });
     expect(pinned.row.item_id).toBeNull();
   });
@@ -1046,8 +1046,8 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     chartedMirror(db);
     const fake = fakeT3({ repoPath: "/r/repo", threads: [threadOf({ threadId: "t3-other" })] });
     setT3Seam(fake.seam);
-    // A thread exists on this machine (so silence would read as "nothing to settle"), but no row serves
-    // item 1134: the old failure was this exact shape reporting nothing at all.
+
+
     await enqueueSpinoff(db, { ticketRef: "9999", repo: "/r/repo", branch: "9999", mode: "interactive", brief: "x", launcher: "t3" });
     db.query("UPDATE spinoff SET status = 'launched', t3_thread_id = 't3-other' WHERE id = 1").run();
 
@@ -1061,13 +1061,13 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
   test("silence stays the right answer for a machine that never launched, and for a plain ticket", async () => {
     const db = freshDb();
     chartedMirror(db);
-    // no thread anywhere: a fleet that never used the launcher hears nothing
+
     expect(await unjoinedSettleWarning(db, "1134")).toBeNull();
     const fake = fakeT3({ repoPath: "/r/repo", threads: [threadOf({ threadId: "t3-other" })] });
     setT3Seam(fake.seam);
     await enqueueSpinoff(db, { ticketRef: "9999", repo: "/r/repo", branch: "9999", mode: "interactive", brief: "x", launcher: "t3" });
     db.query("UPDATE spinoff SET status = 'launched', t3_thread_id = 't3-other' WHERE id = 1").run();
-    // a plain `ob add` ticket's ref IS its id, so a miss means it was never dispatched — no line.
+
     const ts = "2026-10-17T20:00:00.000Z";
     db.query("INSERT INTO item (id, type, title, body, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)").run(
       "1142", "task", "The stamp route", "no ticket path here", "open", ts, ts,
@@ -1081,8 +1081,8 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     setT3Seam(fake.seam);
     await enqueueSpinoff(db, { ticketRef: "9999", repo: "/r/repo", branch: "9999", mode: "interactive", brief: "x", launcher: "t3" });
     db.query("UPDATE spinoff SET status = 'launched', t3_thread_id = 't3-other' WHERE id = 1").run();
-    // The item read cannot answer (the table is gone): a FAILED join must not read as "no row serves it",
-    // because only the second of those means there was nothing to join.
+
+
     db.exec("DROP TABLE item");
     const line = await unjoinedSettleWarning(db, "1134");
     expect(line).toContain("could not be joined");
@@ -1099,7 +1099,7 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     db.query("UPDATE spinoff SET status = 'launched', launcher = 't3', t3_thread_id = 't3-1' WHERE id = 1").run();
 
     expect(await t3WorktreeHold(db, wt)).toContain("live run");
-    expect(await t3WorktreeHold(db, `${repo}.other`)).toBeNull(); // another worktree is none of its business
+    expect(await t3WorktreeHold(db, `${repo}.other`)).toBeNull();
 
     fake.threads[0]!.settled = true;
     fake.threads[0]!.activeRunId = null;
@@ -1113,8 +1113,8 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     const fake = fakeT3({ repoPath: repo, threads: [threadOf({ threadId: "t3-1", worktreePath: wt, status: "running" })] });
     setT3Seam(fake.seam);
     await enqueueSpinoff(db, { ticketRef: "1120", repo, branch: "1120", mode: "interactive", brief: "x", launcher: "t3", worktree: wt });
-    // OB-2159: a live row (building) is now skipped by its own guard before T3 is asked, so the row here is
-    // landed: the thread guard is what holds a landed row's checkout while its thread is still mid-run.
+
+
     db.query("UPDATE spinoff SET status = 'merged', launcher = 't3', t3_thread_id = 't3-1' WHERE id = 1").run();
 
     const mutations: string[][] = [];
@@ -1124,7 +1124,7 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
       if (cmd.includes("worktree") && cmd.includes("list")) return { ok: true, err: "", out: `worktree ${repo}\nHEAD x\nbranch refs/heads/main\n\nworktree ${wt}\nHEAD y\nbranch refs/heads/1120` };
       if (cmd.includes("branch") && cmd.includes("--merged")) return { ok: true, err: "", out: "main\n1120" };
       if (cmd.includes("for-each-ref")) return { ok: true, err: "", out: "main\n1120" };
-      if (cmd.includes("rev-parse") && cmd.includes("refs/remotes/origin/main^{commit}")) return { ok: true, err: "", out: "" }; // (1760) mainRefFor: no origin/main, local main
+      if (cmd.includes("rev-parse") && cmd.includes("refs/remotes/origin/main^{commit}")) return { ok: true, err: "", out: "" };
       mutations.push(cmd);
       return { ok: true, err: "", out: "" };
     });
@@ -1134,7 +1134,7 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
     expect(forced.removed.some((e) => e.path === wt)).toBe(false);
     expect(mutations).toHaveLength(0);
 
-    // The run ends and T3 settles the thread: now nothing holds the worktree (git state still decides).
+
     fake.threads[0]!.settled = true;
     fake.threads[0]!.status = "completed";
     fake.threads[0]!.activeRunId = null;
@@ -1144,9 +1144,9 @@ describe("t3 dispatch — settle on close, and the cleanup guard (1120)", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// 1480: the complexity tier picks the builder's model
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("spinoff tier → model (1480)", () => {
   /**
@@ -1178,7 +1178,7 @@ describe("spinoff tier → model (1480)", () => {
       expect(fake.launches).toHaveLength(1);
       expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model });
       expect(row!.tier).toBe(tier);
-      expect(row!.model).toBe(model); // stamped with the model actually used
+      expect(row!.model).toBe(model);
       db.close();
       restoreSeam?.();
       restoreSh?.();
@@ -1191,11 +1191,11 @@ describe("spinoff tier → model (1480)", () => {
     expect(fake.launches[0]!.modelSelection.model).toBe("claude-sonnet-5-5");
     expect(row!.tier).toBe("medium");
     expect(row!.model).toBe("claude-sonnet-5-5");
-    // `ob spinoff show` prints both
+
     const shown = await runCli(dbPath, ["spinoff", "show", String(row!.id)]);
     expect(shown.out).toContain("rated:     complexity 5/10 (medium)");
     expect(shown.out).toContain("model:     claude-sonnet-5-5");
-    // list and gateable carry them too
+
     expect((await runCli(dbPath, ["spinoff", "list"])).out).toContain("\t5/10\tclaude-sonnet-5-5\t");
     db.close();
   });
@@ -1330,14 +1330,14 @@ describe("spinoff tier → model (1480)", () => {
     await expect(launchT3Spinoff(fake.seam, row, repo)).rejects.toThrow(/t3-haiku on claude-haiku-5-5.*complexity 8 \(claude-opus-5-5\).*settle that thread/);
     expect(fake.launches).toHaveLength(0);
 
-    // once the old thread is settled, the same row launches fresh on Opus
+
     stalled.settled = true;
     const out = await launchT3Spinoff(fake.seam, row, repo);
     expect(out.adopted).toBe(false);
     expect(out.model).toBe("claude-opus-5-5");
     expect(fake.launches[0]!.modelSelection.model).toBe("claude-opus-5-5");
 
-    // a same-model retry still ADOPTS (the 1120 idempotence is untouched)
+
     const again = await launchT3Spinoff(fake.seam, row, repo);
     expect(again.adopted).toBe(true);
     expect(again.model).toBe("claude-opus-5-5");
@@ -1359,11 +1359,11 @@ describe("spinoff tier → model (1480)", () => {
     };
     expect(modelSelectionFor(project, caps, "claude-haiku-5-5").selection).toEqual({ instanceId: "claudeAgent", model: "claude-haiku-5-5" });
     expect(modelSelectionFor(project, caps, "claude-sonnet-5-5").error).toContain("does not list model 'claude-sonnet-5-5'");
-    // no tier model → the project's own default, exactly as before (the architect thread's path)
+
     expect(modelSelectionFor(project, caps).selection?.model).toBe("claude-opus-5-5");
   });
 
-  // 1549: a tier may name its provider — `<provider>:<model>` — to reach a model the project's own instance lacks
+
   const DEEPSEEK = "opencode-go/deepseek-v4.1-flash";
   const QUALIFIED = `opencode:${DEEPSEEK}`;
 
@@ -1428,7 +1428,7 @@ describe("spinoff tier → model (1480)", () => {
       error: null,
       stamp: QUALIFIED,
     });
-    // a bare id still needs the project's default to say which provider
+
     expect(modelSelectionFor(noDefault, caps([]), DEEPSEEK).error).toContain("no default model");
     const refused = modelSelectionFor(noDefault, caps(["not signed in"]), QUALIFIED);
     expect(refused.selection).toBeNull();
@@ -1533,7 +1533,7 @@ describe("spinoff --effort (OB-1815)", () => {
     restoreSeam?.();
     restoreSh?.();
 
-    // a model that lists no default says so, rather than guessing one
+
     const none = await dispatch([], { options: { [SONNET]: [{ id: "effort", values: ["low", "high"] }] } });
     expect(none.row!.effort).toBe("default (none listed)");
     expect((await runCli(none.dbPath, ["spinoff", "show", String(none.row!.id)])).out).toContain("effort:    default (none listed)");
@@ -1555,7 +1555,7 @@ describe("spinoff --effort (OB-1815)", () => {
     expect(queued.code).not.toBe(0);
     expect(queued.err).toContain(`model '${SONNET}' does not list effort 'max'`);
     expect(queued.err).toContain("it lists low, medium, high, xhigh");
-    expect(queued.err).not.toContain("ultrathink"); // a level the flag would refuse is not offered
+    expect(queued.err).not.toContain("ultrathink");
     expect(queued.err).toContain("Nothing was queued");
     expect(row).toBeNull();
     expect(fake.launches).toHaveLength(0);
@@ -1639,15 +1639,15 @@ describe("spinoff --effort (OB-1815)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OB-2107: Opus above its default effort only on the owner's explicit ask (--opus-high)
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("spinoff --effort high on Opus needs --opus-high (OB-2107)", () => {
   const OPUS = "claude-opus-5-5";
   const HAIKU = "claude-haiku-5-5";
   const opusOptions = { [OPUS]: [CLAUDE_EFFORT_OPTION], [HAIKU]: [CLAUDE_EFFORT_OPTION] };
-  // medium runs Opus on this machine, as `ob models show` says it does since OB-2106
+
   const OPUS_MEDIUM = `{"medium":"claudeAgent:${OPUS}"}`;
 
   /** The whole `ob spinoff <ref>` an architect runs, on a real item so the trail and the priority are real. */
@@ -1730,7 +1730,7 @@ describe("spinoff --effort high on Opus needs --opus-high (OB-2107)", () => {
     const refused = await again(["--tier", "medium"]);
     expect(refused.code).not.toBe(0);
     expect(refused.err).toContain("--opus-high");
-    expect((await listSpinoffs(db))[0]!.tier).toBe("simple"); // left as it was
+    expect((await listSpinoffs(db))[0]!.tier).toBe("simple");
     const asked = await again(["--tier", "medium", "--opus-high", "re-rate it on high"]);
     expect(asked.code).toBe(0);
     const rerated = (await listSpinoffs(db))[0]!;
@@ -1759,9 +1759,9 @@ describe("spinoff --effort high on Opus needs --opus-high (OB-2107)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OB-1969: the machine's models file picks the builder model
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("models file → builder model (OB-1969)", () => {
   const PROFILES = `// two accounts
@@ -1812,11 +1812,11 @@ describe("models file → builder model (OB-1969)", () => {
     restoreSeam?.();
     restoreSh?.();
 
-    // OS-145: `use` writes the server's active profile; a local `active` would win on this machine, so the
-    // file here drops its own and the server's pick is the one in force.
+
+
     writeFileSync(path, readFileSync(path, "utf8").replace(/"active": "claude", \/\/ the first\n/, ""));
     const server = freshDbPath();
-    // `use` names a profile the server defines (every machine follows it); the file's `other` still supplies the model here
+
     expect((await runCli(server, ["models", "set", "builder.simple", "claudeAgent:claude-sonnet-5-5", "--profile", "other"])).code).toBe(0);
     const used = await runCli(server, ["models", "use", "other"]);
     expect(used.code).toBe(0);
@@ -1828,13 +1828,13 @@ describe("models file → builder model (OB-1969)", () => {
     stored.close();
     expect(drained!.failed).toEqual([]);
     expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-sonnet-5-5" });
-    expect(row!.model).toBe("claudeAgent:claude-sonnet-5-5"); // a provider-qualified tier is stamped qualified (1549)
+    expect(row!.model).toBe("claudeAgent:claude-sonnet-5-5");
     expect((await runCli(dbPath, ["spinoff", "show", String(row!.id)])).out).toContain("model:     claudeAgent:claude-sonnet-5-5");
     db.close();
   });
 
   test("the file wins over spinoff_tier_models for the tiers it names; a tier it leaves out keeps the setting", async () => {
-    modelsFile(PROFILES); // active claude: names simple only
+    modelsFile(PROFILES);
     const named = await dispatch("simple", { tierModels: '{"simple":"claude-opus-5-5","medium":"claude-haiku-5-5"}' });
     expect(named.fake.launches[0]!.modelSelection.model).toBe("claude-haiku-5-5");
     named.db.close();
@@ -1866,12 +1866,12 @@ describe("models file → builder model (OB-1969)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OB-1970: an out-of-credits account moves the launch to the next models profile
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("credit error → next models profile (OB-1970)", () => {
-  // `claude` builds medium on Sonnet, `other` on Haiku, `third` on Opus: the model says which profile ran.
+
   const PROFILES = `{
   "active": "claude",
   "fallback": ["claude", "other", "third"],
@@ -2036,7 +2036,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     const row = (await listSpinoffs(db))[0]!;
     await claimSpinoffRow(db, row.id);
 
-    // the client half: the launch moves along the route and hands the moves back instead of writing them
+
     const cfg: SpinoffLaunchConfig = { repoCheckouts: {}, launcher: "t3", launcherByRepo: {}, engine: "claude" };
     const moves: Array<{ from: string; to: string; note: string }> = [];
     captureStderr();
@@ -2047,7 +2047,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     expect(moves).toEqual([{ from: "claudeAgent:claude-sonnet-5-5", to: "claudeAgent:claude-haiku-5-5", note: line }]);
     expect((await decisionsForItem(db, ref)).some((d) => (d.note ?? "").startsWith("route "))).toBe(false);
 
-    // the host half: the stamp carries them onto the trail
+
     await stampSpinoff(db, { id: row.id, outcome: "launched", worktree, route_moves: moves });
     expect((await decisionsForItem(db, ref)).map((d) => d.note ?? "")).toContain(line);
     db.close();
@@ -2060,7 +2060,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     const repo = trackedRepo();
     trackedDir(`${repo}.999`);
     stubGit();
-    const fake = fakeT3({ repoPath: repo, options: { "claude-sonnet-5-5": [CLAUDE_EFFORT_OPTION] } }); // Haiku lists no effort here
+    const fake = fakeT3({ repoPath: repo, options: { "claude-sonnet-5-5": [CLAUDE_EFFORT_OPTION] } });
     const launch = fake.seam.launch;
     const sent: Array<{ model: string; options: unknown }> = [];
     setT3Seam({
@@ -2255,7 +2255,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     const fixture = JSON.parse(readFileSync(join(import.meta.dir, "../../../apps/cli/test/fixtures/t3/failed-run.json"), "utf8"));
     const activity: T3ThreadRead = fixture.result.activity;
     const items = activity.items.map((item) => ({ ...item, sourceThreadId: "t3-1", runId: "run-1" }));
-    items[0]!.textTruncated = true; // The launch brief text is never provider evidence.
+    items[0]!.textTruncated = true;
     items[2]!.text = timeoutItem.text;
     const { db, fake, row } = await failedFirstTurn(items, 1, efforts);
     omnislashTeamFor(db, "999");
@@ -2266,7 +2266,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     fake.threads[0]!.itemCount = activity.thread.itemCount!;
     expect(row.effort).toBe("route (low)");
     const { mirrored } = await reconcileT3Runs(db);
-    // A second reconcile arrives after the first read, while T3 still reports the thread as unsettled.
+
     let nested = false;
     setT3Seam({ ...fake.seam, settle: async (id) => {
       if (!nested) {
@@ -2403,13 +2403,13 @@ describe("credit error → next models profile (OB-1970)", () => {
   });
 });
 
-// Last in the file on purpose (OB-2145): bun runs every test file of a project in ONE process, in directory
-// order, so a stub this file leaves installed is what the next file's real `git` calls get.
+
+
 describe("OS-177: a 1-10 complexity score picks the builder range", () => {
   const HAIKU = "claude-haiku-5-5";
   const SONNET_M = "claude-sonnet-5-5";
   const OPUS_M = "claude-opus-5-5";
-  // A custom split: 1-3, a single score 4, and 5-10.
+
   const SPLIT = `{
   "active": "claude",
   "fallback": ["claude", "other"],
@@ -2538,9 +2538,9 @@ describe("t3 dispatch leaves the shell runner as it found it (OB-2145)", () => {
 });
 
 
-// ---------------------------------------------------------------------------
-// OS-132: --model runs one dispatch on a model of its own, the models profile untouched
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("spinoff --model for one dispatch (OS-132)", () => {
   const OPUS = "claude-opus-5-5";
@@ -2592,7 +2592,7 @@ describe("spinoff --model for one dispatch (OS-132)", () => {
     expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: HAIKU });
     expect(row!.model_ask).toBe(HAIKU);
     expect(row!.model).toContain(HAIKU);
-    expect(row!.complexity).toBe(5); // the score and its tier are still recorded
+    expect(row!.complexity).toBe(5);
     expect(row!.tier).toBe("medium");
     expect(readFileSync(path, "utf8")).toBe(before);
     const show = (await runCli(dbPath, ["spinoff", "show", String(row!.id)])).out;
@@ -2687,7 +2687,7 @@ describe("spinoff --model for one dispatch (OS-132)", () => {
   });
 
   test("an empty --model, or one with an empty half, is a usage error", () => {
-    // an adopted thread keeps its own model, so the launched line and show must not credit --model with it
+
     expect(ranModelAsk({ model_ask: "claude-haiku-5-5" }, "claudeAgent:claude-haiku-5-5")).toBe(true);
     expect(ranModelAsk({ model_ask: "claude-haiku-5-5" }, "claudeAgent:claude-opus-5-5")).toBe(false);
     expect(ranModelAsk({ model_ask: null }, "claudeAgent:claude-haiku-5-5")).toBe(false);

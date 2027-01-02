@@ -1,14 +1,14 @@
-// OB-1809: POST /deploys/run, the API's way to start a live deploy, so `ob deploy run` needs no ssh.
-//
-// The API is the thing a deploy restarts, so nothing here may run the deploy as this process's child: a
-// child lives in omnislash-api's cgroup and dies on the restart. It asks systemd to start
-// omnislash-deploy.service instead, the unit that runs the deploy script in its own cgroup, and returns
-// without waiting (--no-block). The deploy outlives the restart it causes, and its own record retries
-// outlast the API coming back.
-//
-// A unit cannot take an argument from `systemctl start`, and the sudoers rule allows one exact command
-// line, so the pin travels in a request file the script reads and deletes. The script still decides: a pin
-// that is not origin/main's tip refuses there, exactly as it does for the ssh kick.
+
+
+
+
+
+
+
+
+
+
+
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, renameSync } from "node:fs";
@@ -102,9 +102,9 @@ function writeRequest(path: string, { sha, requestId }: Kick) {
 	sync(parent);
 }
 
-// OB-1926: one kick at a time. Two concurrent kicks could both read `inactive` before either start registered, and
-// both answer `kicked`. The API is one process, so a module-level promise chain serialises the check, the request
-// write and the start: the second kick runs its is-active after the first start has returned.
+
+
+
 let kickChain: Promise<unknown> = Promise.resolve();
 
 export function kickLiveDeploy(store: Store, req: Kick, deps: DeployKickDeps = {}): Promise<DeployRunResponse> {
@@ -138,10 +138,10 @@ async function kickLiveDeployLocked(store: Store, req: Kick, deps: DeployKickDep
 	let published = false;
 	let reason: string;
 	try {
-		// `is-active` exits non-zero for every state but active, so its answer is stdout, not the code. A oneshot
-		// is `activating` for its whole run; a second start would be swallowed, so say so rather than claim a kick.
-		// OB-1926: and since it exits non-zero for `inactive` too, the code cannot tell a refusal from a hang. Only a run
-		// that finished and printed a known state is an answer; a timeout, a spawn error or unknown output refuses.
+
+
+
+
 		const checked = await run(["systemctl", "is-active", DEPLOY_UNIT]);
 		const state = checked.stdout.trim();
 		if (checked.timedOut) throw new Error(`systemctl is-active ${DEPLOY_UNIT} timed out after ${COMMAND_TIMEOUT_MS / 1000}s`);
@@ -158,7 +158,7 @@ async function kickLiveDeployLocked(store: Store, req: Kick, deps: DeployKickDep
 		if (e instanceof ApiFault && !(requestId && published)) throw e;
 		reason = (e as Error).message;
 	}
-	// A queued job may already have recorded its decision. Never supersede it.
+
 	if (requestId) throw new ApiFault("refused", 409, "deployment unresolved, investigate before further action");
 	await recordLiveRefused({ list: () => listDeploys(store), record: (input) => recordDeploy(store, input), target });
 	throw new ApiFault(

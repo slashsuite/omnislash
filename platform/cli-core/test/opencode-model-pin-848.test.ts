@@ -1,8 +1,8 @@
-// ob 848: the architect launcher `ob project wire` installs pins the session model before it execs the TUI,
-// and a stamp that does not take exits non-zero. No live architect/agent launch
-// is needed: a stub `opencode` answers the session API the same way the real
-// one does, and anything that is not an API call is the final exec, recorded
-// instead of launching a TUI.
+
+
+
+
+
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,8 +14,8 @@ const ARCHITECT = join(repoRoot, "apps/cli/opencode/architect-tui.sh");
 const MODEL = "deepseek-v4.1-flash";
 const PROVIDER = "opencode-go";
 
-// Answers GET /api/session/{id} with a fixed model (mismatched when
-// STUB_IGNORE_MODEL=1), records POST .../model, and records the final exec.
+
+
 const OPENCODE_STUB = `#!/usr/bin/env bash
 set -euo pipefail
 state="\${STUB_STATE:?}"

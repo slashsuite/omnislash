@@ -1,7 +1,7 @@
-// OS-25: the Queue page, each test from a reseeded store, against the built app (e2e/serve.ts). The world
-// (e2e/world.ts QUEUE_SEED): QUEUE_PROJECT's open items in urgent, high and medium; critical, flake, low and none
-// empty. Moves are made from the keyboard on both widths (focus the row, ArrowRight to its "Reorder" grip, Enter,
-// arrows, Enter), and once with a pointer drag on the desktop.
+
+
+
+
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -54,12 +54,12 @@ async function expectOrder(page: Page, want: Record<string, string[]>): Promise<
  */
 async function keyMove(page: Page, title: string, steps: number, save = true): Promise<void> {
   const saved = !save ? null : page.waitForResponse((r) => r.url().includes("/_serverFn/") && r.request().method() === "POST");
-  // A tap on the title focuses the row (the grip's own .focus() is moved back to the row by the grid).
+
   await page.getByRole("row", { name: title, exact: true }).getByText(title, { exact: true }).click();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("button", { name: `Reorder ${title}`, exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  // react-aria starts the drag a tick after Enter; an arrow pressed before then moves nothing.
+
   await expect(page.locator("[aria-live]").getByText(/Started dragging/)).toBeAttached();
   for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "ArrowDown" : "ArrowUp");
   await page.keyboard.press("Enter");
@@ -71,9 +71,9 @@ test.beforeEach(() => reseed());
 test("the queue lists the project's open items in ob next order, banded by priority with counts", async ({ page }) => {
   await openPage(page, `/queue?project=${QUEUE_PROJECT}`);
   await expectOrder(page, seeded());
-  // Parity with the CLI: the page read band after band is `ob next --project`'s order.
+
   expect(Object.values(await shown(page)).flat()).toEqual(nextTitles());
-  // Each heading carries its count; an empty band shows a drop row.
+
   const grid = page.getByRole("grid", { name: `${QUEUE_PROJECT} queue` });
   await expect(grid.getByRole("rowgroup", { name: "high" }).locator("[role=row]").first()).toContainText("3");
   await expect(grid.getByRole("rowgroup", { name: "low" }).getByText("Drop here")).toBeVisible();
@@ -107,7 +107,7 @@ test("Queue keeps alerts and status visible when a long team is selected from Me
   }
 });
 
-// The page opens on All teams by default; the sidebar Team select scopes to one team, and Project drills into one project.
+
 test("the bare /queue opens on All teams with all projects merged, and the sidebar Team select scopes to one team", async ({ page }) => {
   await openPage(page, "/queue");
   await expectTeam(page, "");
@@ -119,7 +119,7 @@ test("the bare /queue opens on All teams with all projects merged, and the sideb
   await selectTeam(page, GROUP_TEAM.name);
   await expect(page).toHaveURL(new RegExp(`team=${GROUP_TEAM.name}`));
   const grid = page.getByRole("grid", { name: `${GROUP_LABEL} queue` });
-  // The sibling project's item sits in high beside QUEUE_PROJECT's, after them (its queue rank is 9).
+
   await expect.poll(async () => (await shown(page, GROUP_LABEL)).high?.slice(0, 4)).toEqual([...seeded().high!, SIBLING_TITLE]);
   await expect(grid.getByRole("row", { name: SIBLING_TITLE, exact: true }).getByText(SIBLING_PROJECT, { exact: true })).toBeVisible();
   await expect(grid.getByRole("row", { name: "Band headings", exact: true }).getByText(QUEUE_PROJECT, { exact: true })).toBeVisible();
@@ -129,7 +129,7 @@ test("the bare /queue opens on All teams with all projects merged, and the sideb
 test("in the group view a move inside a band is refused with a hint, since a queue's order is per project", async ({ page }) => {
   await openPage(page, `/queue?team=${GROUP_TEAM.name}`);
   const before = await shown(page, GROUP_LABEL);
-  // Two places up: before QUEUE_PROJECT's last high item, which setQueueOrder would refuse across projects.
+
   await keyMove(page, SIBLING_TITLE, -2, false);
   await expect(page.getByText(/pick a project to reorder its queue/)).toBeVisible();
   await expect.poll(() => shown(page, GROUP_LABEL)).toEqual(before);
@@ -140,19 +140,19 @@ test("the Project select drills into one project of the team, reload keeps it, a
   await page.getByRole("combobox", { name: "Project" }).selectOption(QUEUE_PROJECT);
   await expect(page).toHaveURL(new RegExp(`team=${GROUP_TEAM.name}.*project=${QUEUE_PROJECT}|project=${QUEUE_PROJECT}.*team=${GROUP_TEAM.name}`));
   await expectOrder(page, seeded());
-  // One project: no project chip on the rows.
+
   await expect(page.getByRole("grid", { name: `${QUEUE_PROJECT} queue` }).getByText(QUEUE_PROJECT, { exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await expectTeam(page, GROUP_TEAM.name);
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue(QUEUE_PROJECT);
   await expectOrder(page, seeded());
-  // Switching Team in the header drops ?project= so the new team never keeps a foreign project.
+
   await selectTeam(page, MACHINE_PROJECT);
   await expect(page).toHaveURL(new RegExp(`team=${MACHINE_PROJECT}`));
   await expect(page).not.toHaveURL(/project=/);
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
-  // Back to the Slash group.
+
   await selectTeam(page, GROUP_TEAM.name);
   await expect(page.getByRole("grid", { name: `${GROUP_LABEL} queue` })).toBeVisible();
   await expect(page).not.toHaveURL(/project=/);
@@ -161,7 +161,7 @@ test("the Project select drills into one project of the team, reload keeps it, a
 test("a move inside a band reorders it and keeps every priority", async ({ page }) => {
   await openPage(page, `/queue?project=${QUEUE_PROJECT}`);
   await expectOrder(page, seeded());
-  // Row priority select, third in high, up before Wire the queue page.
+
   await keyMove(page, "Row priority select", -3);
   const want = seeded();
   want.high = ["Row priority select", "Wire the queue page", "Band headings"];
@@ -173,7 +173,7 @@ test("a move inside a band reorders it and keeps every priority", async ({ page 
 test("a move into another band takes that band's priority", async ({ page }) => {
   await openPage(page, `/queue?project=${QUEUE_PROJECT}`);
   await expectOrder(page, seeded());
-  // Phone drag check, first in medium, two places up: the end of high.
+
   await keyMove(page, "Phone drag check", -2);
   const want = seeded();
   want.high = ["Wire the queue page", "Band headings", "Row priority select", "Phone drag check"];
@@ -186,7 +186,7 @@ test("a move into another band takes that band's priority", async ({ page }) => 
 test("a drop on an empty band puts the item first there with that priority", async ({ page }) => {
   await openPage(page, `/queue?project=${QUEUE_PROJECT}`);
   await expectOrder(page, seeded());
-  // Empty band copy, last in medium: one place down is before low's Drop here row.
+
   await keyMove(page, "Empty band copy", 1);
   const want = seeded();
   want.medium = ["Phone drag check"];
@@ -202,7 +202,7 @@ test("the row's priority select moves the item to that band", async ({ page }) =
   const saved = page.waitForResponse((r) => r.url().includes("/_serverFn/") && r.request().method() === "POST");
   const select = page.getByRole("combobox", { name: `Priority of ${ref}` });
   await expect(select).toHaveValue("2");
-  // A tap reaches the select inside the draggable row.
+
   await select.click();
   await expect(select).toBeFocused();
   await select.selectOption({ label: "critical" });
@@ -233,8 +233,8 @@ test("a pointer drag inside a band reorders it", async ({ page }, info) => {
   test.skip(info.project.name === "phone", "the phone is driven by the grip from the keyboard; a touch drag is react-aria's own long press");
   await openPage(page, `/queue?project=${QUEUE_PROJECT}`);
   await expectOrder(page, seeded());
-  // react-aria drags a row by its grip (ui-react 0.13) with the browser's own drag and drop, which dragTo drives: drop on the top edge of
-  // Wire the queue page, so the drop line is before it.
+
+
   const saved = page.waitForResponse((r) => r.url().includes("/_serverFn/") && r.request().method() === "POST");
   await page
     .getByRole("row", { name: "Row priority select", exact: true })

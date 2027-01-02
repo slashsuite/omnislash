@@ -7,14 +7,14 @@ import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { defaultMasterKey, getSecret, hasSecret, setSecret, type MasterKey } from "../../../apps/cli/src/secrets.ts";
 import { googleSecretName, listGoogleAccounts, PERSONAL_ACCOUNT, unknownAccountError } from "./google-accounts.ts";
 
-// -----------------------------------------------------------------------------
-// Auth (STUBBED, 125/126/127): the OAuth *flow* is out of scope. We read a stored
-// token JSON from a `*_path` setting (google_token_path → ~/.google_token, like
-// ha_token_path / github_key_path). If the token is expired and a refresh_token +
-// client credentials are present, HttpGoogleClient refreshes it via the token_uri
-// and persists the result. That refresh is a network call — it lives behind the
-// injectable GoogleClient, so tests (which inject a fake) never touch the network.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
 
 export interface GoogleToken {
   access_token: string;
@@ -79,15 +79,15 @@ export interface ResolvedGoogleToken {
  * back to the SAME source (store→re-encrypt; file→rewrite chmod 600). The Keychain master key is only
  * fetched when the store actually holds the token.
  */
-// --- resolving the token (337) ------------------------------------------------------------------------
-//
-// `googleTokenFromFile` holds the legacy file source (its nudge, its chmod 600 rewrite, its best-effort
-// swallow) and `parseGoogleToken` the ciphertext one, so the ladder is stated once. The encryption, the
-// master key and the token file itself are untouched: only where the ciphertext row is read changed.
+
+
+
+
+
 
 /** The legacy google_token_path FILE source, with its nudge and its write-back sink. Shared by both forms. */
 export function googleTokenFromFile(path: string): ResolvedGoogleToken {
-  const token = readGoogleToken(path); // throws a clean AppError when the file is absent
+  const token = readGoogleToken(path);
   warn(`google: still a file (${path}) — run \`ob secret import\` to move it into the encrypted store`);
   return {
     token,
@@ -96,8 +96,8 @@ export function googleTokenFromFile(path: string): ResolvedGoogleToken {
         writeFileSync(expandHome(path), JSON.stringify(t, null, 2));
         chmodSync(expandHome(path), 0o600);
       } catch (err) {
-        // Best-effort persistence; the refreshed in-memory token still works this run. Say so, naming
-        // the path and the reason only (never the token), so a stale file is not a silent surprise.
+
+
         warn(`google: could not save the refreshed token to ${path}: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
@@ -126,7 +126,7 @@ export async function getGoogleToken(
       };
     }
   }
-  // Only the personal account ever had a token file; another account without its secret is not signed in.
+
   if (account !== PERSONAL_ACCOUNT) throw unknownAccountError(account, await listGoogleAccounts(store));
   return googleTokenFromFile(await settingFor(store, "google_token_path"));
 }
@@ -146,7 +146,7 @@ export async function hasLegacyGoogleTokenFile(store: Store): Promise<boolean> {
  * The result never carries `refresh_invalid_at`.
  */
 export function mergeGoogleToken(prev: GoogleToken | null | undefined, next: GoogleToken): GoogleToken {
-  // A refused grant (OB-1950) is never carried forward, and a re-auth always clears the marker.
+
   let fresh = next;
   if (next.refresh_invalid_at !== undefined) {
     const { refresh_invalid_at: _drop, ...rest } = next;
@@ -178,10 +178,10 @@ function msUntilExpiry(t: GoogleToken): number {
   return Number.POSITIVE_INFINITY;
 }
 
-// -----------------------------------------------------------------------------
-// Google API surface used by the connectors — the injection seam. Fixtures in
-// tests implement this; HttpGoogleClient is the only thing that touches Google.
-// -----------------------------------------------------------------------------
+
+
+
+
 
 interface GmailHeader {
   name: string;
@@ -203,8 +203,8 @@ export interface GmailMessage {
   threadId?: string;
   labelIds?: string[];
   snippet?: string;
-  internalDate?: string; // epoch millis as a string (Gmail's format)
-  historyId?: string; // advances the sync cursor after a messages.list backfill
+  internalDate?: string;
+  historyId?: string;
   payload?: GmailMessagePart;
 }
 
@@ -352,9 +352,9 @@ async function isInvalidGrant(res: Response): Promise<boolean> {
   }
 }
 
-// -----------------------------------------------------------------------------
-// Real client — the ONLY code path that reaches Google. Never constructed in tests.
-// -----------------------------------------------------------------------------
+
+
+
 
 const GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 const CALENDAR_BASE = "https://www.googleapis.com/calendar/v3";
@@ -403,7 +403,7 @@ export class HttpGoogleClient implements GoogleClient, GmailDraftClient {
 
   /** Whether the token can be refreshed at all (a refresh token plus client credentials). */
   private canRefresh(): boolean {
-    if (this.token.refresh_invalid_at) return false; // Google refused it; never POST it again (OB-1950)
+    if (this.token.refresh_invalid_at) return false;
     return Boolean(this.token.refresh_token && this.token.client_id && this.token.client_secret);
   }
 
@@ -435,17 +435,17 @@ export class HttpGoogleClient implements GoogleClient, GmailDraftClient {
         return this.token.access_token;
       }
       if (!this.canRefresh()) {
-        if (this.token.refresh_invalid_at) return this.refusedGrant(); // expired, and its grant is dead
-        if (this.token.access_token) return this.token.access_token; // no way to refresh; try as-is
+        if (this.token.refresh_invalid_at) return this.refusedGrant();
+        if (this.token.access_token) return this.token.access_token;
         throw new AppError("Google token expired and has no refresh_token/client credentials to refresh");
       }
     }
     try {
-      return await this.refresh(); // joins an in-flight refresh when there is one
+      return await this.refresh();
     } catch (err) {
-      // A rejected pre-emptive refresh of a token with no recorded expiry falls back to the access token
-      // as today, for every waiter, and is not tried again on this instance; a later 401 still takes the
-      // 401 path. Only when the token was not replaced: a failed save after a good refresh still throws.
+
+
+
       const stillNoExpiry = !this.token.expiry && typeof this.token.expiry_ms !== "number";
       if (noExpiry && stillNoExpiry && this.token.access_token) {
         this.noExpiryRefreshFailed = true;
@@ -501,12 +501,12 @@ export class HttpGoogleClient implements GoogleClient, GmailDraftClient {
     this.token = {
       ...this.token,
       access_token: json.access_token,
-      // Google may rotate the refresh token; keep the new one when it sends one (OB-1916).
+
       refresh_token: json.refresh_token || this.token.refresh_token,
       expiry: new Date(Date.now() + (json.expires_in ?? 3600) * 1000).toISOString(),
     };
-    // Awaited, not dropped: the store-backed sink is a database write and a discarded promise would
-    // leave the refreshed token unsaved with nothing to show for it (ob 338).
+
+
     await this.persist?.(this.token);
     return this.token.access_token;
   }
@@ -567,7 +567,7 @@ export class HttpGoogleClient implements GoogleClient, GmailDraftClient {
   gmailListDrafts(opts: { maxResults?: number; pageToken?: string; includeSpamTrash?: boolean }): Promise<GmailDraftListResponse> {
     const p = new URLSearchParams();
     if (opts.pageToken) p.set("pageToken", opts.pageToken);
-    // Gmail's default is false, and a draft discarded in Gmail is only labelled TRASH: drafts.get still reads it.
+
     if (opts.includeSpamTrash) p.set("includeSpamTrash", "true");
     p.set("maxResults", String(opts.maxResults ?? 20));
     return this.get<GmailDraftListResponse>(`${GMAIL_BASE}/drafts?${p.toString()}`);

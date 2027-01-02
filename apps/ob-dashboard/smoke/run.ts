@@ -76,7 +76,7 @@ async function run() {
       const journey = values["test-journey"] ? journeySession() : null;
       let saved: string | null = null;
       const token = journey?.token ?? randomBytes(32).toString("hex");
-      // Bombadil 0.8.1 rejects SameSite. Chrome applies its default Lax policy.
+
       const cookie = `jasper_session=${token}; Path=/; HttpOnly` + (path ? "" : "; Secure");
       phase = "session";
       process.on("SIGINT", interrupt);

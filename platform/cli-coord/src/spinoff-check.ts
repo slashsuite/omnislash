@@ -1,8 +1,8 @@
-// OB-1825: measure twice, enforced. The architect scores a ticket, a cheap model scores the launch text blind,
-// and `ob spinoff check` records the verdict on the Decisions trail. `refuseUncheckedDispatch` then refuses a
-// new dispatch with no `## Drilled` section (OB-1980), no `## Done when` item or no `go` for the item's current body, unless `--no-check '<why>'`
-// says why not. ob never calls a model: the architect runs the checker and hands both JSONs over afterwards, so
-// nothing here can leak one side's score to the other.
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { parseScope, projectScope, type BuildScope } from "./build-scope.ts";
 import { createHash } from "node:crypto";
@@ -261,16 +261,16 @@ export async function recordSpinoffCheck(
     low_criteria: lowCriteria,
     shared_files: sharedFiles,
     body_sha256: bodyHash(item.body),
-    // Kept for old readers: true exactly when every checker question has a resolution.
+
     questions_resolved: unresolved.length === 0,
   };
   const { ticket: _ticket, architect_pct, ...facts } = result;
   await recordDecision(store, item.id, CHECK_FROM, verdict, {
     actor: opts.actor,
-    // Scores and reasons stay in the payload, off the note: `ob show` prints notes, and the checker on a
-    // recheck may `ob show` this ticket, so a score in a note would end its blindness.
-    // The checker's sheet is stored as received; the architect's answers live in `resolutions` beside it (OB-2131).
-    // The payload keeps its stored names (OB-2256): the architect's sheet and score are `planner` and `planner_pct`.
+
+
+
+
     extra: { ...facts, [STORED_ARCHITECT_PCT]: architect_pct, [STORED_ARCHITECT]: architect, checker },
   });
   return result;
@@ -388,16 +388,16 @@ export async function refuseUncheckedDispatch(
     await recordDecision(store, item.id, CHECK_FROM, NO_CHECK_TO, { actor: opts.actor, note: opts.noCheck });
     return null;
   }
-  // OB-1834: no item is refused before the row exemption, so a junk word that already has a row
-  // (e.g. "status") cannot be re-dispatched into a builder.
+
+
   if (!item) {
     throw new AppError(
       `not dispatched: '${ref}' resolves to no single ob item, so there is no body to check. Nothing was queued. ` +
         `File it with 'ob add' (a GitHub issue: 'ob issue link'), or override with 'ob spinoff ${ref} --no-check '<why>''`,
     );
   }
-  // A demo runs a pinned copy and builds nothing, so it takes no measure-twice score; it needs its
-  // '## Demo' section, which says what to run and show.
+
+
   if (isDemoTagged(await getTags(store, item.id))) {
     if (sectionItems(item.body, DEMO_SECTION).length > 0) return null;
     throw new AppError(
@@ -413,8 +413,8 @@ export async function refuseUncheckedDispatch(
         `'ob spinoff check ${ref} --architect <json> --reviewer <json> [--resolutions <json>]', then dispatch again; ` +
         `or override with 'ob spinoff ${ref} --no-check '<why>''`,
     );
-  // OB-1826: a spike investigates what reading cannot settle, so asking it for confidence first would be
-  // circular. It needs its shape instead: the three sections and the ticket it serves. Never a score.
+
+
   if (isSpikeTagged(await getTags(store, item.id))) {
     const hasParent = (await getLinks(store, item.id)).some((l) => l.rel_type === SPIKE_LINK && l.direction === "out");
     const missing = spikeGateMissing(item.body, hasParent);
@@ -427,8 +427,8 @@ export async function refuseUncheckedDispatch(
     }
     return null;
   }
-  // OB-1980: a ticket nobody drilled into is refused like one with no Done when. One refusal names every
-  // missing section, so the architect fixes both in one pass.
+
+
   const noDrilled = sectionItems(item.body, "Drilled").length === 0;
   const noDoneWhen = doneWhenItems(item.body).length === 0;
   if (noDrilled || noDoneWhen) {

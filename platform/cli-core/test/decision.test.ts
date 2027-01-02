@@ -11,14 +11,14 @@ import {
   type SupersedeEdge,
 } from "../../../apps/cli/src/commands/decision.ts";
 
-// Open the DB directly rather than via test/helpers.ts (which imports cli.ts and
-// its sibling command modules still being built in parallel).
+
+
 function freshDb() {
   return openDb(join(tmpdir(), `ob-test-${randomUUID()}.sqlite`));
 }
 
 describe("chainFrom (pure)", () => {
-  // Edges: C supersedes B, B supersedes A  =>  chain A <- B <- C
+
   const edges: SupersedeEdge[] = [
     { from: "C", to: "B" },
     { from: "B", to: "A" },
@@ -89,7 +89,7 @@ describe("supersede (DB effect)", () => {
     expect((await getItem(db, oldId))!.status).toBe("superseded");
     expect((await getItem(db, newId))!.status).toBe("accepted");
 
-    // The chain is walkable in both directions from the real links.
+
     const newEdges = supersedeEdgesFromLinks(await getLinks(db, newId), newId);
     expect(chainFrom(newEdges, newId).supersedes).toContain(oldId);
     const oldEdges = supersedeEdgesFromLinks(await getLinks(db, oldId), oldId);

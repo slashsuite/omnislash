@@ -1,15 +1,15 @@
-// The architect's own ready stamp, and the note a LAND makes moot (ob 1205).
-//
-// Found in the overnight run of 2026-10-18: a "ready for the gate: 738" note arrived at 23:08 for a ticket
-// landed, closed and reaped twelve minutes earlier. Its own contents proved the cause — it was composed by
-// the architect's OWN `ob spinoff ready 738` at 22:48, and T3 QUEUED it, delivering it when the architect's
-// turn ended. Two halves, and this file pins both:
-//
-//   * `ob spinoff ready --no-note`: the caller says "stamp only", because `ob-land` has the architect stamp
-//     on the human's behalf and the architect IS the thread the note goes to. The builder's stamp is
-//     unchanged: one note, exactly one.
-//   * `ob close` withdraws a readying note the architect is still HOLDING for the ticket it just landed,
-//     which is the same 1188 guard (never announce landed work) applied to the queued vehicle.
+
+
+
+
+
+
+
+
+
+
+
+
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -46,13 +46,13 @@ afterEach(() => {
   while (restores.length > 0) restores.pop()!();
 });
 
-// ---------------------------------------------------------------------------
-// A fake T3 that records the queue, the sends, the withdrawals and the settles
-//
-// Its QUEUE half is the real `T3Client` over a fake MCP endpoint (1264): a seam that returns a
-// `T3QueueRead` of its own invention cannot see the arguments `T3Client.queue` sends, and that blind spot
-// is exactly how a first page of `cursor: null` reached the live T3 and stopped every withdrawal.
-// ---------------------------------------------------------------------------
+
+
+
+
+
+
+
 
 interface FakeArchitect {
   seam: T3Seam;
@@ -128,7 +128,7 @@ function fakeMcp(fake: FakeArchitect) {
     if (name === "t3_queue" && args.action === "list") {
       fake.queueReads.push(threadId);
       if ("cursor" in args && typeof args.cursor !== "number") {
-        // Shape of the live cursor refusal (`ob close 1205`, 2026-10-18, under the old `t3_queue_list` name).
+
         return json({
           jsonrpc: "2.0",
           id: 2,
@@ -141,9 +141,9 @@ function fakeMcp(fake: FakeArchitect) {
       const from = typeof args.cursor === "number" ? args.cursor : 0;
       const page = held.slice(from, from + (fake.queueBounded ? 1 : Number.MAX_SAFE_INTEGER));
       const next = from + page.length;
-      // `queueBounded` claims another cursor from the FIRST page onwards, so a bounded read is incomplete
-      // even when the queue it was reading was empty: that is the honest shape (the tool is a live offset
-      // page, so "nothing here" is not "nothing was there").
+
+
+
       const more = fake.queueBounded ? from === 0 || page.length > 0 : next < held.length;
       return json({ jsonrpc: "2.0", id: 2, result: { structuredContent: { items: page, nextCursor: more ? next : null } } });
     }
@@ -154,7 +154,7 @@ function fakeMcp(fake: FakeArchitect) {
       fake.held[threadId] = held.filter((m) => m.queuedRunId !== queuedRunId);
       return json({ jsonrpc: "2.0", id: 2, result: { structuredContent: {} } });
     }
-    // A tool this seam does not drive has no business here: fail loudly rather than answer {}.
+
     throw new Error(`unexpected tool ${name} at ${url}`);
   };
   return fetchImpl;
@@ -173,8 +173,8 @@ function fakeSeam(held: Record<string, T3QueuedMessage[]> = {}): FakeArchitect {
     queueBounded: false,
     seam: {} as T3Seam,
   };
-  // The queue half is the REAL client, over the fake MCP above: that is what makes a bad cursor argument a
-  // failing test rather than a fake that would have accepted anything.
+
+
   const client = new T3Client({ baseUrl: FAKE_T3_BASE, credential: fakeCredential(), fetchImpl: fakeMcp(fake) });
   const unimplemented = (name: string) => async () => {
     throw new Error(`${name} is not used by the ready/close paths`);
@@ -208,8 +208,8 @@ function fakeSeam(held: Record<string, T3QueuedMessage[]> = {}): FakeArchitect {
 }
 
 /** A registry seam with the rows given, or none. */
-// 1189 added `run` (T3's run state) to the row this seam returns; a stub written before it must carry
-// the field or the type is a narrower shape than the registry it stands in for.
+
+
 function registryWith(
   rows: Record<string, { session_id: string | null; launcher: string | null; status: string | null; run?: string | null }>,
 ): AgentRegistry {
@@ -254,9 +254,9 @@ function omnislashTeam(db: ReturnType<typeof openDb>): void {
   db.query("INSERT INTO project (id, name, kind, created_at, group_name) VALUES ('omnislash', 'omnislash', 'side', '2026-11-17T00:00:00Z', 'omnislash') ON CONFLICT DO NOTHING").run();
 }
 
-// ---------------------------------------------------------------------------
-// The matcher: a queued note is identified by the ticket its own first line names
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("isReadyingNoteFor (1205)", () => {
   test("matches the note for its own ticket, and only that ticket", () => {
@@ -282,9 +282,9 @@ describe("noNoteOutcome (1205)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Withdrawing a held note at the land
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("dropQueuedReadyNotes (1205)", () => {
   test("withdraws a user's note from that user's thread, and the owner's from the sentinel", async () => {
@@ -319,7 +319,7 @@ describe("dropQueuedReadyNotes (1205)", () => {
       { threadId: "thread-a", queuedRunId: "run:alice" },
     ]);
     expect(fake.held["thread-a"]!.map((m) => m.queuedRunId)).toEqual(["run:other"]);
-    // Bob's note was never sent, so nothing is held for it and the land says nothing about it.
+
     expect(renderStaleNoteOutcome(out[2]!)).toBeNull();
   });
 
@@ -335,12 +335,12 @@ describe("dropQueuedReadyNotes (1205)", () => {
     expect(out[0]!.outcome).toBe("cancelled");
     expect(out[0]!.cancelled).toBe(1);
     expect(fake.cancelled).toEqual([{ threadId: SENTINEL_THREAD, queuedRunId: "run:1205" }]);
-    // The other ticket's note is a LIVE declaration: it is not this land's to withdraw.
+
     expect(fake.held[SENTINEL_THREAD]!.map((m) => m.queuedRunId)).toEqual(["run:1210"]);
   });
 
   test("a queue holding several notes for the ticket withdraws them all", async () => {
-    // Live shape: the pinned architect's queue carried a readying note for 1189 AND one for 1190.
+
     const fake = fakeSeam({ [SENTINEL_THREAD]: [heldNote("1205", "run:a"), heldNote("1205", "run:b"), heldNote("1210", "run:c")] });
     const out = await dropQueuedReadyNotes({
       rows: [{ ticket_ref: "1205", worktree: "/wt/1205", repo: REPO, launcher: "t3" }],
@@ -364,7 +364,7 @@ describe("dropQueuedReadyNotes (1205)", () => {
     });
     expect(out[0]!.outcome).toBe("none");
     expect(fake.cancelled).toHaveLength(0);
-    // The ordinary land has an empty queue: a line for it would be noise on an output a human reads.
+
     expect(renderStaleNoteOutcome(out[0]!)).toBeNull();
   });
 
@@ -434,8 +434,8 @@ describe("dropQueuedReadyNotes (1205)", () => {
   });
 
   test("a read that ran out of pages is `partial` and WARNS — never `none`, which would read as proof", async () => {
-    // A bounded scan is not evidence of absence: with a cursor still remaining, "no note in what I read"
-    // must not become "nothing is held". The caller says the queue could not be enumerated.
+
+
     const fake = fakeSeam({ [SENTINEL_THREAD]: [heldNote("1210", "run:other")] });
     fake.queueBounded = true;
     const out = await dropQueuedReadyNotes({
@@ -451,8 +451,8 @@ describe("dropQueuedReadyNotes (1205)", () => {
   });
 
   test("what it DID see is still withdrawn, and a bounded read still WARNS", async () => {
-    // A cancellation from the pages that were read does not make the scan complete: the unseen pages may
-    // hold another note, so the warning stands beside the withdrawal.
+
+
     const fake = fakeSeam({ [SENTINEL_THREAD]: [heldNote("1205", "run:mine")] });
     fake.queueBounded = true;
     const out = await dropQueuedReadyNotes({
@@ -488,9 +488,9 @@ describe("dropQueuedReadyNotes (1205)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The command path: `ob spinoff ready --no-note`
-// ---------------------------------------------------------------------------
+
+
+
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1205",
@@ -559,7 +559,7 @@ describe("ob spinoff ready --no-note (1205)", () => {
     expect(res.out).toContain("1205 handed off");
     expect(res.out).toContain("--no-note: stamped only, nothing announced");
     expect(fake.sends).toHaveLength(0);
-    // The stamp itself is unchanged: the same row state a note-carrying stamp writes.
+
     expect(db.query("SELECT status FROM spinoff WHERE ticket_ref = '1205'").get()).toMatchObject({ status: "ready-for-gate" });
   });
 
@@ -595,15 +595,15 @@ describe("ob spinoff ready --no-note (1205)", () => {
     expect(res.out).toContain(`note:      omnislash sentinel: 1 message queued into run 1, thread ${SENTINEL_THREAD}`);
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.message).toContain(readyNoteOpening("1205"));
-    // A repeat is STILL one note (OS-56: it stores no new handoff, so nothing new is delivered): the flag changes nothing about that.
+
     expect((await runCli(dbPath, ["spinoff", "ready", "1205"])).code).toBe(0);
     expect(fake.sends).toHaveLength(1);
   });
 });
 
-// ---------------------------------------------------------------------------
-// The close path: the note never arrives as a gate request after the land
-// ---------------------------------------------------------------------------
+
+
+
 
 async function seedLanded(db: ReturnType<typeof openDb>): Promise<string> {
   const itemId = await createItem(db, { type: "task", title: "The architect's own ready stamp" });
@@ -635,15 +635,15 @@ describe("ob close withdraws a readying note queued before the land (1205)", () 
     expect(res.out).toContain(`withdrew a queued readying note for OB-1`);
     expect(fake.cancelled).toEqual([{ threadId: SENTINEL_THREAD, queuedRunId: "run:stale" }]);
     expect(fake.held[SENTINEL_THREAD]).toEqual([]);
-    // THE WIRE SHAPE, at the close (1264): the first `t3_queue` page carries NO `cursor` KEY at all.
-    // T3's schema is `cursor?: number`, so `cursor: null` is an invalid argument and the read is refused
-    // before a page is read — which left the held note in the queue and the withdrawal a warning.
+
+
+
     expect(fake.calls[0]!.name).toBe("t3_queue");
     expect(fake.calls[0]!.args.action).toBe("list");
     expect("cursor" in fake.calls[0]!.args).toBe(false);
-    // The land's own handoff is untouched: the builder is still told, and its thread is still settled. The
-    // withdrawal goes FIRST: the land reply's own bounded wait (up to 30s) is a window the architect can end
-    // its turn inside, so the note this close is withdrawing must not sit behind it.
+
+
+
     expect(fake.events).toEqual([`cancel:run:stale`, `send:builder-thread-1`, `settle:builder-thread-1`]);
     expect(fake.sends.map((s) => s.threadId)).toEqual(["builder-thread-1"]);
   });
@@ -674,8 +674,8 @@ describe("ob close withdraws a readying note queued before the land (1205)", () 
     restores.push(__setT3Seam(fake.seam));
 
     const res = await runCli(dbPath, ["close", itemId]);
-    // Exit 0: `ob close`'s exit 1 means the GitHub mirror drifted, and hygiene on another system is not
-    // the close. The warning is the report.
+
+
     expect(res.code).toBe(0);
     expect(res.err).toContain("not withdrawn");
     expect(fake.settled).toEqual(["builder-thread-1"]);
@@ -684,10 +684,10 @@ describe("ob close withdraws a readying note queued before the land (1205)", () 
 
 describe("the local close joins rows by IDENTITY, so the sweep sees every row the land is about (1163/1205)", () => {
   test("a hand-charted row (dispatch ref ≠ item id) has its held note withdrawn too", async () => {
-    // The 1163 shape: row 591 was dispatched as "1124" while its ob mirror is item 1134, and the note the
-    // builder queued names the DISPATCH ref. Matching `ticket_ref` to the closed item id alone — which is
-    // what the local close used to do — would join nothing, so the sweep would leave the stale note in the
-    // architect's queue. Both consumers read the same identity-joined set now.
+
+
+
+
     const dbPath = freshDbPath();
     const db = openDb(dbPath, { create: true });
     fakeGit();
@@ -701,8 +701,8 @@ describe("the local close joins rows by IDENTITY, so the sweep sees every row th
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-1124-"));
     restores.push(() => rmSync(wt, { recursive: true, force: true }));
     const { row } = await enqueueSpinoff(db, input({ ticketRef: "1124", worktree: wt }));
-    // item_id NULL: the row was queued before 0032 recorded it, so only the item's own record links them.
-    // ticket_ref '1124': the row predates 1949, which would now queue it under the mirror's own ref.
+
+
     db.query("UPDATE spinoff SET status = 'launched', ticket_ref = '1124', agent_id = ?, worktree = ?, launcher = 't3', t3_thread_id = ?, repo = ?, base_sha = ?, item_id = NULL WHERE id = ?").run(
       "1124",
       wt,
@@ -714,8 +714,8 @@ describe("the local close joins rows by IDENTITY, so the sweep sees every row th
     await registerAgent(db, { id: "sentinel-omnislash", worktree: REPO, status: "planning", launcher: "t3", sessionId: SENTINEL_THREAD, ttlS: 900 });
     const fake = fakeSeam({ [SENTINEL_THREAD]: [heldNote("1124", "run:hand")] });
     restores.push(__setT3Seam(fake.seam));
-    // The sha is looked up for the row's DISPATCH ref: the squash subject names 1124, never the mirror's
-    // item id. This fake git answers only that ref, so a lookup with the item id reads as unreported.
+
+
     restores.push(
       __setSh((cmd) => {
         const line = cmd.join(" ");
@@ -731,16 +731,16 @@ describe("the local close joins rows by IDENTITY, so the sweep sees every row th
     expect(res.code).toBe(0);
     expect(fake.cancelled).toEqual([{ threadId: SENTINEL_THREAD, queuedRunId: "run:hand" }]);
     expect(res.out).toContain(`withdrew a queued readying note for 1124`);
-    // The land reply reads the same set, which is 1163's intent: the mismatched number is told it landed.
+
     expect(fake.sends.map((s) => s.threadId)).toEqual(["builder-thread-1"]);
     expect(fake.sends[0]!.message).toContain("squash 1124bad");
     expect(fake.settled).toEqual(["builder-thread-1"]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// The registry seam the close path uses on this machine
-// ---------------------------------------------------------------------------
+
+
+
 describe("the store-backed registry (1205)", () => {
   test("reads the sentinel row's thread id out of the real store", async () => {
     const dbPath = freshDbPath();

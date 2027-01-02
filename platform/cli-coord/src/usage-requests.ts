@@ -24,8 +24,8 @@ function consistent({ outputTokens, reasoningTokens }: Facts): boolean {
   return reasoningTokens === null || outputTokens === null || reasoningTokens <= outputTokens;
 }
 
-// Recover the key independently so a malformed mirror can still quarantine it.
-// Read only own data descriptors, including when rejecting non-JSON objects.
+
+
 function readKey(row: object): Key | null {
   const provider = Object.getOwnPropertyDescriptor(row, "provider")?.value;
   const responseId = Object.getOwnPropertyDescriptor(row, "responseId")?.value;
@@ -59,7 +59,7 @@ function parse(row: object): { facts: Facts; origin: Origin } | null {
   for (const category of categories) {
     const value = data[category];
     if (value !== null && !count(value)) return null;
-    facts[category] = value === null ? null : value || 0; // Canonicalize negative zero.
+    facts[category] = value === null ? null : value || 0;
   }
   return consistent(facts) ? { facts, origin } : null;
 }

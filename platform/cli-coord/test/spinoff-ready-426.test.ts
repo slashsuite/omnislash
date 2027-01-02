@@ -124,8 +124,8 @@ describe("ob spinoff ready --json leases_released (426)", () => {
   test("true when the builder held ticket:/worktree:, false on a second call with nothing left", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath);
-    // A REAL directory since 1188: a readying decision now requires the checkout to still exist, so the
-    // fake path this used to pass is exactly the hole the guard closes.
+
+
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-426-"));
     await seedLaunched(db, "426", "426", wt);
     await acquireLeases(db, [ticketLeaseKey("426"), worktreeLeaseKey(wt)], "426", 900);

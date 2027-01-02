@@ -6,16 +6,16 @@ import { orm } from "./db/orm.ts";
 import { config } from "./db/schema.ts";
 import { AppError } from "./errors.ts";
 
-// -----------------------------------------------------------------------------
-// Remote client (ticket 183). The Proxmox box is the single WRITER of the
-// authoritative DB; this laptop is a client that answers an explicit allowlist of
-// READ commands from a local read-only replica and ships everything else to the
-// server over ssh.
-//
-// With `remote_host` unset the whole file is inert and `ob` behaves exactly as it
-// always has. That matters twice over: it is the pre-cutover behaviour, and the
-// same code runs ON the server, where nothing must ever be dispatched anywhere.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
 
 /** Set in the child environment by the ssh exec, so a server that has `remote_host` set fails fast. */
 const HOP_ENV = "OB_REMOTE_HOP";
@@ -74,38 +74,38 @@ export interface ReadRule extends InvocationRule {
  */
 export const READ_COMMANDS: Record<string, ReadRule> = {
   staff: { subs: ["list", "resolve"] },
-  // pure queries over item state
+
   next: { bare: true },
   status: { bare: true },
   list: { bare: true },
   show: { anyArgs: true },
   brief: { anyArgs: true },
   search: { anyArgs: true },
-  triage: { bare: true }, // `triage clear|reject` mutate, so only the bare inbox listing reads
-  // `focus` with no args reports the current focus; `focus <project>` and `focus --clear` write config
+  triage: { bare: true },
+
   focus: { bare: true, mutatingFlags: ["clear"] },
-  alerts: { bare: true }, // `alerts snooze <key>` writes an alert_ack
-  jobs: { bare: true }, // 218: per-job health, a pure read over job_run + the daemonJobs() declaration
-  // people: the listing/detail halves only
+  alerts: { bare: true },
+  jobs: { bare: true },
+
   whois: { anyArgs: true },
   release: { subs: ["list", "snapshots", "snapshot", "compare"] },
   person: { subs: ["list", "show"] },
-  // coordination: the status halves only (`lease acquire`, `agent register` are writes)
+
   agents: { bare: true },
-  inflight: { bare: true }, // composed from spinoff rows, leases and projects; writes nothing
+  inflight: { bare: true },
   lease: { bare: true, subs: ["status"] },
-  // entity registries
+
   roadmap: { bare: true, subs: ["list"] },
   decision: { bare: true, subs: ["list"] },
   learning: { bare: true, subs: ["list"] },
   "review-miss": { subs: ["top"] },
-  machine: { subs: ["audit"] }, // OS-170: a read over item, spinoff and event rows; writes nothing
-  schedule: { subs: ["list", "show"] }, // OS-310: the job rows and their runs; add/pause/resume/delete/run write
-  night: { subs: ["status"] }, // the good-night lock; start and end write
+  machine: { subs: ["audit"] },
+  schedule: { subs: ["list", "show"] },
+  night: { subs: ["status"] },
   log: { subs: ["list"] },
   issue: { bare: true, subs: ["list", "landed", "reconcile", "drift"] },
   spinoff: { subs: ["list", "brief", "show", "overlap", "conflicts", "style-report"] },
-  // OB-2006: the wiki pages are files on this machine and its facts are reads; `refresh` writes files, never the tracker
+
   wiki: { anyArgs: true },
 };
 
@@ -170,18 +170,18 @@ export function isReadInvocation(command: string, args: string[], flags: Record<
   return matchesRule(rule, args);
 }
 
-// --- the split class (189) ----------------------------------------------------
-//
-// 183 gave every invocation two answers: an allowlisted read is served HERE from the replica, and
-// everything else is dispatched THERE over ssh. A handful of commands fit neither, because they write to
-// the database AND their real work has to happen on the machine in front of the owner: dispatched whole
-// they write the right rows and then open a tab on a server with no display, reporting success. That
-// silent half-success is what this class exists to remove.
-//
-// The mechanism is deliberately one-directional: the LOCAL process performs its own side effect and
-// dispatches its DB half back to the server as an ordinary `ob` sub-invocation. The server never reaches
-// into the laptop. A server able to spawn processes on a client is a far larger security surface than a
-// client that finishes its own job, and it would have to be reachable INWARDS, which the laptop is not.
+
+
+
+
+
+
+
+
+
+
+
+
 
 /**
  * THE SPLIT CLASS. Membership is declared here, so a future command joins by adding a rule rather than
@@ -207,9 +207,9 @@ export function isReadInvocation(command: string, args: string[], flags: Record<
 export const SPLIT_COMMANDS: Record<string, InvocationRule> = {
   daemon: { anyArgs: true, bare: true },
   web: { anyArgs: true, bare: true },
-  // 191. `spinoff claim|stamp|land|reclaim|queue` are the DB half itself and stay REMOTE (they are ordinary
-  // writes, and on the server they are ordinary local writes), so only the three sweeps and the bare
-  // enqueue (1589, every first word that is not a subcommand) are listed here.
+
+
+
   spinoff: { subs: ["drain", "cleanup", "reconcile"], notSubs: SPINOFF_SUBCOMMANDS },
 };
 
@@ -248,13 +248,13 @@ export const REFUSED_COMMANDS: Record<string, { rule: InvocationRule; why: strin
       "its lease table is the server's but ss, ufw and the route are read on this machine, so one ssh hop cannot answer both. " +
       "Unset remote_host and use OMNISLASH_API",
   },
-  // OB-2071: `lease run` starts its command HERE while the lease lives on the server; one ssh hop would run
-  // the command on the server instead.
+
+
   lease: {
     rule: { subs: ["run"] },
     why: "it runs its command on this machine while the lease table is the server's, so one ssh hop would run the command on the wrong machine. Unset remote_host and use OMNISLASH_API",
   },
-  // It deletes worktrees on this disk by the server's live rows, read again before each delete.
+
   spinoff: {
     rule: { subs: ["sweep"] },
     why: "it deletes worktrees on this machine while the live rows are the server's, so one ssh hop would sweep the wrong disk. Unset remote_host and use OMNISLASH_API",
@@ -349,8 +349,8 @@ export function configuredRemoteHost(
   let db: Database | undefined;
   try {
     db = open(dbPath);
-    // A concurrent first opener migrates under a write lock; wait it out (bounded) rather than treating a
-    // momentary "database is locked" as an unreadable setting. A lock that outlasts this still throws.
+
+
     db.exec(`PRAGMA busy_timeout = ${CONFIG_READ_BUSY_MS}`);
     const row = orm(db).select({ value: config.value }).from(config).where(eq(config.key, REMOTE_HOST_KEY)).get();
     const host = row?.value?.trim();
@@ -367,35 +367,35 @@ export function configuredRemoteHost(
   }
 }
 
-// --- machine-local flags (213) ------------------------------------------------
-//
-// `--db` names a file on the machine the command was TYPED on, and the whole argv is what crosses the ssh
-// hop verbatim, so a forwarded `--db` pointed the server at a path only the client had. That stayed a
-// refusal rather than silent data loss for one reason only: 198 refuses to CREATE a database it was not
-// asked for. Without that guard the server would have made one at the client's path and accepted writes
-// into a decoy. A backstop that happened to be there is not the answer, so the flag is stopped here.
-//
-// THE RULE IS THE WIDEST ONE THAT IS STILL HONEST: with a server configured, `--db` is refused for every
-// mode that consults the server, READS INCLUDED. A replica-served read under `--db` is the same lie in
-// the other direction: it would answer with the SERVER's rows while naming a local file, and reading a
-// pre-cutover COPY that way is a step in the cutover runbook. Only the replica plumbing itself keeps the
-// flag, because managing the per-database replica files is exactly what it is for. With no `remote_host`
-// configured nothing here runs at all and `--db` behaves as it always has, which is how every test and
-// every script uses it.
-//
-// THE REST OF THE FLAG TABLE was walked for the same defect (a value naming a path, directory, file or
-// checkout on this machine) and none of the others joins this table:
-//  - `db snapshot --dir`: the database being snapshotted lives ON the server, so the directory is
-//    legitimately a server directory once the command is dispatched.
-//  - `person doc add --path`: a local input to a dispatched handler.
-//    It fails LOUDLY on the server (there is no such file) rather than resolving to something else, and
-//    refusing it here would remove the command with no replacement. Getting the bytes to the server is
-//    a separate piece of work, not a flag rule.
-//  - `spinoff --repo|--worktree|--branch`, `agent register --worktree|--branch`: these are recorded as
-//    DATA about the client's checkout, which is what the row should say. `spinoff <ticket> --repo` also
-//    RESOLVES a path, and it resolves on the server once dispatched, which is a split-class question
-//    about the command rather than about the flag.
-//  - `web --bind`: `web` is a split command whose local half runs here, so it never crosses the wire.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const MACHINE_LOCAL_FLAGS: Record<string, string> = {
   db: "a database file on the machine the command was typed on",
 };
@@ -461,48 +461,48 @@ export function planExecution(input: {
   if (command === "replica" && REPLICA_NO_DB_SUBS.has(args[0] ?? "status")) {
     return { mode: "nodb", host, reason: "answered from the filesystem" };
   }
-  // 323. `pg-export` names BOTH of its databases on the command line and opens neither of ob's own, so
-  // it is `nodb`: the handler must never inherit a database it was not pointed at. It is also pinned
-  // HERE rather than dispatched, because `--from` is a path on the machine the human typed it on, and a
-  // silent ssh hop would resolve it against a different filesystem. To run the export on the server,
-  // ssh there and run it there -- deliberately, and visibly.
+
+
+
+
+
   if (command === "pg-export") {
     return { mode: "nodb", host, reason: "both databases are named explicitly; neither is ob's own" };
   }
-  // OB-1969: `models` reads and edits this machine's models file; dispatched over ssh it would hit the server's.
-  // With no remote host the plan falls through to local, where `show` reads the real spinoff_tier_models.
+
+
   if (command === "models" && host) {
     return { mode: "nodb", host, reason: "the models file is this machine's; never dispatched" };
   }
-  // 1803: `project rules` / `project wire` read OmniSlash's `repos/` on this machine; the other subs are data.
-  // OB-2103: `rules` also reads the project's stage, but opens the store itself inside the handler, so a
-  // machine that cannot open it still gets the rules.
+
+
+
   if (command === "project" && (args[0] === "rules" || args[0] === "wire")) {
     return { mode: "nodb", host, reason: "reads the repo-private files in the OmniSlash checkout; no tracker" };
   }
-  // Clone and inspect use machine-local profiles and open no tracker.
+
   if (command === "db" && (args[0] === "clone" || args[0] === "inspect")) {
     return { mode: "nodb", host, reason: "reaches the database container from this machine; no tracker" };
   }
-  // OS-210: `gate` runs this checkout's gate.json and reads no tracker, so CI runs it with no database.
+
   if (command === "gate") {
     return { mode: "nodb", host, reason: "runs in this checkout; no tracker" };
   }
   if (command === "vision") {
     return { mode: "nodb", host, reason: "mlx-vlm compare runs on this machine; no tracker" };
   }
-  // OB-2278: `usage day` reads this machine's Claude transcripts; dispatched over ssh it would read the server's.
+
   if (command === "usage" && host) {
     return { mode: "nodb", host, reason: "the Claude transcripts are this machine's; never dispatched" };
   }
-  // 739: MEMORY.md is this machine's XDG file. Dispatched whole it would write the server's
-  // filesystem. Without a remote_host, fall through to local so add can dual-write the learning item.
+
+
   if (command === "memory" && host) {
     return { mode: "nodb", host, reason: "MEMORY.md is this machine's XDG file; never dispatched" };
   }
-  // The loop guard for the split class, and the one check that runs BEFORE the host test: a correctly
-  // configured server has no remote_host at all, so `host === null` would otherwise drop a mistakenly
-  // dispatched split command straight into `local` and perform the laptop's side effect on the server.
+
+
+
   if (hop && isSplitInvocation(command, args)) {
     return { mode: "refused", host, reason: splitOnServerMessage(command, args) };
   }
@@ -514,8 +514,8 @@ export function planExecution(input: {
       reason: "replica plumbing runs locally",
     };
   }
-  // 213, and checked before every remaining mode: a machine-local flag is wrong for all of them, and the
-  // refusal has to happen BEFORE the argv is handed to ssh rather than being caught by 198's guard there.
+
+
   const stray = machineLocalFlagsIn(flags);
   if (stray.length > 0) {
     return { mode: "refused", host, reason: machineLocalFlagMessage({ flags: stray, command, args, host }) };
@@ -531,7 +531,7 @@ export function planExecution(input: {
   return { mode: "remote", host, reason: "not an allowlisted read" };
 }
 
-// --- the ssh seam ------------------------------------------------------------
+
 
 interface RemoteResult {
   code: number;
@@ -617,7 +617,7 @@ export function isHop(env: Record<string, string | undefined> = process.env): bo
   return env[HOP_ENV] === "1";
 }
 
-// --- the split seam (189) -----------------------------------------------------
+
 
 interface RemoteWriteOutcome {
   ok: boolean;

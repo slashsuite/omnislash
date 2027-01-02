@@ -1,4 +1,4 @@
-// OS-290 fixture: records that it was imported, so a test can prove a core command imports no plugin.
+
 import { definePlugin } from "../../../src/plugin-api.ts";
 
 (globalThis as Record<string, unknown>).__obCommandPluginImported = true;

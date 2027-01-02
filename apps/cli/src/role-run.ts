@@ -1,13 +1,13 @@
-// Role runs: one T3 thread per team role at a time, recorded in `role_run`.
-//
-// A run is opened by `ob role start <team> <role>`, which reuses the open run while its thread is live and otherwise
-// opens a new thread (commands/role.ts, where T3 is). This module is the store half, served locally and over the API:
-// the marker row, the thread id, the activity a read of the thread reports, and the end.
-//
-// Two guards keep it to one run per role. The partial unique index on (team, role) where `ended_at` is null refuses a
-// second open row, so two starts at once insert one marker between them. The lease `role:<team>:<role>`, held by
-// `role-run-<id>` so any ob process can release it, is the start mutex `ob lease status` shows; its long TTL is only a
-// backstop, since nothing runs in a T3 thread to heartbeat it, so it is never read as liveness.
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
@@ -121,7 +121,7 @@ export async function markRoleRun(
   let lease = await acquireLease(s, key, holder, ROLE_RUN_LEASE_TTL_S);
   if (!lease.ok) {
     const heldBy = runIdOfHolder(lease.holder);
-    // The holder's run ended without releasing it, or is gone (a team removed with --force drops its runs).
+
     const held = heldBy === null ? null : await runById(s, input.team, heldBy);
     const stale = heldBy !== null && (held === null || held.ended_at !== null);
     if (stale) {
@@ -231,7 +231,7 @@ export async function updateRoleRun(db: Database | Store, team: string, id: numb
   return rows[0] ?? (await runById(s, team, id))!;
 }
 
-// --- the successor note (OS-55) ---------------------------------------------------------------------------
+
 
 /** A successor note's caps: a note over either is refused whole, never cut, so the writer trims it. */
 const ROLE_NOTE_MAX_LINES = 40;

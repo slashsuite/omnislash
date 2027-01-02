@@ -1,8 +1,8 @@
-// mac-flake-box: neither its load nor the command under test outlives the box, whatever ends it. Runs the real
-// script (bash and perl) on Linux and macOS. Processes are found only by markers this test owns: the box PID,
-// which every load process and watcher carries as its last argument, and a random token in the command's argv.
-// The box's own line and the command's watcher also carry the token, so the command is the token line that is
-// neither of those.
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Subprocess } from "bun";
@@ -74,7 +74,7 @@ describe("mac-flake-box", () => {
     const { proc, token, boxPid } = await start("sleep 30");
     expect(await until(async () => {
       const l = await left(boxPid, token);
-      // one load process, the command's watcher, the stdin watcher; and exactly one command
+
       return l.load === 1 && l.marked === 3 && l.command === 1;
     })).toBe(true);
     proc.kill("SIGTERM");

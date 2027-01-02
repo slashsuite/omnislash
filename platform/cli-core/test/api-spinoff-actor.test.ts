@@ -1,5 +1,5 @@
-// Every spinoff write over the API records who acted on the ticket's Decisions trail. A scoped token's write is
-// recorded as the token's user whatever `actor` the body sends; the admin token with no actor records "human".
+
+
 import { describe, expect, test } from "bun:test";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
@@ -46,7 +46,7 @@ describe("spinoff writes record who acted", () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
         const itemId = await createItem(store, { type: "task", title: "alpha work", projectId: "alpha" });
         const ref = (await getItem(store, itemId))?.ref ?? itemId;
-        // A scoped token stamps only the rows its own user dispatched.
+
         const { row } = await enqueueSpinoff(store, { ticketRef: ref, repo: "alpha", branch: "alpha-work", mode: "agent", brief: "alpha work", dispatchedBy: "alice" });
         await walk(call, row.id, alice.bearer, "mallory");
         const { moves, overUsage } = await trail(store, itemId);

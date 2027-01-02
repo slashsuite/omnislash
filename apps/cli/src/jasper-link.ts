@@ -11,7 +11,7 @@ export async function createLink(db: Db, kind: "incident", target: string, mailI
   const store = asStore(db);
   const id = randomBytes(32).toString("base64url");
   const links = store.t.jasperLink;
-  // Concurrent senders can render the same message before either claims it.
+
   const [created] = await store.q.insert(links).values({
     id, kind, target, mail_id: mailId ?? null, created_at: new Date().toISOString(),
   }).onConflictDoNothing({ target: links.mail_id }).returning({ id: links.id });

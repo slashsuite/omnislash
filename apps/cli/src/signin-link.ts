@@ -27,7 +27,7 @@ function challenge(role: Role) {
   return { request, verifier };
 }
 
-// Test-only. Personal sign-in and linking remain disabled.
+
 export function signinLink(store: Store, { clientId, domain, exchange }: Provider, clock = Date.now) {
   requireLink(clientId && domain);
   const { signinSession: sessions, signinPerson: people, signinIdentity: identities } = store.t;

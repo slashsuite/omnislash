@@ -1,4 +1,4 @@
-// OS-210: `ob gate run` runs the repo's gate.json, caches by HEAD sha plus the file's hash, and CI runs the same file.
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,10 +61,12 @@ describe("gate.json", () => {
 
   test("CI runs the local gate after install", () => {
     const steps = parseGateFile(local);
-    expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows", "refs", "knip"]);
+    expect(steps.map((s) => s.name)).toEqual(["moon", "comment-policy", "state-machine", "workflows", "refs", "knip"]);
     expect(steps.some((s) => /\baudit\b/.test(s.run))).toBe(false);
     expect(gate.if).toBeUndefined();
+    expect(steps[1]?.run).toBe("cargo +1.99.1 test --release --locked --manifest-path tools/comment-policy/Cargo.toml --target-dir out/comment-policy && cargo +1.99.1 build --release --locked --manifest-path tools/comment-policy/Cargo.toml --target-dir out/comment-policy && ./out/comment-policy/release/comment-policy");
     expect(gate.steps.flatMap((s) => s.run ?? [])).toEqual([
+      "rustup toolchain install 1.99.1 --profile minimal",
       "bun install --frozen-lockfile",
       gateCommand,
       'bun scripts/check-refs.ts --title "$PR_TITLE"',
@@ -142,7 +144,7 @@ describe("gate.json", () => {
     ]);
   });
 
-  // Exercise the real local runner. Only model command exit codes and failure handling in Actions.
+
   async function succeeds(job: Job, exits: Record<string, number>) {
     for (const step of job.steps) {
       if (!step.run) continue;
@@ -254,8 +256,8 @@ describe("runGate", () => {
     expect(gateEnv({ PATH: "/bin", OMNISLASH_API_URL_FILE: "x", OMNISLASH_STORE: "sqlite" })).toEqual({ PATH: "/bin" });
     writeFileSync(join(dir, "gate.json"), JSON.stringify({ steps: [{ name: "clean", run: 'test -z "$OMNISLASH_API_URL_FILE"' }] }));
     git("commit", "-qam", "clean");
-    // Restored, not deleted: preload points it at a missing file, and with it gone every later test in this
-    // process would read the developer's real ~/.omnislash_api_url and turn into an API client.
+
+
     const prev = process.env.OMNISLASH_API_URL_FILE;
     process.env.OMNISLASH_API_URL_FILE = "/nowhere";
     try {

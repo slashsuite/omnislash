@@ -78,8 +78,8 @@ async function recordTicketDecision(
     if (!itemId) return;
     await recordDecision(db, itemId, from, to, decision);
   } catch (e) {
-    // The event itself already happened and is reported on stdout; the trail is best effort. But a
-    // trail that silently writes nothing looks the same as one that worked, so say so in one line.
+
+
     warn(`decision not recorded for ${ticketRef}: ${(e as Error).message}`);
   }
 }
@@ -107,13 +107,13 @@ function gitInfo(cwd: string): { branch?: string | undefined; worktree?: string 
   return { branch: run(["rev-parse", "--abbrev-ref", "HEAD"]), worktree: run(["rev-parse", "--show-toplevel"]) };
 }
 
-// ---------------------------------------------------------------------------
-// agent activity registry
-// ---------------------------------------------------------------------------
+
+
+
 
 export async function cmdAgent(ctx: Ctx): Promise<void> {
-  // 337: ported handlers read and write through ctx.store when there is one (postgres mode, and sqlite
-  // mode's wrapper around this same handle) and fall back to the raw handle otherwise.
+
+
   const store = ctx.store ?? ctx.db;
   const sub = ctx.args[0];
   const flag = (k: string): string | undefined => {
@@ -122,7 +122,7 @@ export async function cmdAgent(ctx: Ctx): Promise<void> {
   };
 
   if (sub === "active") {
-    // "should the Mac stay awake?" — any agent heartbeated within the window (098, StayAwake integration)
+
     const min = ctx.flags.within ? Number(ctx.flags.within) : 20;
     if (!Number.isFinite(min) || min <= 0) throw new UsageError("agent active --within must be a positive number of minutes");
     const n = await agentsActiveWithin(store, min * 60 * 1000);
@@ -133,31 +133,31 @@ export async function cmdAgent(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "register") {
-    // 417: register is a registry write. It must NEVER launch anything or open a
-    // tab (opencode cannot pre-mint a session id — 384). Only `ob spinoff` starts an
-    // agent. Do not import the launcher here.
+
+
+
     const rawStatus = flag("status");
     const status = rawStatus ? parseAgentStatus(rawStatus) : null;
     if (rawStatus && !status) {
       throw new UsageError(`--status must be one of ${AGENT_STATUSES.join("|")}`);
     }
-    // --spawn-failed (#151): this report is the app saying the launch produced NO session, which is a
-    // different fact from "the run failed", and only the first invalidates the spinoff row. Carried on
-    // #146's existing report rather than a second command, because the agent row and the spinoff row
-    // drifted apart exactly by being written from two places. Validated before anything is written, so a
-    // malformed report registers nothing.
-    //
-    // 1189: it no longer also demands `--status failed`. `failed` is a LAUNCHER word and left
-    // `agent.status` when the vocabulary split; the spinoff row is where a launch's failure is recorded
-    // (`status: pending|failed` + `error`), and this flag is the app's report that moves it there. The
-    // status this register writes, if any, is an ordinary one of the five (or the stored one).
+
+
+
+
+
+
+
+
+
+
     const spawnFailed = ctx.flags["spawn-failed"] === true;
     const ttlS = ctx.flags.ttl ? Number(ctx.flags.ttl) : DEFAULT_AGENT_TTL_S;
     if (!Number.isFinite(ttlS) || ttlS <= 0) {
       throw new UsageError("agent register --ttl must be a positive number of seconds");
     }
-    // Where this agent lives (#125). A spinoff launch stamps it from the RESOLVED launcher; a
-    // hand-registered agent says so itself, so it can claim its home instead of reading "unknown".
+
+
     const launcher = flag("launcher");
     if (launcher && !isLauncherName(launcher)) {
       throw new UsageError(launcherRejection("--launcher", launcher));
@@ -165,29 +165,29 @@ export async function cmdAgent(ctx: Ctx): Promise<void> {
     const id = flag("id") ?? holderId();
     const git = gitInfo(process.cwd());
     const existingAgent = await getAgent(store, id);
-    // The recorded ticket beats nothing being passed: the heartbeat form (`agent register --id x
-    // --status readying`) must refresh the SAME ticket lease it already holds, not drop it.
-    // OB-1991: a trial's leg b builder names the plain ticket; it registers on `<ref>-b`.
+
+
+
     const ticket = await legTicketFor(store, id, flag("ticket") ?? existingAgent?.ticket ?? null);
-    // Registering with a ticket IS claiming that ticket (#97): this command already knows it, so it is
-    // the natural acquisition hook, and a re-register (the heartbeat form) refreshes the same key. A live
-    // FOREIGN holder means another session is building/gating it, so refuse loudly instead of letting two
-    // sessions work one ticket. --no-lease opts out for a deliberate second registrant. A ready-for-gate
-    // spinoff for this builder does not re-claim (577): register still writes note/status.
-    //
-    // Only `ticket:` is claimed here, NOT the cwd's `worktree:`, because the agent registry is a COEXISTING
-    // liveness registry (several rows legitimately share one checkout: an architect plus an ad-hoc agent).
-    // The worktree key is claimed where a checkout really is exclusive: a `spinoff` launch, or an architect
-    // taking it explicitly (`ob lease acquire worktree:<path> --holder <id>`) for the duration of a gate.
-    //
-    // --holder names a lease the CALLER already holds, and a hold of the caller's own is compatible, not
-    // a collision (#75). The documented gate flow is exactly this: the architect takes `ticket:<n>` for the
-    // review, then dispatches a builder for that same ticket, so refusing the dispatch made the flow
-    // impossible to perform (and the refusal pointed at --force, i.e. at breaking the architect's own live
-    // lease). A hold named this way is LEFT EXACTLY AS IT IS, not re-taken by the agent: rewriting it
-    // would shorten the architect's TTL to the agent's, and only its holder should heartbeat it.
-    // 352: the claim itself lives in agent-register.ts, so `POST /api/ob/agents` performs the SAME
-    // refusal rather than writing the row and leaving the lease to the client's good intentions.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     await claimTicketLease(store, {
       id,
       ticket,
@@ -200,25 +200,25 @@ export async function cmdAgent(ctx: Ctx): Promise<void> {
       ticket,
       worktree: flag("worktree") ?? git.worktree ?? null,
       branch: flag("branch") ?? git.branch ?? null,
-      // No --status: a NEW row gets the agent's own default word, and an EXISTING one is left as it is
-      // (the bare re-register is a heartbeat). 1189: the default lives HERE, not in the store, so a
-      // launcher creating a row for a tree/lease claims no workflow word at all.
+
+
+
       status: status ?? (existingAgent ? null : DEFAULT_AGENT_STATUS),
       note: flag("note") ?? null,
       launcher: launcher ?? null,
-      // --session (#126, reached by 189): the Claude Code session id this row was launched with, so the
-      // tab can be resumed. It has to be settable from the CLI because a split command's database half
-      // is an `ob agent register` on the server, and a row registered without it is a row nobody can
-      // resume. Omitted on a re-register, the stored id is preserved (registerAgent treats it as absent).
+
+
+
+
       sessionId: flag("session") ?? null,
       ttlS,
     });
     const spinoffRow = spawnFailed
       ? await recordSpinoffSpawnFailure(store, id, flag("note") ?? "spawn produced no session")
       : null;
-    // 1579: a t3 builder's thread wears `🙋` while it is parked on the owner and loses it on the next status
-    // that is not `needs-human`. Only a register that NAMES a status moves it (the bare form is a heartbeat),
-    // and a title that cannot be set is a warning, never a failed register.
+
+
+
     const titleWarning = await titleSyncWarning(row, status);
     if (titleWarning) warn(titleWarning);
     if (ctx.mode === "json") print(JSON.stringify(spawnFailed ? { ...row, spinoff: spinoffRow && withStatusWord(spinoffRow) } : row, null, 2));
@@ -234,7 +234,7 @@ export async function cmdAgent(ctx: Ctx): Promise<void> {
       } else if (spawnFailed) {
         print(`  no launched spinoff under '${id}': nothing to re-queue`);
       }
-      // reflect the agent's state in its own tab title (062) — only when attached to a terminal
+
       if (process.stdout.isTTY) {
         const title = tabTitleEscape(row.status, row.ticket);
         if (title) process.stdout.write(title);
@@ -246,11 +246,11 @@ export async function cmdAgent(ctx: Ctx): Promise<void> {
   if (sub === "heartbeat") {
     const id = ctx.args[1] ?? flag("id") ?? holderId();
     if (!(await heartbeatAgent(store, id))) throw new AppError(`no agent '${id}'`);
-    // a long build must not expire its own ticket/worktree lease (#97); an already-expired one is never
-    // revived but acquired afresh, and the builder is told (OB-1922)
+
+
     const { reacquired } = await heartbeatLeasesByHolder(store, id);
     if (reacquired.length > 0) warn(`note: ${formatReacquiredLeases(id, reacquired)}`);
-    // OS-110: a key the row records that another session took is never in that list, so say so and fail
+
     const lost = await lostLeasesOf(store, (await getAgent(store, id))!);
     for (const hold of lost) warn(formatLostLease(hold));
     if (ctx.mode !== "quiet") print(`beat ${id}`);
@@ -260,18 +260,18 @@ export async function cmdAgent(ctx: Ctx): Promise<void> {
 
   if (sub === "done") {
     const id = ctx.args[1] ?? flag("id") ?? holderId();
-    // --no-lease clears the ROW ALONE (225), the same opt-out `agent register` takes. A caller that
-    // judges every lease its holder holds on its own signal (a lease whose own TTL is current) releases
-    // only the ones the evidence proved orphaned, so the row expiry it dispatches must not release the
-    // rest.
-    // 341: finishAgent releases only leases THIS agent acquired. An architect hold the builder registered
-    // under is kept, never dropped — `--holder` here is not a release target.
+
+
+
+
+
+
     const agent = await getAgent(store, id);
     const { done: removed, released, kept } = await finishAgent(store, id, {
       noLease: ctx.flags["no-lease"] === true,
     });
-    // 1515: the agent's retirement is a lifecycle event on its TICKET's decision trail. Best effort: a
-    // trail write must never turn a successful retire into a failure.
+
+
     await recordTicketDecision(store, agent?.ticket, `agent ${id}`, "done", {
       note: ctx.flags.note,
       actor: ctx.flags.holder ?? id,
@@ -311,9 +311,9 @@ export async function cmdAgents(ctx: Ctx): Promise<void> {
     throw new UsageError(`unknown agents subcommand '${sub}' (reset)`);
   }
   const all = await listAgents(store, { includeExpired: ctx.flags.all === true });
-  // "Where does this agent live?" is what you ask when something dies (#125), so `ob agents`, the
-  // CROSS-launcher view, answers it on every row: the agent's own launcher, else its launching
-  // spinoff's, else "-" (unknown: a pre-0020 row, or one nothing recorded a home for).
+
+
+
   const fromSpinoff = await agentLauncherMap(store);
   const rows = all.map((r) => ({ ...r, launcher: effectiveLauncher(r, fromSpinoff.get(r.id)) }));
   if (ctx.mode === "json") {
@@ -339,9 +339,9 @@ export async function cmdAgents(ctx: Ctx): Promise<void> {
   );
 }
 
-// ---------------------------------------------------------------------------
-// inflight
-// ---------------------------------------------------------------------------
+
+
+
 
 /** `ob inflight [--project p]`: every live builder and live `ticket:`/`repo:` lease, with user, thread and age. A read. */
 export async function cmdInflight(ctx: Ctx): Promise<void> {
@@ -355,23 +355,23 @@ export async function cmdInflight(ctx: Ctx): Promise<void> {
   emitInflight(view, ctx.mode, print);
 }
 
-// ---------------------------------------------------------------------------
-// lease
-// ---------------------------------------------------------------------------
+
+
+
 
 export async function cmdLease(ctx: Ctx): Promise<void> {
   const store = ctx.store ?? ctx.db;
   const sub = ctx.args[0];
-  // --holder names the lease's owner explicitly (#97). The default `<pid>@<host>` belongs to the `ob`
-  // process, which exits immediately, so it is useless for anything a LATER command must release/heartbeat (a
-  // ticket, a worktree, an app). An architect/agent passes its stable id (`architect-acme`, the branch).
+
+
+
   const holderOf = (): string => {
     const v = ctx.flags.holder;
     return typeof v === "string" && v.trim() ? v.trim() : holderId();
   };
   if (sub === "acquire") {
-    // Canonicalise what the caller typed so it is the SAME key the guards derive (#97); otherwise
-    // `ticket:CUE-1234` or a `/var` symlink alias would hold a key that protects nothing.
+
+
     const resource = ctx.args[1] ? normalizeLeaseResource(ctx.args[1]) : undefined;
     if (!resource) throw new UsageError("lease acquire requires a <resource>");
     const ttlS = ctx.flags.ttl ? Number(ctx.flags.ttl) : DEFAULT_LEASE_TTL_S;
@@ -385,7 +385,7 @@ export async function cmdLease(ctx: Ctx): Promise<void> {
     try {
       result = wait ? await waitUntilAcquired(attempt, { resource, log: warn, title: leaseWaitTitle(resource, warn) }) : await attempt();
     } catch (err) {
-      // A titled wait stopped by Ctrl-C or SIGTERM: the title is back, so exit as the signal would have (OB-2153).
+
       if (!(err instanceof LeaseWaitSignalled)) throw err;
       ctx.exit = err.exitCode;
       return;
@@ -423,15 +423,15 @@ export async function cmdLease(ctx: Ctx): Promise<void> {
     const resource = ctx.args[1] ? normalizeLeaseResource(ctx.args[1]) : undefined;
     if (!resource) throw new UsageError("lease release requires a <resource>");
     const holder = holderOf();
-    // --force is the ONE documented way past a LIVE holder (#97): every guard refuses to stomp one, so
-    // breaking a lease whose session is gone is a deliberate, explicit human act, never a side effect.
+
+
     const force = ctx.flags.force === true;
-    // Read the row BEFORE the delete: on a mismatch the message has to name the holder it found (#75).
+
     const recorded = await recordedHold(store, resource);
     const released = await releaseLease(store, resource, holder, force);
-    // 1515: a FORCED release (or one a caller explained with --note) is a decision, recorded on the
-    // ticket item the resource names. A routine release on a land stays quiet: it is the gate flow
-    // working, not a call someone made.
+
+
+
     if (released && (force || ctx.flags.note)) {
       const ticketRef = resource.startsWith("ticket:") ? resource.slice("ticket:".length) : null;
       await recordTicketDecision(store, ticketRef, `lease ${resource}`, force ? "released (forced)" : "released", {
@@ -445,8 +445,8 @@ export async function cmdLease(ctx: Ctx): Promise<void> {
       if (released) print(force ? `released ${resource} (forced)` : `released ${resource}`);
       else print(formatNotHeld("release", resource, holder, recorded));
     }
-    // A release that released nothing is a FAILURE the caller must see: the gate flow's "release on
-    // land" step looked like it worked while the lease stayed held for its whole TTL (#75).
+
+
     if (!released) ctx.exit = 1;
     return;
   }
@@ -455,7 +455,7 @@ export async function cmdLease(ctx: Ctx): Promise<void> {
     if (!resource) throw new UsageError("lease heartbeat requires a <resource>");
     const holder = holderOf();
     const recorded = await recordedHold(store, resource);
-    // OB-1922: an expired lease is not revived. The holder acquires it again, which decides afresh.
+
     let beat = false;
     let expired: LeaseExpiredError | null = null;
     try {
@@ -475,7 +475,7 @@ export async function cmdLease(ctx: Ctx): Promise<void> {
     return;
   }
   if (sub === "status" || sub === undefined) {
-    // OB-1922: status is where expired rows get tidied, once they have been expired for over a day.
+
     const swept = await sweepExpiredLeases(store);
     if (swept.length > 0 && ctx.mode !== "quiet" && ctx.mode !== "json") {
       warn(`swept ${swept.length} lease(s) expired for over a day: ${swept.join(", ")}`);
@@ -506,9 +506,9 @@ export async function cmdLease(ctx: Ctx): Promise<void> {
   throw new UsageError(`unknown lease subcommand '${sub}' (acquire|run|release|heartbeat|status)`);
 }
 
-// ---------------------------------------------------------------------------
-// daemon (launchd)
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface PlistOpts {
   logPath: string;
@@ -597,8 +597,8 @@ export interface DaemonJob {
 export function daemonJobs(home: string): DaemonJob[] {
   const ob = join(home, ".local", "bin", "ob");
   const logDir = join(home, ".local", "share", "omnislash", "logs");
-  // launchd's default PATH (/usr/bin:/bin:…) lacks bun (the `ob` wrapper's `exec bun`) and the tools the
-  // jobs shell out to (wt/git/gh/open). Bake the install-time PATH, with the running bun's dir guaranteed first.
+
+
   const envPath = [dirname(process.execPath), process.env.PATH]
     .filter((p): p is string => Boolean(p))
     .join(":");
@@ -609,19 +609,19 @@ export function daemonJobs(home: string): DaemonJob[] {
     opts: { logPath: join(logDir, `${job}.log`), runAtLoad: false, envPath, envHome: home, ...schedule },
   });
   return [
-    mk("gmail-sync", ["gmail", "sync"], { interval: 300 }), // poll Gmail every 5 min (126)
-    mk("cal-sync", ["cal", "sync"], { interval: 900 }), // poll Google Calendar every 15 min (127)
-    mk("alerts", ["alerts", "--digest", "--notify"], { calendar: { hour: 8, minute: 0 } }), // the one morning message: --notify sends the digest as ONE Home Assistant push, only when an alert exists (1655)
-    mk("web", ["web", "--prebuilt"], { keepAlive: true, runAtLoad: true }), // persistent: the read-only dashboard on :5050. OB-2160: --prebuilt, as in jobs.json; the server-only job serves the dist the deploy built
-    mk("whatsapp-bridge", ["whatsapp", "bridge", "run"], { keepAlive: true, runAtLoad: true }), // persistent: the Go bridge (161); `run` blocks (like `web`) so KeepAlive supervises the real process — crash → immediate restart
-    mk("whatsapp-sync", ["whatsapp", "sync"], { interval: 60 }), // poll the bridge → ob every 60s so the dashboard feed live-updates (184)
-    mk("backup", ["backup"], { calendar: { hour: 3, minute: 15 }, dayOfMonth: 1 }), // monthly: 1st at 03:15 — DB snapshot (StartCalendarInterval Day=1)
-    mk("cert-renew", ["cert", "renew"], { calendar: { hour: 3, minute: 40 } }), // daily 03:40, renews inside the last 30 days of a 90-day certificate, so a broken renewal is a JOB FAILING alert (218) a month before it is an outage (220). On the API host certbot.timer renews instead and reports each run to this row with `ob jobs record cert-renew`
-    mk("tunnel-check", ["cloudflare", "tunnels"], { calendar: { hour: 7, minute: 30 } }), // daily 07:30 — flag a stale cloudflared connector before Cloudflare emails the advisory (1643). Exit 1 on drift that can be upgraded is the signal (a homeassistant tunnel with no add-on update is a warning line, and an unreadable add-on state is exit 1 "could not check"): a JOB FAILING alert (218) plus the unit's OnFailure ticket, both carrying the per-host fix the command prints. 07:30 so the 08:00 alerts digest has today's verdict.
-    mk("creds-check", ["creds", "check", "--all"], { calendar: { hour: 7, minute: 45 } }), // daily 07:45 — asks every credential's provider whether it still works and records each verdict in credential_check (1655). `--all` is every spec in the inventory, so opencode-zen (1656) joined with no change here. A failed verdict exits 1 and names which, so a revoked or expired token is a JOB FAILING alert (218) like gmail-sync, not a surprise when the monthly ob backup needs it (1575). 07:45 so the 08:00 alerts digest (rule 11) has today's verdicts; the job itself does not notify.
-    mk("role-tick", ["role", "tick"], { interval: 900 }), // every 15 min (OS-67), a CLIENT job: writes what needs each team's architect into its inbox and delivers it into the architect's run on this machine's T3. Nothing new is one line and no T3 call.
-    mk("settle-sweep", ["t3", "settle-sweep"], { interval: 1800 }), // every 30 min (OS-288), a CLIENT job: settles the finished T3 threads on this machine's T3 that the close and the role tick left unsettled. It keeps role threads, live builders, a run or question in flight, queued messages and a thread Jacobus wrote in within 30 minutes. Exit 1 when a thread could not be read or settled.
-    mk("ci-main", ["ci", "main", "--notify"], { interval: 3600 }), // hourly (OB-2276): the catch-up behind the GitHub webhook receiver. Tells a red run on main the receiver missed, once, and its recovery. It stores the note in the team's sentinel inbox, with no T3. Exit 1 when a repo could not be read, so a broken catch-up is a JOB FAILING alert; a note not stored prints a warning and exits 0, and the next run retries it. Server only, enabled by hand after one manual run.
+    mk("gmail-sync", ["gmail", "sync"], { interval: 300 }),
+    mk("cal-sync", ["cal", "sync"], { interval: 900 }),
+    mk("alerts", ["alerts", "--digest", "--notify"], { calendar: { hour: 8, minute: 0 } }),
+    mk("web", ["web", "--prebuilt"], { keepAlive: true, runAtLoad: true }),
+    mk("whatsapp-bridge", ["whatsapp", "bridge", "run"], { keepAlive: true, runAtLoad: true }),
+    mk("whatsapp-sync", ["whatsapp", "sync"], { interval: 60 }),
+    mk("backup", ["backup"], { calendar: { hour: 3, minute: 15 }, dayOfMonth: 1 }),
+    mk("cert-renew", ["cert", "renew"], { calendar: { hour: 3, minute: 40 } }),
+    mk("tunnel-check", ["cloudflare", "tunnels"], { calendar: { hour: 7, minute: 30 } }),
+    mk("creds-check", ["creds", "check", "--all"], { calendar: { hour: 7, minute: 45 } }),
+    mk("role-tick", ["role", "tick"], { interval: 900 }),
+    mk("settle-sweep", ["t3", "settle-sweep"], { interval: 1800 }),
+    mk("ci-main", ["ci", "main", "--notify"], { interval: 3600 }),
   ];
 }
 
@@ -764,7 +764,7 @@ function runLaunchd(ctx: DaemonCtx, io: ReturnType<typeof resolvedIo>): void {
   const sub = ctx.args[0];
   const launchctl = (args: string[]) => spawn(["launchctl", ...args]);
 
-  // ob 1589: a retired job's plist is removed by install AND uninstall, so either one stops it polling.
+
   const removeRetired = (): string[] => {
     const removed: string[] = [];
     for (const job of RETIRED_CLIENT_JOBS) {
@@ -870,7 +870,7 @@ function runSystemdUser(ctx: DaemonCtx, io: ReturnType<typeof resolvedIo>): void
   const unitDir = systemdUserDir(home);
   const sub = ctx.args[0];
 
-  // ob 1589: a retired job's units are removed by install AND uninstall, so either one stops it polling.
+
   const removeRetired = (): string[] => {
     const removed: string[] = [];
     for (const job of RETIRED_CLIENT_JOBS) {

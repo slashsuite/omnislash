@@ -1,24 +1,24 @@
-// OB-2276: GitHub webhooks into ob, and a red run on `main` tells the team's sentinel.
-//
-// GitHub pushes each event to `POST /api/ob/github/webhook` within seconds of it happening, so no agent has to
-// poll GitHub to learn that `main` went red. The receiver (api/server.ts) checks GitHub's HMAC signature, records
-// the delivery once by its `X-GitHub-Delivery` id, keeps a short summary in the `event` store, and hands a
-// completed `workflow_run` to `handleRun` here. This file holds every rule; the server and the CLI only call it.
-//
-// The rules for a completed run of main's own gate (a push, schedule or workflow_dispatch run on `main`):
-//   * failure, timed_out or startup_failure (never cancelled): told ONCE per run id to the project's team's
-//     sentinel (`teamHandoffTarget`; OS-181: never the architect). The note is stored in the sentinel's inbox
-//     (`sendRoleMessage`, as `ob send <team> sentinel --from ci-main --no-deliver` would), with no T3: the role tick
-//     delivers it to the sentinel. A project in no team is told nobody, but its row is still written, so
-//     `ob alerts` shows it until main is green again.
-//   * a red run whose failed job or step is the dependency audit files one high ticket per repo and workflow
-//     while it is open (`auditTicket`), whether or not a team is told, and the note names it.
-//   * success: when that workflow has a told failure not yet recovered, one "green again" line, once, and a
-//     note (never a close) on the audit ticket the red runs named.
-// A row in `ci_main_notice` is the record that a run was told. It is claimed BEFORE the send (insert, conflict
-// does nothing) and removed again if the send fails, so two deliveries never both send and a failed send leaves
-// no row: the hourly catch-up (`ob ci main --notify`, the `ci-main` job) then finds the run unrecorded and tries
-// again.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
@@ -72,7 +72,7 @@ export async function requireWebhookSecret(store: Store, key: MasterKey): Promis
   return secret;
 }
 
-// --- GitHub REST --------------------------------------------------------------------------------------------
+
 
 /** The slice of GitHub's REST API this file uses. A fake in tests; `httpGithubRest` with the `github` secret on the host. */
 export interface GithubRest {
@@ -100,7 +100,7 @@ export function httpGithubRest(token: string, fetchImpl: typeof fetch = fetch): 
         try {
           detail = ((await res.json()) as { message?: string }).message ?? "";
         } catch {
-          /* no body */
+
         }
         throw new Error(`GitHub ${method} ${path} -> ${res.status}${detail ? ` (${detail})` : ""}`);
       }
@@ -119,7 +119,7 @@ export async function githubRestFor(make: () => Promise<GithubRest>): Promise<Gi
   return restSeam.get() ?? (await make());
 }
 
-// --- the signature ------------------------------------------------------------------------------------------
+
 
 /**
  * Does `header` (GitHub's `X-Hub-Signature-256`, `sha256=<hex>`) sign `body` with `secret`? Constant-time on
@@ -138,7 +138,7 @@ export function signWebhookBody(secret: string, body: string): string {
   return `sha256=${createHmac("sha256", secret).update(body, "utf8").digest("hex")}`;
 }
 
-// --- a run --------------------------------------------------------------------------------------------------
+
 
 /** A completed workflow run, from a webhook payload or the REST run list (the two share the run's shape). */
 export interface CiRun {
@@ -221,7 +221,7 @@ async function failingJobs(rest: GithubRest, run: CiRun): Promise<FailedJobs> {
     const failed = (res.jobs ?? []).filter((j) => j.conclusion && RED_CONCLUSIONS.has(j.conclusion));
     let audit: FailedJobs["audit"] = null;
     for (const j of failed) {
-      // Steps after a failed one come back skipped, so the failed step is the one that broke the job.
+
       const step = (j.steps ?? []).find((s) => s.conclusion === "failure" && AUDIT_NAME.test(s.name ?? ""));
       if (step) audit = { job: j.name ?? "(unnamed)", step: step.name ?? null };
       else if (j.name && AUDIT_NAME.test(j.name)) audit = { job: j.name, step: null };
@@ -246,8 +246,8 @@ function auditTitle(run: CiRun): string {
 async function auditTicket(store: Store, project: Project, run: CiRun, audit: NonNullable<FailedJobs["audit"]>): Promise<string> {
   const title = auditTitle(run);
   return store.txn("file the audit ticket", async (s) => {
-    // sqlite's BEGIN IMMEDIATE already serialises writers; Postgres runs read committed, so lock the project row
-    // to keep two runs from both missing the open ticket.
+
+
     if (s.kind === "postgres") {
       await (s.q.select({ id: s.t.project.id }).from(s.t.project).where(eq(s.t.project.id, project.id)) as unknown as { for(m: "update"): Promise<unknown> }).for("update");
     }
@@ -290,7 +290,7 @@ function greenNote(run: CiRun, told: number): string {
   return `main is green again: ${run.repo} · ${run.workflow} at ${run.sha.slice(0, 7)} (${told === 1 ? "the red run" : `${told} red runs`} before it now recovered) ${run.url}`;
 }
 
-// --- telling ------------------------------------------------------------------------------------------------
+
 
 /** What one run did. `told` and `recovered` sent a note; `recorded` wrote a row with nobody to tell. */
 export interface CiOutcome {
@@ -367,12 +367,12 @@ export async function handleRun(store: Store, run: CiRun, deps: CiDeps): Promise
 
 async function tellRed(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcome> {
   const t = store.t.ciMainNotice;
-  // A run already told stops here: the hourly catch-up re-reads every red run.
+
   const told = (await store.q.select({ run_id: t.run_id }).from(t).where(eq(t.run_id, run.runId))) as Array<{ run_id: string }>;
   if (told.length > 0) return { ...base(run), action: "already", target: null, reason: `run ${run.runId} was already told` };
   const route = await routeFor(store, run.repo);
   if (route.kind === "failed") return { ...base(run), action: "failed", target: null, reason: route.reason };
-  // Claim the run first: a second delivery (or the catch-up running at the same moment) finds the row and stops.
+
   const claimed = (await store.q
     .insert(t)
     .values({
@@ -390,7 +390,7 @@ async function tellRed(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
     .onConflictDoNothing()
     .returning({ run_id: t.run_id })) as Array<{ run_id: string }>;
   if (claimed.length === 0) return { ...base(run), action: "already", target: null, reason: `run ${run.runId} was already told` };
-  // An audit failure files (or names) the repo's open audit ticket, whether or not a team is told.
+
   const project = projectForRepo(await listProjects(store), run.repo);
   const jobs = project ? await failingJobs(deps.rest, run) : null;
   let ticket: string | null = null;
@@ -401,7 +401,7 @@ async function tellRed(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
       const row = await getItem(store, ticketId);
       ticket = row ? displayRef(row) : ticketId;
     } catch (err) {
-      // Leave no claim behind, so the catch-up tries this run again.
+
       await store.q.delete(t).where(eq(t.run_id, run.runId));
       return { ...base(run), action: "failed", target: null, reason: `could not file the audit ticket: ${(err as Error).message}` };
     }
@@ -422,9 +422,9 @@ async function recover(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
     .select({ run_id: t.run_id, target: t.target })
     .from(t)
     .where(and(eq(t.repo, run.repo), eq(t.workflow_id, run.workflowId), isNull(t.recovered_at)))) as Array<{ run_id: string; target: string | null }>;
-  // Only failures up to this run recover: a green delivery that arrives late must not clear a newer red. The same
-  // run id counts: a re-run ("Re-run failed jobs") keeps the id and only raises run_attempt, so a green with the
-  // told run's own id is that run passing on a later attempt.
+
+
+
   const older = open.filter((r) => Number(r.run_id) <= Number(run.runId)).map((r) => r.run_id);
   if (older.length === 0) return { ...base(run), action: "ignored", target: null, reason: "no told failure is waiting for this green" };
   const now = nowIso();
@@ -434,7 +434,7 @@ async function recover(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
     .where(and(inArray(t.run_id, older), isNull(t.recovered_at)))
     .returning({ run_id: t.run_id, target: t.target, ticket_id: t.ticket_id })) as Array<{ run_id: string; target: string | null; ticket_id: string | null }>);
   if (mine.length === 0) return { ...base(run), action: "already", target: null, reason: "another delivery already recovered it" };
-  // Green notes on each audit ticket the recovered runs named, once the recovery is final, and never closes it.
+
   const noteTickets = async (): Promise<void> => {
     for (const id of new Set(mine.map((r) => r.ticket_id).filter((x): x is string => x !== null))) {
       const item = await getItem(store, id);
@@ -462,7 +462,7 @@ async function recover(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
   return { ...base(run), action: "recovered", target: route.agentId, reason: null };
 }
 
-// --- the receiver -------------------------------------------------------------------------------------------
+
 
 export interface WebhookRequest {
   event: string | null;
@@ -527,7 +527,7 @@ export async function receiveWebhook(store: Store, req: WebhookRequest, secret: 
   return { status: 202, body: { delivery: req.delivery, event: req.event, acting: act }, run: act ? run : null };
 }
 
-// --- the catch-up: `ob ci main` -----------------------------------------------------------------------------
+
 
 /** One project's latest completed gate runs on `main`, one per workflow, newest first. */
 export interface CiMainReport {
@@ -615,7 +615,7 @@ export function renderCiOutcomes(outcomes: readonly CiOutcome[]): string {
     .join("\n");
 }
 
-// --- alerts -------------------------------------------------------------------------------------------------
+
 
 export interface OpenNotice {
   run_id: string;
@@ -649,7 +649,7 @@ export async function openCiNotices(store: Store): Promise<OpenNotice[]> {
   return rows.sort((a, b) => a.told_at.localeCompare(b.told_at) || Number(a.run_id) - Number(b.run_id));
 }
 
-// --- hooks: `ob github hooks` -------------------------------------------------------------------------------
+
 
 export interface HookPlanRow {
   project: string;

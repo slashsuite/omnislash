@@ -2,9 +2,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { busy, onePerson, useReplay } from "./role-tickets.fixture.ts";
 import { RoleSwimlanes } from "./RoleSwimlanes.tsx";
 
-// OS-261, OS-308: the role state machine drawn as persona swimlanes (the Overview page), with tickets on it. Each look
-// has a light and a dark story. Replay walks real OmniSlash tickets along the path a landed ticket took, so their
-// chips move between states.
+
+
+
 
 function Replay() {
   return <RoleSwimlanes tickets={useReplay()} />;

@@ -7,9 +7,9 @@ import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import type { Ctx } from "../../../apps/cli/src/ctx.ts";
 import { cmdWeb, type WebDeps } from "../../../apps/cli/src/commands/web.ts";
 
-// OB-2160: `ob web --prebuilt` serves the dist on disk and never builds, so a deploy's restart is down for the
-// process start, not the vite build. A missing dist is a refusal, never a quiet build. A fake spawn: no port is
-// bound and nothing is built.
+
+
+
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -38,7 +38,7 @@ function fakeDeps(dir: string): { deps: WebDeps; calls: string[][] } {
     webDir: dir,
     spawn: (cmd) => {
       calls.push(cmd);
-      // Every child exits 0 at once: the serve child's clean exit ends cmdWeb.
+
       return { exited: Promise.resolve(0), kill() {} };
     },
     onSignal: { on() {}, off() {} },
@@ -79,7 +79,7 @@ describe("ob web --prebuilt (OB-2160)", () => {
     expect((err as Error).message).toContain(`no built ob-dashboard at ${join(dir, "dist")}`);
     expect((err as Error).message).toContain(join(dir, "dist", "server", "server.js"));
     expect((err as Error).message).toContain("moon run ob-dashboard:build");
-    // Nothing was built and nothing served.
+
     expect(calls).toEqual([]);
   });
 

@@ -6,9 +6,9 @@ import { openDb } from "../../../apps/cli/src/db.ts";
 import { recordEvent, eventsBetween, parsePayload } from "../../../apps/cli/src/events.ts";
 import { rankClasses, scopeFromPr } from "../../../apps/cli/src/commands/reviewmiss.ts";
 
-// Open the DB directly rather than via test/helpers.ts (which imports cli.ts and
-// sibling command modules still being built in parallel). This test only needs
-// the schema, the event store, and the pure rankClasses function.
+
+
+
 function freshDb() {
   return openDb(join(tmpdir(), `ob-test-${randomUUID()}.sqlite`));
 }
@@ -65,9 +65,9 @@ describe("rankClasses — recency-decayed weighting", () => {
     const recent = ranked.find((r) => r.class === "recent")!;
     const stale = ranked.find((r) => r.class === "stale")!;
 
-    // A fresh occurrence contributes ~1.0; a 90-day-old one ~0.5.
+
     expect(recent.weight).toBeCloseTo(1, 5);
-    // 0.5 ^ (200/90) ≈ 0.214
+
     expect(stale.weight).toBeCloseTo(Math.pow(0.5, 200 / 90), 5);
     expect(stale.weight).toBeLessThan(recent.weight);
   });

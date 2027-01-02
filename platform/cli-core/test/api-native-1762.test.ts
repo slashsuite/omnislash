@@ -1,6 +1,6 @@
-// OB-1762 (OB-1760 phase 0a) -- the ob API endpoints the native app's Today screen, item sheet and Alerts
-// screen need: snapshot, item transition / rank, alert ack + snooze, agenda. Real Postgres via the 325
-// harness, no network (GitHub sync is skipped with `github: false`), no live DB.
+
+
+
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { saDayBounds } from "../../cli-sources/src/sa-time.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -142,7 +142,7 @@ describe("POST /items/:id/transition (1762)", () => {
       expect((await call(`/items/${id}/transition`, { body: { action: "explode" } })).status).toBe(400);
       expect((await call(`/items/${id}/transition`, { body: {} })).status).toBe(400);
       expect((await call("/items/9999/transition", { body: { action: "start" } })).status).toBe(404);
-      // unblock an item that is not blocked
+
       const illegal = await call(`/items/${id}/transition`, { body: { action: "unblock" } });
       expect(illegal.status).toBeGreaterThanOrEqual(400);
       expect(illegal.status).toBeLessThan(500);
@@ -181,7 +181,7 @@ describe("POST /items/:id/rank (1762)", () => {
 describe("alerts ack + snooze (1762)", () => {
   test("both answer the fresh alert list without the acted-on key; an unknown key is a 404", async () => {
     await withApi(async ({ store, call }) => {
-      // Rule 4 (blocked, no movement): block two items, then age them past alert_blocked_days.
+
       const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
       for (const title of ["stuck thing", "other stuck thing"]) {
         const id = await createItem(store, { type: "task", title });

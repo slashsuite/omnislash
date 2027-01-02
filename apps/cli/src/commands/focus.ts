@@ -41,8 +41,8 @@ export async function cmdFocus(ctx: Ctx): Promise<void> {
   const name = ctx.args[0];
   if (!name) {
     const current = await getFocusProject(ctx.store ?? ctx.db);
-    // "no focus set" is an EMPTY RESULT, not an absence of output: `ob focus --json` used to print
-    // nothing at all and exit 0, so a scripted reader got a JSON parse error blamed on itself (149).
+
+
     if (ctx.mode === "json") print(JSON.stringify({ focus_project: current ?? null }));
     else print(current ?? "");
     return;
@@ -66,7 +66,7 @@ export function orderMoveFromFlags(flags: { top?: boolean; before?: string; afte
   }
   if (flags.top === true) {
     if (flags.priority === undefined) return { top: true };
-    // parsePriority("") is 0 (Number("") is 0), so an empty --priority= would silently write "none".
+
     const p = flags.priority.trim() === "" ? null : parsePriority(flags.priority);
     if (p === null) throw new UsageError(`invalid --priority '${flags.priority}' (expected: ${PRIORITY_OPTIONS})`);
     return { top: true, priority: p };
@@ -80,8 +80,8 @@ export async function cmdOrder(ctx: Ctx): Promise<void> {
   if (!id) throw new UsageError("order requires an <id> and one of --top, --before <ref>, --after <ref>");
   const move = orderMoveFromFlags(ctx.flags);
   const store = ctx.store ?? ctx.db;
-  // Guard the typed refs BEFORE the write: a bare number that names two different items is refused here with
-  // "nothing was changed", and the core is handed the resolved ids.
+
+
   const subject = await requireItem(ctx, id);
   let resolved = move;
   if ("before" in move) resolved = { before: (await requireItem(ctx, move.before)).id };

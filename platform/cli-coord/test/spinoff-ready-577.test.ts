@@ -97,7 +97,7 @@ describe("ob spinoff ready then agent register (577)", () => {
   test("ready → register --note → ticket: is free; architect acquire succeeds; agent row stays", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath);
-    // A REAL directory: since 1188 `spinoff ready` requires the checkout it is about to still exist.
+
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-577-"));
     await seedLaunched(db, "577", "577", wt);
     await acquireLeases(db, [ticketLeaseKey("577"), worktreeLeaseKey(wt)], "577", 900);

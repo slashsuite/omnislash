@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { migrateOmnibusHome } from "../src/home-migrate.ts";
 import { base64UrlEncode, credentialPath, readCredential, type T3Credential } from "../src/t3/client.ts";
 
-// OS-215: a machine moved from omnibus has its T3 credential and Google OAuth state in ~/.omnibus. The first
-// `ob` run copies them into ~/.omnislash once and leaves ~/.omnibus untouched; afterwards only ~/.omnislash
-// is read. These tests stand up a home of their own; the real one is never touched.
+
+
+
 
 const homes: string[] = [];
 function home(): string {
@@ -53,7 +53,7 @@ describe("migrate ~/.omnibus into ~/.omnislash once (OS-215)", () => {
       expect(readFileSync(join(target, f), "utf8")).toBe(readFileSync(join(h, ".omnibus", f), "utf8"));
     }
     expect(existsSync(join(target, "unrelated.json"))).toBe(false);
-    // ~/.omnibus is left as it was.
+
     expect(existsSync(join(h, ".omnibus", "t3-mcp-credential.json"))).toBe(true);
     expect(existsSync(join(h, ".omnibus", "unrelated.json"))).toBe(true);
   });
@@ -81,7 +81,7 @@ describe("migrate ~/.omnibus into ~/.omnislash once (OS-215)", () => {
 
   test("a failed copy leaves no ~/.omnislash, so the next run migrates", () => {
     const h = omnibusHome();
-    // A directory where the OAuth state should be: copyFileSync fails on it for every user, root included.
+
     const state = join(h, ".omnibus", "google-oauth-state.json");
     rmSync(state);
     mkdirSync(state);
@@ -96,7 +96,7 @@ describe("migrate ~/.omnibus into ~/.omnislash once (OS-215)", () => {
   test("after the migration the credential `ob close` connects with is the omnibus one", () => {
     const h = omnibusHome();
     migrateOmnibusHome(h);
-    // T3Client.connected() in `ob close` reads credentialPath(): ~/.omnislash/t3-mcp-credential.json.
+
     expect(credentialPath({} as NodeJS.ProcessEnv)).toEndWith(join(".omnislash", "t3-mcp-credential.json"));
     const env = { OB_T3_CREDENTIAL_FILE: join(h, ".omnislash", "t3-mcp-credential.json") } as NodeJS.ProcessEnv;
     expect(readCredential(env)?.accessToken).toBe(token);

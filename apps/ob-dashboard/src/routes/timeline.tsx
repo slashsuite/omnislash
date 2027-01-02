@@ -32,11 +32,11 @@ import { fmtSpan, type Cursor, type FeedEntry, type FeedKind, type TimelineView 
 import { getTimeline } from "../server/timeline.ts";
 import { GroupPicker, groupSearch, type GroupSearch } from "../components/GroupPicker.tsx";
 
-// OS-27: the timeline. OS-185: a group's projects together (`?team=`, each line naming its project), or one
-// project's (`?project=`). The group and project Selects, 7 (default), 30 and 90 day presets or a custom from and to,
-// all in the URL; four tiles (Opened, Closed, Net, task-only Median cycle) and a weekly table over the whole
-// range; the feed grouped by day, newest first, paged by "Load older". Build steps are folded per spinoff row
-// and shown only with the Builds switch (`builds=true`). Read-only: nothing on this page writes.
+
+
+
+
+
 
 type Search = GroupSearch & { from?: string; to?: string; builds?: boolean | undefined };
 

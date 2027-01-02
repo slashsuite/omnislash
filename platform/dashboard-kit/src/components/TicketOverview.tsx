@@ -76,7 +76,7 @@ function ProgressStrip({ detail, closed }: { detail: ItemDetail; closed: boolean
     : phase === "building" || phase === "updating_pr" ? "Building"
     : phase && ["reviewing", "pr_ci", "handed_off", "gating", "owner_merge_call"].includes(phase) ? "Review"
     : !phase && detail.status === "ready" ? "Ready" : null;
-  // A later phase alone cannot prove that an earlier step happened.
+
   const past = new Set<string>();
   for (const move of detail.decisions ?? []) {
     if (runId == null || move.spinoff_row !== runId || move.kind !== "transition") continue;

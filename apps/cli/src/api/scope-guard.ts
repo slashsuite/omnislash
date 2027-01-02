@@ -1,7 +1,7 @@
-// OS-179: the refusals a scoped token's writes meet before the handler runs. Each guard reads what the
-// request names (an item, a spinoff row, a ticket, an agent, a lease, a team) and answers 404 for anything
-// outside the token's projects, worded exactly as the handler's own miss so a hidden row and a missing one
-// look the same. Lists are filtered after the handler, in server.ts, with the predicates in scope-filter.ts.
+
+
+
+
 import { getAgent } from "../../../../platform/cli-coord/src/agent.ts";
 import { getSpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
@@ -30,8 +30,8 @@ async function guardItemWrite(store: Store, scope: ProjectScope, id: string | un
     await requireScopedProject(store, scope, project);
     return;
   }
-  // OS-334: on the notes route, `?by=id` names an internal id ob already resolved; the scope still applies.
-  // Every other action's handler resolves the path id as typed, so its guard does too. Body ids stay typed.
+
+
   await requireItem(store, id, { scope, trusted: byId && action === "notes" });
   const others = action === "order" ? ["before", "after"] : action === "links" ? ["to"] : [];
   for (const k of others) {
@@ -83,7 +83,7 @@ async function guardSpinoffWrite(store: Store, scope: ProjectScope, op: string |
 /** POST /agents: an existing row must be in scope, and a registration must name a ticket (or team) in scope. */
 async function guardAgentWrite(store: Store, scope: ProjectScope, body: Record<string, unknown>): Promise<void> {
   const id = str(body, "id");
-  if (!id) return; // the route's own 400
+  if (!id) return;
   const existing = await getAgent(store, id);
   if (existing && !(await agentInScope(store, scope, existing))) throw new ApiFault("not_found", 404, `no agent '${id}'`);
   if (body.action !== "register") return;
@@ -132,6 +132,6 @@ export async function guardScopedRequest(
   if (head === "spinoffs" && method === "POST") return guardSpinoffWrite(store, scope, second, await peek());
   if (head === "teams" && second !== undefined) return guardTeam(store, scope, second);
   if (head === "decisions" && second !== undefined && method === "GET") return guardDecision(store, scope, second);
-  // A project's secrets, read or written, outside the token's projects are the unknown-project 404.
+
   if (head === "projects" && third === "secrets" && second !== undefined) return requireScopedProject(store, scope, second);
 }

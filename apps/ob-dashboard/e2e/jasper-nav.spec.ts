@@ -6,7 +6,7 @@ import { textUnder } from "./text-size.ts";
 import { BASE_URL, cliEnv, SEED_SCRIPT } from "./world.ts";
 
 test.beforeAll(() => {
-  // Reserve the shared gate releases before navigation creates any intake requests.
+
   execFileSync("bun", [SEED_SCRIPT, "jasper"], { env: cliEnv() });
 });
 
@@ -143,7 +143,7 @@ test("Projects keeps the header until sign-in and restores it on return", async 
     await checkProjects();
   }
 
-  // Sign out normally posts a form and replaces the document. Exercise the router in place too.
+
   await page.evaluate(() => window.__TSR_ROUTER__!.navigate({ to: "/projects/sign-in" }));
   await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
   await expect(header).toHaveCount(0);

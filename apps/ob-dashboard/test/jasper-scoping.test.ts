@@ -41,7 +41,7 @@ test("the scoping view shows the release, its records and every freeze check", a
     expect(byId[id]!.gaps).toContain(NOT_RECORDED);
   }
   for (const id of ["check-5", "check-9", "overlap", "cost"]) expect(byId[id]!.pass).toBe(false);
-  // Every criterion covers F1, so F2 to F9 have no test and coverage is a draft.
+
   expect(view.coverage).toBe("draft");
   expect(byId["check-4"]!.gaps).toContain("F2 has no test");
 });

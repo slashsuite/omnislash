@@ -1,11 +1,11 @@
-// ob 375 -- `ob triage` over the API, transport only. The local command's exact surface, mirrored: the
-// inbox listing (count line, `id<TAB>title` with `·from <origin_repo>` and `- <note>`), clear (flag off,
-// item open), reject (flag off, item DONE), and the two usage errors.
-//
-// The CLIENT half runs against a STUBBED transport (no network, no token file, no database), following
-// api-client-353's seam. The SERVER half runs against a REAL store through the ob 325 harness -- a local
-// cluster on a unix socket, no network and no live database -- and asserts the SIDE EFFECT read back
-// through other endpoints, not the status codes (352's bar).
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -129,7 +129,7 @@ describe("`ob triage` over a stub transport (375)", () => {
     expect(r.code).toBe(0);
     expect(r.out.trim()).toBe("42");
     expect(s.calls[0]!.url).toBe(`${BASE}${OB_API_PREFIX}/triage/42/reject`);
-    // The reject is the only write; what follows are the T3 settle's spinoff reads (OB-1928), never a close.
+
     expect(s.calls.slice(1).every((c) => c.url.includes("/spinoffs"))).toBe(true);
     expect(s.calls.some((c) => c.url.includes("/close"))).toBe(false);
   });
@@ -153,7 +153,7 @@ describe("`ob triage` over a stub transport (375)", () => {
   });
 });
 
-// --- server half: a real store, side effects read back through other endpoints -----------------------
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 
@@ -218,11 +218,11 @@ describe("GET /triage (375)", () => {
       const older = await makeTriage("older one", { origin_repo: "cue-frontend", body: "a short note" });
       const newer = await makeTriage("newer one", {
         origin_repo: "cue-frontend",
-        body: "1234567890".repeat(8), // 80 chars -> truncated to 57 + '...'
+        body: "1234567890".repeat(8),
       });
       const res = await call("/triage");
       expect(res.status).toBe(200);
-      // Newest first: the second-created item leads, even if created_at ties (id breaks the tie).
+
       expect(res.body.items.map((i: { id: string }) => i.id)).toEqual([newer, older]);
       const [row] = res.body.items as Array<{ id: string; origin_repo: string; note: string }>;
       expect(row?.origin_repo).toBe("cue-frontend");
@@ -249,7 +249,7 @@ describe("POST /triage/:id/clear and /reject (375)", () => {
       const res = await call(`/triage/${id}/clear`, { method: "POST" });
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ id, ref: expect.stringMatching(/^OB-\d+$/), status: "open" });
-      // Read the side effect back through OTHER endpoints: gone from the inbox, still open in items.
+
       const inbox = await call("/triage");
       expect(inbox.body.items.map((i: { id: string }) => i.id)).not.toContain(id);
       const item = await call(`/items/${id}`);
@@ -274,7 +274,7 @@ describe("POST /triage/:id/clear and /reject (375)", () => {
       const id = await makeTriage("reject me");
       const res = await call(`/triage/${id}/reject`, { method: "POST" });
       expect(res.status).toBe(200);
-      // OB-1928: reject is a close, so it answers the close's shape (issue fields, `issue_error` on drift).
+
       expect(res.body).toMatchObject({ id, ref: expect.stringMatching(/^OB-\d+$/), status: "done", skipped: "no-link", issue_error: null });
       const inbox = await call("/triage");
       expect(inbox.body.items.map((i: { id: string }) => i.id)).not.toContain(id);

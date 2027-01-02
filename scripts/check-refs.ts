@@ -1,28 +1,28 @@
 #!/usr/bin/env bun
-// Usage:
-//   bun scripts/check-refs.ts [--base <ref>]   what this branch adds over <ref> (default origin/main)
-//   bun scripts/check-refs.ts --message <file> a commit message file (the commit-msg hook)
-//   bun scripts/check-refs.ts --title <text>   a pull request title (CI)
-//   bun scripts/check-refs.ts --body           a pull request body, from PR_BODY and PR_AUTHOR in the environment (CI)
-//
-// OmniSlash is public, so what a branch adds carries no tracker ref: a project prefix, a dash and digits
-// in upper case, or "ob" and three or more digits. The check reads only what the branch adds: refs that are
-// new to an added line (a ref the hunk's removed lines already carried is not new), added file paths, and the
-// messages of the branch's own commits (merge commits are not read). Refs already on the base stay where they
-// are. A generic example prefix (APP-12, XX-1) passes, so a fixture that needs a ref uses one of those. A line
-// that must carry a real ref ends with a comment that says refs-allowed (in //, # or <!-- --> form); it is
-// skipped and counted. Exits 1 naming each ref found, or 2 with a one-line hint when the base is missing.
-//
-// In an added file name under a test/ or docs/ directory the prefix is matched in any case, with or without the
-// dash (a test file or screenshot named after its ticket). Elsewhere a name needs the upper case prefix and a
-// dash, or two or more digits, so ac1-dashboard.png, ui2-dark.png and ss-1.png pass. A trailing .tmpl or
-// .example is dropped before the extension, so install.ps1.tmpl reads as install. Only a plain extension (letters and
-// digits) is dropped, so a ref in the extension place before .tmpl is still read.
-//
-// A commit message and a pull request body also carry no verdict line (State:, Gate: or Visual: at a line start): a
-// verdict is recorded with `ob spinoff state`. A refs-allowed comment never excuses one. The body is read for verdict
-// lines only, not refs, and Dependabot's is skipped: it quotes other projects' release notes. The rule comes from
-// clean-repo.ts, which needs no install.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { verdictLines } from "../platform/cli-coord/src/clean-repo.ts";
 
@@ -162,7 +162,7 @@ export function checkPaths(paths: string[], baseDirs: Set<string>): Hit[] {
 export class MissingBaseError extends Error {}
 
 function git(cwd: string, args: string[]): string {
-  // quotePath off: a non-ASCII path comes back as itself, not as a quoted octal escape.
+
   const r = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
   return r.stdout.toString();

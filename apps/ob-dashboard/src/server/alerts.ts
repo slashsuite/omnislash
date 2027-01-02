@@ -6,10 +6,10 @@ import { filterAlertsByTeam } from "../lib/team-filter.ts";
 import { providedStore } from "../../provided-store.ts";
 import { ackAlert as ackAlertWrite, snoozeAlert as snoozeAlertWrite, type WriteContext } from "../../../../platform/dashboard-kit/src/server/writes.ts";
 
-// OB-2207: the Alerts page's server functions, moved from the personal dashboard. The list is the SAME
-// derivation `ob alerts` shows (computeAlerts filtered by filterSnoozed). Ack and snooze go through the
-// kit's guarded writes, which refuse a cross-site POST before they open the store; this file adds no write
-// of its own. Every path here is local-only: nothing is ever sent.
+
+
+
+
 
 export type { Alert };
 

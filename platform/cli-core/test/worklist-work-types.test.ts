@@ -1,5 +1,5 @@
-// The worklist keeps work items and drops the types that are never picked up as work. `ob next` is checked
-// through the real command against a temp SQLite file; the Queue page's rows have their own test in dashboard-kit.
+
+
 import { describe, expect, test } from "bun:test";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";

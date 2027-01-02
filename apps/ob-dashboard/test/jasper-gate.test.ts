@@ -63,7 +63,7 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     expect(page).not.toContain("Private marker QZX");
     expect(page).not.toContain("ownerPersonId");
     expect(page).not.toContain("Marker reason 7Q4");
-    // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
+
     for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);
     expect(page).not.toMatch(/evidence:|exception_evidence|decided_by|reason:/);
     const viewer = await (await get("jasper_session=manager@example.test")).text();

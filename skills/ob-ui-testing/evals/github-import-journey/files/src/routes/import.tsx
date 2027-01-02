@@ -3,7 +3,7 @@ type Repo = { id: number; full_name: string };
 export function ImportPage() {
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  useEffect(() => { fetch("/api/github/repos").then((r) => r.json()).then(setRepos); }, []); // server calls api.github.com with the user's token
+  useEffect(() => { fetch("/api/github/repos").then((r) => r.json()).then(setRepos); }, []);
   if (!repos) return <p role="status">Loading repositories</p>;
   return (
     <main><h1>Import from GitHub</h1>

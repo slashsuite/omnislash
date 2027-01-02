@@ -1,6 +1,6 @@
-// A spinoff queued from this machine records the T3 thread it was dispatched from and no dispatcher user: only
-// the API's scoped token names a user. A row a user dispatched has its readying note sent to that user's thread,
-// never to the team's inbox or sentinel; an owner's row still goes to the sentinel.
+
+
+
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -22,7 +22,7 @@ let savedCache: string | undefined;
 beforeEach(() => {
   savedThread = process.env.T3CODE_THREAD_ID;
   savedCache = process.env.OB_USAGE_T3_CACHE;
-  delete process.env.T3CODE_THREAD_ID; // a builder runs this suite from a T3 thread; each test says which it is
+  delete process.env.T3CODE_THREAD_ID;
   process.env.OB_USAGE_T3_CACHE = join(tmpdir(), "ob-dispatcher-no-such-cache.json");
 });
 afterEach(() => {

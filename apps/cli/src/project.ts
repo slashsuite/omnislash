@@ -1,12 +1,12 @@
-// ob 337: the project table through ob 324's store seam.
-//
-// Same two conventions as items.ts and config.ts: every DB-touching function takes `Database | Store`
-// and normalises with asStore so its signature WIDENS rather than changes, and every function is async
-// with every builder AWAITED (`.all()` / `.get()` / `.run()` are the sqlite dialect's synchronous
-// terminators and do not exist on pg-core; `.get()` becomes `limit(1)` plus `[0]`).
-//
-// The pure helpers -- slugify, parseRemote, readGitRemote, originRepo, inferProjectSpec --
-// touch no database and stay synchronous. Only the four that query are async.
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { execSync } from "node:child_process";
 import { and, asc, eq, ne, or } from "drizzle-orm";
@@ -93,7 +93,7 @@ export async function registerProject(
   const id = repoSlug(opts.name);
   const team = opts.team?.trim();
   if (!team) throw new UsageError("project add requires --team <team> (see `ob t3 team list`)");
-  // One transaction, so a refused --key or an unknown team leaves no project behind.
+
   return asStore(db).txn("register the project", async (store) => {
     const teams = await store.q.select({ name: store.t.team.name }).from(store.t.team).where(eq(store.t.team.name, team)).limit(1);
     if (teams.length === 0) throw new UsageError(`no team '${team}' (see \`ob t3 team list\`)`);
@@ -118,8 +118,8 @@ export async function registerProject(
     });
     if (opts.key) await setProjectKey(store, id, opts.key);
     else if (AGREED_KEYS[id]) {
-      // The agreed key (1949) is a default for a project registered after the migration (a fresh
-      // machine). Another project already holding it keeps it, and this one is left keyless, said aloud.
+
+
       await setProjectKey(store, id, AGREED_KEYS[id]).catch((e) => {
         if (!(e instanceof ProjectKeyError)) throw e;
         console.error(`ob: ${e.message}; '${id}' has no key, so its items keep their legacy numbers until \`ob project edit ${id} --key\``);
@@ -141,7 +141,7 @@ export function addConflict(
   const diffs: string[] = [];
   if (want.kind !== existing.kind) diffs.push(`kind is ${existing.kind}, not ${want.kind}`);
   if (want.remote && want.remote !== existing.git_remote) diffs.push(`remote is ${existing.git_remote ?? "unset"}, not ${want.remote}`);
-  // OB-2116: a re-add that names an icon or display name the row does not have would otherwise exit 0 unchanged.
+
   if (want.icon && want.icon !== existing.icon) diffs.push(`icon is ${existing.icon ?? "unset"}, not ${want.icon}`);
   if (want.displayName && want.displayName !== existing.display_name) {
     diffs.push(`display name is ${existing.display_name ?? "unset"}, not ${want.displayName}`);
@@ -177,7 +177,7 @@ export async function updateProject(
   idOrName: string,
   patch: ProjectPatch,
 ): Promise<Project | null> {
-  // One transaction, so a refused --key leaves --remote/--kind unapplied too.
+
   return asStore(db).txn("edit the project", async (store) => {
     const existing = await getProject(store, idOrName);
     if (!existing) return null;
@@ -225,7 +225,7 @@ export async function renameProject(
       await s.q.update(s.t.project).set({ name: newName }).where(eq(s.t.project.id, project.id));
       return { renamed: true, project: (await getProject(s, project.id))! } as const;
     }
-    // The key is unique: free it on the old row before the new row takes it.
+
     await s.q.update(s.t.project).set({ key: null }).where(eq(s.t.project.id, project.id));
     await s.q.insert(s.t.project).values({
       id: newId,
@@ -241,9 +241,9 @@ export async function renameProject(
       team_name: project.team_name,
     });
     await s.q.update(s.t.item).set({ project_id: newId }).where(eq(s.t.item.project_id, project.id));
-    // The project's secrets follow it (their project_id is a foreign key to the old row).
+
     await s.q.update(s.t.projectSecret).set({ project_id: newId }).where(eq(s.t.projectSecret.project_id, project.id));
-    // `ob focus` keeps the project's id as text, not a foreign key, so it would go stale.
+
     if ((await getConfig(s, "focus_project")) === project.id) await setConfig(s, "focus_project", newId);
     await s.q.delete(s.t.project).where(eq(s.t.project.id, project.id));
     return { renamed: true, project: (await getProject(s, newId))! } as const;
@@ -291,11 +291,11 @@ export async function removeProject(
     if (open > 0 && !opts.force) return { removed: false, reason: "open_items", project, open } as const;
     const detached = (await s.q.select({ id: s.t.item.id }).from(s.t.item).where(eq(s.t.item.project_id, project.id))) as Array<{ id: string }>;
     await s.q.update(s.t.item).set({ project_id: null }).where(eq(s.t.item.project_id, project.id));
-    // A projectless item is OB's (1949): each takes an OB ref, and its old one stays as an alias.
+
     for (const it of detached) await rerefAfterMove(s, it.id, null);
-    // `ob focus` keeps the project's id as text, not a foreign key, so it would point at nothing (OB-1929).
+
     if ((await getConfig(s, "focus_project")) === project.id) await deleteConfig(s, "focus_project");
-    // A removed project's secrets go with it, so a later project of the same name does not inherit them.
+
     await s.q.delete(s.t.projectSecret).where(eq(s.t.projectSecret.project_id, project.id));
     await s.q.delete(s.t.project).where(eq(s.t.project.id, project.id));
     return { removed: true, project } as const;
@@ -328,9 +328,9 @@ function readGitRemote(cwd: string): string | null {
   }
 }
 
-// The repo an ob invocation originates from: the basename of the enclosing git repo root, or "" when
-// cwd is not inside a git repo. Used by `ob add --triage` to auto-capture where a handed-over item came
-// from (issue #56). A worktree reports its own directory name (its checkout root), which is intended.
+
+
+
 export function originRepo(cwd: string): string {
   try {
     const out = execSync("git rev-parse --show-toplevel", {
@@ -361,8 +361,8 @@ export function inferProjectSpec(cwd: string): InferredProject | null {
   if (!remote) return null;
   const info = parseRemote(remote);
   if (!info) return null;
-  // Only the owner's own GitHub org infers a project (OB_GITHUB_OWNER). Unset, nothing is inferred and
-  // `ob add` asks for --project.
+
+
   const owner = process.env.OB_GITHUB_OWNER ?? "";
   if (!owner || info.org !== owner) return null;
   return { name: info.repo, kind: "side", remote: info.url };

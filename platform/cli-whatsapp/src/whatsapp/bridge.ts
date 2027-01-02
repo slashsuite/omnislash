@@ -20,18 +20,18 @@ import type { Store } from "../../../../apps/cli/src/db/store.ts";
 import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 
-// ── ob owns the WhatsApp Go bridge's lifecycle (161) ──────────────────────────────────────────────
-// The bridge is a manual terminal process today — when it's down, `whatsapp send` 404s and ingest
-// stops. This module lets `ob whatsapp bridge start|stop|status` manage it the way `ob web` manages the
-// dashboard: spawn it detached on the port `whatsapp send` already agrees on, keep a pidfile so we can
-// find/stop it, and (via the `whatsapp-bridge` daemon slot, KeepAlive + RunAtLoad) keep it up across
-// reboots + crashes. `start` is idempotent (a live bridge → no-op) so the KeepAlive relaunch is a cheap
-// "ensure running" poll rather than a double-spawn.
-//
-// RE-AUTH IS HITL: on first link and the ~20-day whatsmeow session drop the bridge prints a QR to its
-// LOG — a daemon can't scan it. `status` flags "up but not linked" so the human tails the log + scans.
-//
-// ob never talks to WhatsApp here; it only spawns the local binary + probes localhost `/api/health`.
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Resolved paths + port for the managed bridge, derived from config. */
 export interface BridgeConfig {
@@ -70,21 +70,21 @@ export function parseBridgePort(url: string): number {
   }
 }
 
-// ── one bridge, one log, one pidfile (310) ────────────────────────────────────────────────────────
-// These two paths used to be FIXED per machine, and that made the health verdict readable by any other
-// bridge process on the box. Proven the hard way while building 274: a throwaway bridge started on a
-// different port, with its own store, wrote 30 "Scan this QR code" lines into the shared log and
-// overwrote the shared pidfile with its own pid. `classifyBridgeLog` takes the newest decisive line, so
-// the LIVE, ingesting, healthy bridge reported NOT AUTHENTICATED — the exact false red #119 exists to
-// prevent — and `ob creds check whatsapp` would have raised a rule-11 alert against a working session.
-//
-// The port is the key, because only one process can hold one. Two bridges therefore cannot share a log or
-// a pidfile, and neither can be read as evidence about the other.
-//
-// The LEGACY paths are still read when the per-port ones are absent, and that is not politeness: on the
-// machine this shipped to, a bridge was already running under systemd having written the legacy pidfile
-// and holding an open fd on the legacy log. Without the fallback, the upgrade would have orphaned that
-// process from `stop`/`status` and thrown away the logged-in evidence its verdict rests on.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The fixed data dir every OmniSlash runtime file lives under. */
 function omnislashDataDir(home: string): string {
@@ -124,12 +124,12 @@ export async function bridgeConfig(store: Store, home: string = homedir()): Prom
   };
 }
 
-// ── proxy-free spawn env (180) ────────────────────────────────────────────────────────────────────
-// The `ob`/daemon process runs behind a loopback sandbox proxy (`HTTPS_PROXY=127.0.0.1:NNNNN`). Go's
-// net/http honours `*_PROXY`, so a bridge spawned with `env: process.env` tries to dial
-// `web.whatsapp.com` THROUGH that loopback proxy → "proxyconnect … connection refused" → the bridge
-// gives up and dies. The bridge must reach WhatsApp DIRECTLY (a manual clean-env run connects fine), so
-// we strip every proxy var before spawning it and keep everything else (incl. WHATSAPP_BRIDGE_PORT).
+
+
+
+
+
+
 
 /**
  * A copy of `env` with all proxy configuration removed — the child (Go bridge) then connects directly
@@ -156,7 +156,7 @@ export function bridgeSpawnEnv(env: Record<string, string | undefined>): Record<
   return out;
 }
 
-// ── injectable seams (tests never touch the real process/network/filesystem) ──────────────────────
+
 
 /** Spawn the detached child; returns its pid. Real impl detaches + redirects stdio to the log file. */
 type SpawnFn = (
@@ -236,8 +236,8 @@ function realRunSpawn(
 ): RunHandle {
   mkdirSync(dirname(opts.logPath), { recursive: true });
   const fd = openSync(opts.logPath, "a");
-  // NOT detached: the child is tied to this `ob ... run` process so launchd supervises the real bridge —
-  // we await proc.exited (blocks, like cmdWeb) and forward the stop signal, so crash → run exits → relaunch.
+
+
   const proc = Bun.spawn(cmd, {
     cwd: opts.cwd,
     env: opts.env,
@@ -270,7 +270,7 @@ function realIsAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    // EPERM = the process exists but isn't ours; still "alive".
+
     return (e as NodeJS.ErrnoException)?.code === "EPERM";
   }
 }
@@ -286,14 +286,14 @@ function realReadPidfile(path: string): number | null {
 
 export function realExecPathOf(pid: number): string | null {
   if (!pid || pid <= 0) return null;
-  // Linux first: `/proc/<pid>/exe` is the REAL absolute path, while `ps -o comm=` there prints only the
-  // executable's basename (15 characters at most), which can never equal a full `cfg.bin` - so exec-path
-  // evidence would silently never match on the box the bridge runs on, and every listener the pidfile did
-  // not name would read as foreign (1936).
+
+
+
+
   try {
     return readlinkSync(`/proc/${pid}/exe`);
   } catch {
-    // not Linux, or not ours to read: fall back to ps (macOS prints the full path there)
+
   }
   try {
     const p = Bun.spawnSync(["ps", "-p", String(pid), "-o", "comm="], {
@@ -363,7 +363,7 @@ function realReadLogTail(path: string, bytes = 64 * 1024): string | null {
       try {
         closeSync(fd);
       } catch {
-        // the tail is best-effort evidence; a failed close must not fail the status read
+
       }
     }
   }
@@ -403,15 +403,15 @@ function realPairedDeviceCount(dbPath: string): number | null {
   });
 }
 
-// ── loopback probe must bypass the sandbox proxy (183, sibling of 180) ─────────────────────────────
-// `ob`/the daemon run behind a loopback sandbox proxy (`HTTPS_PROXY=127.0.0.1:NNNNN`, decision #180).
-// Bun's `fetch` (and even node:http) honour `*_PROXY`, so the `/api/health` probe to our OWN bridge on
-// 127.0.0.1 gets routed through that firewall instead of hitting the bridge — the firewall answers 405
-// + an HTML "connection required" page, so `probeHealth`'s `!res.ok` counted a LIVE, connected bridge as
-// "not linked". Loopback must never be proxied, so we make sure the loopback hosts are in `NO_PROXY`
-// (Bun reads it per-request, so setting it at runtime works) before the real probe fetch. Additive +
-// idempotent: we only ADD loopback hosts, never touch/remove existing exemptions, and external fetches
-// (Google/Slack connectors) still go through the proxy untouched.
+
+
+
+
+
+
+
+
+
 
 /** Ensure the loopback hosts are proxy-exempt in `NO_PROXY`/`no_proxy` (idempotent, additive). */
 export function ensureLoopbackNoProxy(env: Record<string, string | undefined> = process.env): void {
@@ -506,9 +506,9 @@ function bridgeLogTail(
   cfg: BridgeConfig,
   d: ReturnType<typeof resolve>,
 ): { tail: string | null; path: string; mtime: string | null } {
-  // The mtime travels WITH the path it belongs to, for the same reason the path travels at all: reporting
-  // the per-port file's age beside a legacy file's line would be a small lie of exactly the kind the
-  // provenance lines exist to avoid (1347).
+
+
+
   const own = d.readLogTail(cfg.logPath);
   if (own !== null) return { tail: own, path: cfg.logPath, mtime: d.logMtime(cfg.logPath) };
   const legacy = d.readLogTail(cfg.legacyLogPath);
@@ -516,16 +516,16 @@ function bridgeLogTail(
   return { tail: null, path: cfg.logPath, mtime: d.logMtime(cfg.logPath) };
 }
 
-// ── a pid match is not a foreign pid (#119, fault A) ──────────────────────────────────────────────
-// The port guard used to call ANY listener on the port "a foreign process", so our OWN bridge - the very
-// process the caller wanted running, pid recorded in our pidfile - was reported as a conflict to go and
-// kill. Two identities have to be checked before that word is used: the pid we recorded at start, and
-// the executable the listener is actually running. Only when NEITHER matches is it foreign.
-//
-// The exec-path comparison carries the same trap the process probe in `spinoff.ts` hit: a
-// RUNNING process reports its PHYSICAL path, so a bridge under `/var/...` reports `/private/var/...` on
-// macOS. Both sides go through realpath (and, as a last resort, a `/private` prefix strip) before they
-// are compared, or an identical binary reads as two different ones.
+
+
+
+
+
+
+
+
+
+
 
 /** Do two paths denote the same file? Compared raw, canonicalised, and `/private`-normalised. */
 export function samePath(a: string, b: string, realpath: (p: string) => string): boolean {
@@ -653,8 +653,8 @@ export function runBridge(cfg: BridgeConfig, deps: BridgeDeps = {}): RunOutcome 
   }
   const occupant = classifyPortOccupant(cfg, deps);
   if (occupant.kind === "ours") {
-    // Nothing is written: a no-op relaunch leaves the running bridge's own state exactly as it found it,
-    // and `start` is still the path that adopts a verified pid into a stale pidfile.
+
+
     return {
       alreadyRunning: true,
       pid: occupant.pid,
@@ -696,8 +696,8 @@ export function stopBridge(cfg: BridgeConfig, deps: BridgeDeps = {}): StopResult
   const d = resolve(deps);
   const occupant = classifyPortOccupant(cfg, deps);
   const pid = ourRunningPid(cfg, d) ?? (occupant.kind === "ours" ? occupant.pid : null);
-  // BOTH pidfiles are cleared (310): leaving the legacy one behind would keep naming a process that is
-  // gone, and `recordedPid` falls back to it — so the next status read would resurrect a dead pid.
+
+
   const forget = () => {
     d.removePidfile(cfg.pidPath);
     d.removePidfile(cfg.legacyPidPath);
@@ -711,31 +711,31 @@ export function stopBridge(cfg: BridgeConfig, deps: BridgeDeps = {}): StopResult
   return { stopped: true, pid };
 }
 
-// ── port-open is not logged-in (#119, fault B) ────────────────────────────────────────────────────
-// A listening socket used to be reported as a healthy bridge. whatsmeow happily listens while its saved
-// session is REJECTED ("invalid use of deleted device" after the account is re-registered on a new
-// phone), so ob said "up", the sync job said "0 new" every minute, and nothing had been ingested for
-// hours. A false healthy is worse than a false red: it sends nobody to look.
-//
-// The bridge exposes NO auth-state endpoint. `/api/health` returns
-// `{"status":"ok"|"disconnected","connected":client.IsConnected(),"timestamp":N}` (whatsapp-bridge
-// main.go) - and `IsConnected()` is the whatsmeow WEBSOCKET TRANSPORT, not `IsLoggedIn()`. So
-// `connected:true` is itself a proxy signal and cannot, on its own, mean authenticated.
-//
-// So the verdict is assembled from the honest signals that exist locally, each recorded in
-// `BridgeStatus.signals` with what it does and does NOT prove:
-//   1. pidfile / port listener       → the process exists. Proves nothing about the session.
-//   2. GET /api/health `connected`   → transport connectivity at probe time. Not login state.
-//   3. the bridge's own log tail     → the DIRECT reading: whatsmeow prints "invalid use of deleted
-//                                      device" / "logged out" / the QR prompt itself. Decisive when
-//                                      present, absent when the log rotated.
-//   4. store/whatsapp.db devices     → a pairing row EXISTS. The deleted-device case keeps that row, so
-//                                      it can never prove the pairing is still valid.
-//   5. store/messages.db newest row  → ingestion WAS live at that timestamp. Silence does not prove
-//                                      logged-out (a quiet night looks identical), so staleness is
-//                                      reported, never used to downgrade the verdict.
-// Everything unresolved lands in "unknown", which is its own answer: never folded into healthy, never
-// into down. Re-pairing is HITL - ob only ever prints the instructions.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The four distinct answers. "unknown" is a real answer, not a synonym for either healthy or down. */
 export type BridgeHealth = "down" | "unauthenticated" | "healthy" | "unknown";
@@ -782,22 +782,22 @@ export interface BridgeStatus {
   remedy: string | null;
 }
 
-// ── a REFUSED client is a cause, not silence (1347) ───────────────────────────────────────────────
-// For 13 days `ob creds check whatsapp` answered UNKNOWN while the log's newest lines named the cause
-// outright: `<failure location="lla" reason="405"/>`, `[Client ERROR] Client outdated (405) connect
-// failure (client version: 2.3000.1040847988)` and `[Client ERROR] please update whatsmeow library`.
-// The classifier knew only the SESSION verdicts, so it read straight past all three and stopped on an
-// OLDER `✓ Connected to WhatsApp!` - a success line, reported as the CURRENT state of a bridge WhatsApp
-// was refusing to accept. WhatsApp had bumped the client version it will accept, our whatsmeow pin had
-// gone stale, and the check's own remedy ("re-link it - stop the bridge, move the store aside, start it,
-// scan the QR") would have thrown away a pairing that was perfectly FINE.
-//
-// Cause and cure are one thing here, and it was MEASURED on 2026-10-18: pin `v0.0.0-20260604205742`
-// (a June build, go.mod line 8) produced exactly that 405 block; `go get go.mau.fi/whatsmeow@latest`
-// (→ v0.0.0-20261017175727) plus a re-run of the bridge build script, the new binary
-// moved over the old one, took /api/health from `connected:false` to `connected:true` and the ingest
-// cursor from 2026-10-05 to 2026-10-17 inside 90 seconds. So this class RECURS whenever WhatsApp bumps
-// the requirement, the remedy is a REBUILD, and re-pairing is the wrong cure.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const CLIENT_OUTDATED = /\bclient outdated\b|please update whatsmeow|reason="405"/i;
 
 /**
@@ -821,24 +821,24 @@ export function classifyBridgeLog(tail: string | null): LogVerdict {
   return "silent";
 }
 
-// ── recency is evidence (1347) ─────────────────────────────────────────────────────────────────────
-// The log has no dates on its auth lines (`22:19:17.097 [Client INFO] ...`), and it is APPENDED across
-// restarts, so a line in it can be older than the process reading it. Two proofs are available without
-// inventing a timestamp, and either one is enough:
-//
-//   1. the log file's own mtime PREDATES the running process - nothing in it was written by this run
-//      (a bridge that starts at all logs within the second; the file is opened in append mode, which
-//      does not touch mtime, so a fresh mtime really does mean a line was written);
-//   2. nothing has been written to it for a whole hour - a live bridge writes socket traffic every ~20s.
-//
-// The distinction that matters: a *success* line ("logged-in") is a claim about NOW and decays, so a
-// stale one is not a report of the current session and must never outvote a disconnected probe. A
-// *refusal* line (405, deleted device) is a property of the code and the stored device, and it stands
-// until something changes them - which is why the 405 diagnosis survives a stale log. That asymmetry is
-// the measured case: the refused bridge's log had not been touched in 13 days.
-//
-// Unknown recency is NOT stale: an unreadable mtime or an unreadable process start must leave the
-// verdict exactly as it was, never manufacture a downgrade.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** How long a log may go unwritten before its lines stop describing the present. */
 const LOG_STALE_WINDOW_MS = 60 * 60 * 1000;
@@ -915,23 +915,23 @@ export async function bridgeStatus(cfg: BridgeConfig, deps: BridgeDeps = {}): Pr
   const minePid = ourRunningPid(cfg, d);
   const occupant = minePid ? null : classifyPortOccupant(cfg, deps);
   const pid = minePid ?? occupant?.pid ?? null;
-  // No "port" arm here: a foreign occupant returns below and its source is set there (1936).
+
   const source: BridgeStatus["source"] = minePid
     ? "pidfile"
     : occupant?.kind === "ours"
       ? "exec-path"
       : null;
-  // A FOREIGN LISTENER IS NOT OUR BRIDGE (1936); it is answered below, before anything is probed.
+
   const foreign = occupant?.kind === "foreign" ? occupant : null;
 
   const lastMessageAt = d.lastMessageAt(cfg.messagesDbPath);
   const pairedDevices = d.pairedDeviceCount(cfg.pairingDbPath);
 
-  // A FOREIGN LISTENER IS NOT OUR BRIDGE (1936), so it gets its own answer, decided before anything is
-  // probed: nothing of ours is running, and no answer that process gives is evidence about our WhatsApp
-  // session - so we do not even ask it, since a `GET /api/health` would carry OUR bridge bearer to a
-  // stranger. The pid is reported because it is what holds the port. Before this, any program on the port
-  // was `running: true`, and a `connected:true` answer from it made the whole status `healthy`.
+
+
+
+
+
   if (foreign) {
     return {
       running: false,
@@ -1009,13 +1009,13 @@ export async function bridgeStatus(cfg: BridgeConfig, deps: BridgeDeps = {}): Pr
     ...ingestSignal(lastMessageAt),
   ];
 
-  // The log is the only DIRECT reading of the session, so it outranks the transport probe in both
-  // directions: a dead pairing is unauthenticated even while the socket reconnects (exactly the #119
-  // case), and an unanswered probe over a healthy log is still only "unknown".
-  //
-  // A 405 is the third direction (1347): the client is refused, so the session cannot be reached at all
-  // and nothing can be ingested - and because a refusal is a fact about the code rather than a claim
-  // about the present, it keeps its verdict even from a log nobody has written to in days (`logIsStale`).
+
+
+
+
+
+
+
   if (log === "client-outdated" || log === "deleted-device" || log === "logged-out" || log === "awaiting-qr") {
     return {
       running: true,
@@ -1071,10 +1071,10 @@ function logSignal(
     ];
   }
   if (verdict === "client-outdated") {
-    // The cause is named in THIS line rather than one of its own, because the machine-only doctor
-    // (`ops/hermes/scripts/whatsapp-bridge.sh`) pushes the first three signals as the body of its alert
-    // and every WhatsApp outage trips the same `probe != connected` trigger: what separates this one is
-    // that the pairing is fine and the CLIENT is too old, so that has to be inside the first three.
+
+
+
+
     const age = stale
       ? ` (that line was written ${writtenAt}, before this run - it is not a report of the current` +
         ` session, but a refused client does not recover by itself)`
@@ -1140,8 +1140,8 @@ function cannotAskRemedy(
  */
 export function bridgeStatusHeadline(s: BridgeStatus): string {
   const at = `:${s.port} (pid ${s.pid})`;
-  // A listener we could not identify is not our bridge (1936), so the honest headline is that ours is
-  // down and something else is holding the port - never "UNKNOWN, a process is up", which read as ours.
+
+
   if (s.health === "unknown" && s.source === "port") {
     return `whatsapp bridge DOWN on :${s.port} - pid ${s.pid} holds the port but is not our bridge`;
   }
@@ -1149,13 +1149,13 @@ export function bridgeStatusHeadline(s: BridgeStatus): string {
     case "down":
       return `whatsapp bridge DOWN on :${s.port}`;
     case "unauthenticated":
-      // The cause, named, whenever the log names one - an "outdated client" is not the re-pairing story.
+
       return s.log === "client-outdated"
         ? `whatsapp bridge NOT AUTHENTICATED on ${at} - WhatsApp refused this bridge's CLIENT as outdated` +
             ` (405 Client outdated); the session itself is fine`
         : `whatsapp bridge NOT AUTHENTICATED on ${at} - running, but nothing can be ingested`;
     case "healthy":
-      // A stale logged-in line cannot earn the word "authenticated": it is not a report of this run.
+
       if (s.log === "logged-in" && !s.logStale) {
         return `whatsapp bridge healthy on ${at} - whatsmeow reports logged in`;
       }
@@ -1228,7 +1228,7 @@ export function readHealthBody(b: Record<string, unknown> | null): HealthProbe {
   const truthy = (v: unknown) => v === true || v === "true";
   const falsy = (v: unknown) => v === false || v === "false";
   const s = typeof b.status === "string" ? b.status.toLowerCase() : "";
-  // The explicit boolean outranks `status`: a `{connected:false,status:"ok"}` must never read connected.
+
   const flags = [b.connected, b.loggedIn, b.logged_in, b.linked];
   if (flags.some(truthy)) return "connected";
   if (flags.some(falsy)) return "disconnected";

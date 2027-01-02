@@ -1,4 +1,4 @@
-// OS-246: a run with no commit past main (OS-211) is announced as "nothing to merge", not as a PR to gate.
+
 import { describe, expect, test } from "bun:test";
 import { readyingNote, type ReadyNoteFacts } from "../../../apps/cli/src/t3/dispatch.ts";
 

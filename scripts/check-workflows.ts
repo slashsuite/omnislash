@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-// Usage: bun scripts/check-workflows.ts <file.yml>...
-//
-// Every job must run on a GitHub-hosted runner: its `runs-on` is a string starting with `ubuntu-`,
-// `macos-` or `windows-`, and holds no expression. A job that calls a reusable workflow (`uses:`)
-// is checked through its `with.runs-on`, if it sets one. Exits 1 naming each job that fails.
+
+
+
+
+
 import { basename } from "node:path";
 
 const HOSTED_PREFIXES = ["ubuntu-", "macos-", "windows-"];

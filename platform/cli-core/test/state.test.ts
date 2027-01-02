@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { runCli, freshDbPath, addProject } from "../../../apps/cli/test/helpers.ts";
 
-// 154/G2: ob-native (side) tickets — a plain `ob add` task has no project → BASIC vocab — must be
-// able to run the review-gate loop chart→start→ready→merged→close, which needed `ready`/`merged`
-// added to the basic status set.
+
+
+
 describe("review-gate statuses on ob-native tickets (154/G2)", () => {
   const status = async (dbPath: string, id: string): Promise<string> =>
     JSON.parse((await runCli(dbPath, ["show", id, "--json"])).out).status;
@@ -18,7 +18,7 @@ describe("review-gate statuses on ob-native tickets (154/G2)", () => {
     expect(await status(dbPath, id)).toBe("in_progress");
 
     const ready = await runCli(dbPath, ["ready", id]);
-    expect(ready.code).toBe(0); // used to throw: BASIC_STATUSES lacked `ready`
+    expect(ready.code).toBe(0);
     expect(await status(dbPath, id)).toBe("ready");
 
     expect((await runCli(dbPath, ["state", id, "merged"])).code).toBe(0);

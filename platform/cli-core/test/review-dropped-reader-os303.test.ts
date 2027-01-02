@@ -1,5 +1,5 @@
-// OS-303: a local models.jsonc `review` leg the profile has no reader for is dropped, and ob says so on stderr
-// (one line per dropped leg) instead of dropping it without a word. The help example runs on the default readers.
+
+
 
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -55,7 +55,7 @@ describe("OS-303: a dropped local review reader", () => {
       const warned = r.err.split("\n").filter((l) => l.includes("review.neon"));
       expect(warned).toEqual([`${modelsFile}: review.neon is ignored: profile 'p' has no 'neon' reader (its readers: opus); add it with 'ob review readers set neon --model <id>'`]);
 
-      // help.ts's example `review readers range 4-6 opus` is accepted on a store with no readers set.
+
       const range = run(["review", "readers", "range", "4-6", "opus"]);
       expect(range.code).toBe(0);
     } finally {

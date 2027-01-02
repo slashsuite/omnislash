@@ -114,7 +114,7 @@ export function installFakeT3(
       const thread = threads.find((t) => t.threadId === threadId);
       if (!thread) throw new T3Error("refused", `t3_thread_read: thread ${threadId} not found`);
       if (opts?.view !== "messages") return { thread, recentRuns: [], items: [], nextPosition: 0, hasMore: false };
-      // The messages view keeps the timeline's own positions, so a page starts after a position, not at an index.
+
       const after = opts.afterPosition ?? -1;
       const rest = (messages.get(threadId) ?? []).filter((m) => m.position > after);
       const items = rest.slice(0, opts.limit ?? 1);

@@ -34,7 +34,7 @@ async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M
     await query("SELECT * FROM snapshot_signature"),
   ];
   const before = await read();
-  // The previous application can still open the database with its shorter journal.
+
   for (const steps of [chain, chain, legacy]) {
     await migrate(steps);
     expect(await read()).toEqual(before);
@@ -100,7 +100,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
             ('${row.issuer}', 'Ab', ${other}, '${person.email}', '${now}', NULL)`)).toThrow(/locked|busy/i);
           return { loser: null };
         }
-        // PostgreSQL can reject the waiter before the winning transaction's caller resumes.
+
         const loser = claim().then(() => null, (error: unknown) => error);
         const deadline = performance.now() + 3000;
         while (performance.now() < deadline) {

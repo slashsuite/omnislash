@@ -18,7 +18,7 @@ export const Route = createFileRoute("/projects/releases/$initiative/$release/sc
 function Scoping() {
   const { register = "readiness", section, owner } = Route.useSearch();
   const navigate = Route.useNavigate();
-  // A fragment on the initial load can arrive before Tabs listens for beforematch.
+
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (hash.startsWith("action-") && document.getElementById(hash)?.closest('[hidden]')) {

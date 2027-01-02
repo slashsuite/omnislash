@@ -1,5 +1,5 @@
-// Two fake ob API servers (home and team) on 127.0.0.1 and a servers file naming them, for the tests of how ob
-// routes each command between the two. Offline by construction: both are real Bun servers bound to loopback.
+
+
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -198,7 +198,7 @@ function fakeServer(label: "home" | "team"): FakeServer {
 				return json(200, { resource: parsed.resource ?? "", ok: true, holder: parsed.holder ?? "someone", expires_at: "2026-12-02T00:00:00Z" });
 			}
 			if (req.method === "GET") return json(200, EMPTY);
-			// A write on one item (`/items/<id>/tags` and the like) answers with that item's id, as emitId reads it.
+
 			const itemWrite = /^\/items\/([^/]+)\//.exec(path);
 			return json(200, { ...EMPTY, ok: true, id: itemWrite ? decodeURIComponent(itemWrite[1]!) : null, ref: null });
 		},
@@ -250,13 +250,13 @@ export function twoServers(): TwoServers {
 	writeFileSync(join(dir, "home.token"), "home-token-value\n", { mode: 0o600 });
 	writeFileSync(join(dir, "team.token"), "team-token-value\n", { mode: 0o600 });
 	process.env.OB_SERVERS_CACHE_FILE = join(dir, "cache", "servers-projects.json");
-	// No machine-wide Access pair unless a test sets one.
+
 	process.env.OMNISLASH_API_ACCESS_FILE = join(dir, "no-such-access.json");
 	delete process.env.OMNISLASH_API_ACCESS_CLIENT_ID;
 	delete process.env.OMNISLASH_API_ACCESS_CLIENT_SECRET;
 	delete process.env.OMNISLASH_API_TOKEN;
 	process.env.OMNISLASH_MEMORY_PATH = join(dir, "MEMORY.md");
-	// A stopped server is refused at once, not retried for 30s.
+
 	process.env.OB_API_RETRY_MS = "0";
 	return {
 		home,

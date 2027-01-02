@@ -18,7 +18,7 @@ export const recordKinds: Partial<Record<Register, string>> = {
 
 const names: Record<string, string> = { scope: "scope item", criterion: "acceptance criterion", signoff: "sign-off condition" };
 
-// Keep the revision that populated the form even if the router refreshes its loader.
+
 export type Draft = { kind: string; answer?: true; open?: boolean; origin: Register; row: Editor["records"][number] | undefined };
 
 export function ScopingEditor({ records, save, reload, register, draft, edit, cancel, addButton, onPending }: Editor & {

@@ -1,5 +1,5 @@
-// `ob deploy smoke record` and the smoke column of `ob deploy status`, in local (sqlite) mode, as an API
-// client against a stubbed transport, and against the real endpoints over a real (embedded) Postgres.
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -138,7 +138,7 @@ describe("ob deploy smoke record (local)", () => {
     const path = freshDbPath();
     const exact = "x".repeat(SMOKE_REPORT_MAX_BYTES);
     expect((await runCli(path, [...smoke(SHA_A, "pass"), "--report-file", reportFile(exact)])).code).toBe(0);
-    // 8193 two-byte characters: under the cap in characters, over it in bytes
+
     const wide = "é".repeat(SMOKE_REPORT_MAX_BYTES / 2 + 1);
     expect((await runCli(path, [...smoke(SHA_A, "pass"), "--report-file", reportFile(wide)])).code).toBe(2);
   });
@@ -174,7 +174,7 @@ describe("ob deploy smoke record (local)", () => {
   });
 });
 
-// ── API client: stubbed transport ────────────────────────────────────────────────────────────────────
+
 
 const BASE = "https://ob.example.test";
 
@@ -221,7 +221,7 @@ describe("ob deploy smoke record (API client)", () => {
   });
 });
 
-// ── SERVER half: the real endpoints over a real (embedded) Postgres ─────────────────────────────────
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 
@@ -267,7 +267,7 @@ describe("POST /deploys/smoke and GET /deploys smoke (real Postgres)", () => {
       expect(pass.body.smoke.result).toBe("pass");
       expect((await call("/deploys")).body.deploys[0].smoke.verified).toBe(true);
 
-      // older at: no-op, the stored pass stands
+
       const older = await call("/deploys/smoke", { target: "live", sha: SHA_A, result: "error", at: T1 });
       expect(older.status).toBe(201);
       expect(older.body.smoke.result).toBe("pass");

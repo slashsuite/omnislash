@@ -25,7 +25,7 @@ function isCliTestTree(rel: string): boolean {
 
 describe("CLI test-file ownership (ob 573)", () => {
   test("every CLI *.test.ts lives in a moon project that has a test task", () => {
-    // moon runs only the projects .moon/workspace.yml lists, so a moon.yml outside it owns nothing.
+
     const workspace = Bun.YAML.parse(readFileSync(join(REPO, ".moon/workspace.yml"), "utf8")) as {
       projects: Record<string, string>;
     };

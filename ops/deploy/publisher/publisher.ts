@@ -65,8 +65,8 @@ function selected(value: unknown, pins: Pins) {
     owner.id === pins.ownerId && owner.login === "slashsuite");
 }
 
-// The directory is pre-provisioned on private, durable Linux storage. Pin its
-// inode across exclusive creation and sync. Even an empty intent is permanent.
+
+
 function reserve(directory: string, key: string, decision: string) {
   check(isAbsolute(directory));
   const dir = openSync(directory, constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -182,7 +182,7 @@ export function publish(operator: Operator, reconcile: () => unknown): "confirme
     const id = validate(fields(send(url, bearer, payload).body));
     return lookup() === id ? "confirmed" : "uncertain";
   } catch {
-    // Transport, signer and storage exceptions may contain private material.
+
     return uncertain ? "uncertain" : "withheld";
   }
 }

@@ -1,9 +1,9 @@
-// OS-290: the command plugin loader.
-//
-// `plugins.json` lists module paths; each module's default export (plugin-api.ts) adds commands to `ob`.
-// Loading is lazy and run() decides when: a core command never imports a plugin. Every problem here is a
-// warning on stderr naming the plugin path, and the plugin, or just the one command, is skipped. Nothing in
-// this file changes an exit code: a command only a broken plugin would have provided is `unknown command`.
+
+
+
+
+
+
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -60,7 +60,7 @@ export function movedCommandHint(
   if (!runsFromCheckout(moduleDir)) {
     return `ob: ${word} is a command plugin now; add its plugin (${rel} in an OmniSlash checkout) to ${file} to use it`;
   }
-  // This file is apps/cli/src/command-plugins.ts, so the repo root is three levels up.
+
   return `ob: ${word} is a command plugin now; add ${join(resolve(moduleDir, "..", "..", ".."), rel)} to ${file} to use it`;
 }
 
@@ -155,7 +155,7 @@ function readPluginList(file: string, warn: (m: string) => void): PluginEntry[] 
   try {
     text = readFileSync(file, "utf8");
   } catch (err) {
-    // No file is the normal case: no plugins, and nothing to say.
+
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     warn(`warning: command plugins file ${file} could not be read (${(err as Error).message}); no command plugins loaded`);
     return [];
@@ -175,7 +175,7 @@ function readPluginList(file: string, warn: (m: string) => void): PluginEntry[] 
   const entries: PluginEntry[] = [];
   list.forEach((raw: unknown, i) => {
     const skip = (why: string) => warn(`warning: command plugins file ${file}: plugins[${i}] ${why}; skipped`);
-    // A relative path is read against the file's own directory, never the caller's cwd.
+
     if (typeof raw === "string") {
       entries.push({ path: resolve(dirname(file), raw) });
       return;

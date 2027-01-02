@@ -1,11 +1,11 @@
-// OB-2288: two acquirers racing for a one-slot lease. Exactly one holds it, the other is denied.
-//
-// TK-8 saw two `ob lease run cpu:browser` runs started together both take the slot. The cause was
-// acquireLease reading the row and then upserting it under READ COMMITTED with no row lock: two
-// acquirers that both read the row absent or expired both passed the check, and the second upsert
-// overwrote the first. Each round here starts two acquirers at once on two separate Postgres
-// connections (the pg harness, a real local cluster over a unix socket; no network, no live database),
-// so the second statement genuinely runs while the first transaction is open.
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -132,7 +132,7 @@ describe("OB-2288: concurrent lease acquire on Postgres", () => {
       withTwoPgStores(async (a, b) => {
         const { bad, aLost } = await raceSet(a, b, "pg");
         expect(bad).toEqual([]);
-        // Both racers must win some rounds, or the race was never run.
+
         expect(aLost).toBeGreaterThan(0);
         expect(aLost).toBeLessThan(ROUNDS);
       }),

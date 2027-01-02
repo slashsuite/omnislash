@@ -1,9 +1,9 @@
-// OS-337: `ob list --open` leaves out decided decisions (accepted, superseded): they are records, not work.
-// `--decisions` widens --open to show them again. A draft decision is still open and still listed.
-//
-// The local half runs `ob list` on a throwaway SQLite store. The API half sends the CLI's own request through
-// `createObApi` on a leased local Postgres (no network, no live database), so the `decisions` query param is
-// proven end to end: client handler -> querystring -> server parse -> queryItems.
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -41,11 +41,11 @@ async function ids(run: Run, args: string[]): Promise<string[]> {
 
 /** The four answers every engine and transport must give. */
 async function expectOpenList(run: Run, s: Seeded): Promise<void> {
-  // Default: the task and the draft decision; the decided ones are records, not open work.
+
   expect(await ids(run, ["list", "--open"])).toEqual([s.task, s.draft]);
-  // --decisions widens --open to show the decided ones again.
+
   expect(await ids(run, ["list", "--open", "--decisions"])).toEqual([s.task, s.draft, s.accepted, s.superseded]);
-  // Without --open every status is listed already, so --decisions changes nothing.
+
   const all = [s.task, s.draft, s.accepted, s.superseded];
   expect(await ids(run, ["list"])).toEqual(all);
   expect(await ids(run, ["list", "--decisions"])).toEqual(all);
@@ -99,7 +99,7 @@ describe("OS-337 over the API", () => {
       const seeded = await seed(store);
       await expectOpenList((args) => runCli(freshDbPath(), args, { api: { base: BASE, token: TOKEN, transport } }), seeded);
       const urls = calls.map((c) => new URL(c.url));
-      // The plain --open request carries no decisions param; the widened one carries decisions=true.
+
       expect(urls[0]!.searchParams.get("open")).toBe("true");
       expect(urls[0]!.searchParams.has("decisions")).toBe(false);
       expect(urls[1]!.searchParams.get("open")).toBe("true");

@@ -71,7 +71,7 @@ export async function sendPendingMail(
     if (!taken.length) continue;
 
     const failure = await deliver(mailer, { ...content, to: row.to_email }, Math.min(timeoutMs, 60_000));
-    // A cancelled request can still complete. Leave its claim in place until expiry.
+
     await store.q.update(t).set(failure ? {
       attempts: sql`${t.attempts} + 1`, last_error: failure.label,
       ...(failure.timedOut ? {} : { claimed_at: null, claim_token: null }),

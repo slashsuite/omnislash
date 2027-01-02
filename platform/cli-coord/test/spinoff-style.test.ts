@@ -167,7 +167,7 @@ describe("buildStyleReport & renderStyleReport", () => {
 
   test("computes exact counts, medians, means, percent deltas, complexity bands, and verdicts", () => {
     const rows: StyleSource[] = [
-      // caveman-ultra (3 rows: bands 1-3, 4-6 via tier fallback, 7-10)
+
       makeStyleRow({
         output_style: "caveman-ultra",
         output_tokens: 100,
@@ -185,7 +185,7 @@ describe("buildStyleReport & renderStyleReport", () => {
         cache_read_tokens: 4000,
         total_tokens: 6300,
         complexity: null,
-        tier: "medium", // complexityOf(null, "medium") = 5 -> band 4-6
+        tier: "medium",
         verdict: "needs-human",
       }),
       makeStyleRow({
@@ -198,7 +198,7 @@ describe("buildStyleReport & renderStyleReport", () => {
         tier: "complex",
         verdict: "landable",
       }),
-      // normal (2 rows -> even median!)
+
       makeStyleRow({
         output_style: "normal",
         output_tokens: 200,
@@ -219,7 +219,7 @@ describe("buildStyleReport & renderStyleReport", () => {
         tier: "complex",
         verdict: "partial",
       }),
-      // Excluded rows: not merged, or null style
+
       makeStyleRow({ status: "launched", output_style: "caveman-ultra", output_tokens: 99999 }),
       makeStyleRow({ status: "failed", output_style: "normal", output_tokens: 99999 }),
       makeStyleRow({ status: "merged", output_style: null, output_tokens: 99999 }),
@@ -228,28 +228,28 @@ describe("buildStyleReport & renderStyleReport", () => {
     const report = buildStyleReport(rows, null);
     expect(report.total).toBe(5);
 
-    // caveman-ultra: output [100, 300, 500] -> median 300, mean 300
-    // normal: output [200, 600] -> median 400, mean 400
-    // delta: (300 - 400) / 400 = -25%
+
+
+
     expect(report.arms["caveman-ultra"].count).toBe(3);
     expect(report.arms.normal.count).toBe(2);
     expect(report.arms["caveman-ultra"].tokens.output_tokens).toEqual({ n: 3, median: 300, mean: 300 });
     expect(report.arms.normal.tokens.output_tokens).toEqual({ n: 2, median: 400, mean: 400 });
     expect(report.delta.output_tokens).toEqual({ median_pct: -25, mean_pct: -25 });
 
-    // input_tokens: caveman [1000, 2000, 3000] med 2000 mean 2000; normal [1000, 3000] med 2000 mean 2000 -> 0%
+
     expect(report.delta.input_tokens).toEqual({ median_pct: 0, mean_pct: 0 });
     expect(report.delta.cache_read_tokens).toEqual({ median_pct: 0, mean_pct: 0 });
 
-    // total_tokens: caveman [3100, 6300, 9500] med 6300 mean 6300; normal [3200, 9600] med 6400 mean 6400
-    // delta: (6300 - 6400) / 6400 = -1.5625 -> -1.6%
+
+
     expect(report.delta.total_tokens).toEqual({ median_pct: -1.6, mean_pct: -1.6 });
 
-    // Verdicts
+
     expect(report.arms["caveman-ultra"].verdicts).toEqual({ landable: 2, "needs-human": 1, blocked: 0, partial: 0, unknown: 0 });
     expect(report.arms.normal.verdicts).toEqual({ landable: 0, "needs-human": 0, blocked: 1, partial: 1, unknown: 0 });
 
-    // Bands
+
     const byBand = Object.fromEntries(report.bands.map((b) => [b.band, b]));
     expect(byBand["1-3"]!.arms["caveman-ultra"].count).toBe(1);
     expect(byBand["1-3"]!.arms.normal.count).toBe(1);

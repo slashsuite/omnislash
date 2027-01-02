@@ -47,7 +47,7 @@ test("Postgres rolls back blocked smoke sign-in before revocation can finish", a
         await revokeSmokeSession(store, token);
       });
     } finally {
-      // Drain any orphaned query before checking for a late commit.
+
       await store.close();
     }
     expect(await lease.sql`select 1 from signin_session`).toHaveLength(0);

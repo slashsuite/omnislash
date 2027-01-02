@@ -1,41 +1,41 @@
-// ob 324 (Postgres migration, phase 4): the store seam the non-CLI consumers open the database through.
-//
-// WHY THIS EXISTS, AND WHY IT IS NOT A HARDCODED SWITCH TO POSTGRES.
-//
-// Map decision 3: SQLite stays authoritative until the cutover window. So the engine is chosen by
-// CONFIGURATION, the SQLite path keeps working unchanged, and the cutover is one setting going forward
-// and the SAME setting going back. A revert must not need a code change, because a revert happens at the
-// moment nobody wants to be writing code.
-//
-//   OMNISLASH_STORE=postgres   the DEFAULT since ob 337j, and what an unset variable now means. Needs a
-//                            connection URL, see resolvePgUrl below.
-//   OMNISLASH_STORE=sqlite     the escape hatch, and what the test suites run on (they set it in their
-//                            preloads rather than inheriting it, so a test is never one env var away
-//                            from a live cluster).
-//
-// The default flipped in ob 337j, AFTER the cutover, and for a reason that is not tidiness: Postgres now
-// holds the data, the SQLite file is a frozen copy nothing writes, and ~/.zshrc is not writable on this
-// machine -- so a default of sqlite meant every fresh shell silently answering from a stale database.
-// Configuration was the right home for the choice while both stores were live; it is the wrong home for
-// it once one of them is a fossil.
-//
-// The connection URL cannot live in `ob secret` -- the secret store is a table INSIDE the database being
-// migrated, so reading it would require the connection it is meant to provide. Map phase 0 records that
-// circularity and its answer: a token file outside the repo, chmod 600, exactly like ~/.google_token.
-//
-// WHY ONE CODE PATH RATHER THAN TWO.
-//
-// ob 321 built the Postgres schema with export names and column keys IDENTICAL to the SQLite modules.
-// That makes a single set of query-builder calls valid against both dialects, so consumers are written
-// once. `q` and `t` are therefore TYPED against the SQLite modules and, in postgres mode, hold the
-// pg-core equivalents at runtime. That is a deliberate, narrow lie and it is checked rather than trusted:
-// test/pg-store-324.test.ts asserts the two barrels expose the same table names and the same column keys,
-// so the day they diverge is the day the test fails rather than the day a query does.
-//
-// The one thing the shared path may NOT use is `.all()` / `.get()` / `.run()`. Those are the SQLite
-// dialect's synchronous terminators and do not exist on pg-core, where a builder is awaited instead.
-// Awaiting works on BOTH (drizzle's bun-sqlite builders are thenable and resolve to the same row arrays),
-// so every ported consumer awaits, and test/pg-store-324.test.ts fails if a terminator comes back.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
@@ -49,9 +49,9 @@ import { orm, unionAll as unionAllSqlite } from "./orm.ts";
 import { withBusyRetryAsync } from "./busy.ts";
 import { timeoutFromEnv, withDeadline } from "../deadline.ts";
 
-// ob 337 moved these three into store-kind.ts so db.ts's two-live-stores guard can ask the same question
-// from the same place without a cycle (store.ts imports db.ts). They are re-exported here because this is
-// where every consumer already imports them from, and one setting must have exactly one parser.
+
+
+
 export { resolveStoreKind, STORE_ENV, SQLITE_ESCAPE_HATCH, type StoreKind } from "./store-kind.ts";
 import { resolveStoreKind, SQLITE_ESCAPE_HATCH, type StoreKind } from "./store-kind.ts";
 
@@ -283,7 +283,7 @@ function warnLoosePgUrlFileMode(path: string): void {
 			`warning: ${path} is mode 0${mode.toString(8)} and holds the Postgres password; expected 0${PG_URL_FILE_MODE.toString(8)}. fix: chmod 0${PG_URL_FILE_MODE.toString(8)} ${path}\n`,
 		);
 	} catch {
-		// unreadable metadata is not this function's problem; the read below will report it properly
+
 	}
 }
 
@@ -419,8 +419,8 @@ export function createPostgresSqlClient<T extends { end(): Promise<void> }>(
 	return new SQL({ ...connection, ...options } as unknown as string);
 }
 
-// An HTTP request on the same handle must not join another request's open transaction.
-// The database still arbitrates writers on other connections with BEGIN IMMEDIATE.
+
+
 const sqliteContext = new AsyncLocalStorage<symbol>();
 const sqliteOwner = new WeakMap<Database, symbol>();
 
@@ -434,11 +434,11 @@ function sqliteStore(db: Database): Store {
 		bool: (value) => encodeBool("sqlite", value),
 		json: (value) => encodeJson("sqlite", value),
 		txn(what, body) {
-			// Nested calls join the transaction already open rather than issuing a second BEGIN, which
-			// sqlite rejects outright ("cannot start a transaction within a transaction"). A ported
-			// function that both writes in its own transaction and is called from inside another one is
-			// the normal case (createItem calls addTags), so this is the difference between composable
-			// and not.
+
+
+
+
+
 			if (db.inTransaction && (!sqliteOwner.has(db) || sqliteOwner.get(db) === sqliteContext.getStore())) return body(store);
 			return withBusyRetryAsync(what, async () => {
 				if (db.inTransaction) throw new Error("database is locked by a concurrent request");
@@ -450,8 +450,8 @@ function sqliteStore(db: Database): Store {
 					db.exec("COMMIT");
 					return result;
 				} catch (err) {
-					// Best-effort: if the transaction is already gone the original error is the one worth
-					// reporting, and a throw from the rollback would replace it with a worse one.
+
+
 					try {
 						if (db.inTransaction) db.exec("ROLLBACK");
 					} catch {}
@@ -475,8 +475,8 @@ async function postgresStore(
 	idleTimeout?: number,
 ): Promise<Store> {
 	const callTimeoutMs = timeoutFromEnv("OMNISLASH_STORE_TIMEOUT_MS", PG_STORE_CALL_TIMEOUT_MS);
-	// Imported lazily and only on this branch: a sqlite process must never pay for, or fail on, a
-	// Postgres driver it is not using. Bun's built-in SQL client is the driver, so this adds no dependency.
+
+
 	const { SQL } = await import("bun");
 	const { drizzle } = await import("drizzle-orm/bun-sql");
 	const pgSchema = await import("./pg/schema.ts");
@@ -496,8 +496,8 @@ async function postgresStore(
 		bool: (value) => encodeBool("postgres", value),
 		json: (value) => encodeJson("postgres", value),
 		txn(what, body) {
-			// Postgres has real nested transactions via savepoints and drizzle issues them, so unlike the
-			// sqlite branch this needs no re-entrancy special case.
+
+
 			return withDeadline(`store txn '${what}'`, callTimeoutMs, () =>
 				withBusyRetryAsync(what, () =>
 					(query as unknown as { transaction: (cb: (tx: unknown) => Promise<unknown>) => Promise<unknown> })
@@ -515,8 +515,8 @@ async function postgresStore(
 			await client.end();
 		},
 	});
-	// The narrow, checked cast this file's header documents: identical names and column keys (ob 321),
-	// asserted by test/pg-store-324.test.ts.
+
+
 	return bind(q as unknown as StoreQuery);
 }
 
@@ -578,10 +578,10 @@ export async function openStore(opts: OpenStoreOptions = {}): Promise<Store> {
 		);
 	}
 	const { kind: _kind, path, url: _url, migrate: _migrate, idleTimeout: _idle, connection: _conn, ...openOpts } = opts;
-	// deliberateSqlite: this branch is only reached when sqlite is what was asked for -- either the
-	// configured engine or an explicit opts.kind (the migration tooling, which must be able to read the
-	// SQLite source while OMNISLASH_STORE already says postgres). 337's guard is for the callers that did
-	// NOT choose; this one did.
+
+
+
+
 	return sqliteStore(openDb(resolveDbPath(path), { ...openOpts, deliberateSqlite: true }));
 }
 
@@ -604,10 +604,10 @@ export async function resetStore(): Promise<void> {
 	if (current) await (await current).close();
 }
 
-// 337: the ported-command registry and the stand-in handle live in servable.ts for the same reason
-// store-kind.ts exists -- db.ts's guard names the servable commands in its refusal, and db.ts cannot
-// import this file (store.ts imports db.ts). They are re-exported here because this is the seam every
-// consumer already imports from.
+
+
+
+
 export {
 	POSTGRES_SERVABLE_COMMANDS,
 	isPostgresServable,

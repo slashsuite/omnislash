@@ -1,17 +1,17 @@
-// ob 1515 — every status change takes a note, and the trail is readable back.
-//
-// What is pinned here, in the order the ticket asks for it:
-//
-//   * every listed command ACCEPTS --note/-m (a close, a reopen, a block that only has --note, an
-//     unblock, a start/ready through `state`);
-//   * the note is STORED with who/when/from→to, and `ob show` prints it;
-//   * a transition with NO note is still recorded (from → to, no text) — the trail is about the move,
-//     not only about the explanation;
-//   * it round-trips over the API, and an older host — one that reads only the fields it knows — neither
-//     fails on the note nor is required to have recorded it.
-//
-// The store is the ordinary `event` table (source `ob`, type `transition`), so this also pins that the
-// trail survives a second process reading the same file, which is what `ob show` after `ob close` is.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,7 +46,7 @@ afterEach(() => {
       rmSync(`${p}-wal`, { force: true });
       rmSync(`${p}-shm`, { force: true });
     } catch {
-      // A test that never opened the file leaves nothing to remove.
+
     }
   }
 });
@@ -57,7 +57,7 @@ describe("the decision trail (1515)", () => {
     const id = await createItem(db, { type: "task", title: "notes on transitions" });
 
     await startItem(db, id, { note: "picking it up", actor: "1515" });
-    await closeItem(db, id); // no note
+    await closeItem(db, id);
     await reopenItem(db, id, { note: "reopened: the fix missed the API path", actor: "human" });
 
     const trail = await decisionsForItem(db, id);
@@ -66,7 +66,7 @@ describe("the decision trail (1515)", () => {
     const [reopen, closed, started] = trail;
     expect(reopen!.note).toBe("reopened: the fix missed the API path");
     expect(reopen!.who).toBe("human");
-    // The no-note close is still a record: the transition happened and the trail says so.
+
     expect(closed!.note).toBeNull();
     expect(closed!.who).toBe("human");
     expect(started!.who).toBe("1515");
@@ -79,7 +79,7 @@ describe("the decision trail (1515)", () => {
     const db = freshDb();
     const id = await createItem(db, { type: "task", title: "blocked" });
 
-    // No note given: the block's own reason is what the transition is about.
+
     await blockItem(db, id, "waiting on the schema", null);
     await unblockItem(db, id, { note: "schema landed" });
 
@@ -124,7 +124,7 @@ describe("the commands take the flag (1515)", () => {
     expect(shown.out).toContain("Decisions:");
     expect(shown.out).toContain("shipped");
     expect(shown.out).toContain("open → in_progress");
-    // Six moves, and every one is listed — note or not.
+
     const lines = shown.out.split("\n").filter((l) => /· .+ · .+ → /.test(l));
     expect(lines.length).toBe(6);
 
@@ -174,7 +174,7 @@ describe("the commands take the flag (1515)", () => {
     const db = freshDb();
     const id = await createItem(db, { type: "task", title: "idempotent close" });
     await closeItem(db, id, { note: "shipped" });
-    // `ob close` is safe to re-run; it must not turn that into a second, fake decision.
+
     await closeItem(db, id, { note: "second close" });
     const trail = await decisionsForItem(db, id);
     expect(trail).toHaveLength(1);
@@ -220,7 +220,7 @@ describe("spinoff rows (1515)", () => {
     const db = freshDb();
     const id = await createItem(db, { type: "task", title: "stamped" });
     const { row } = await enqueueSpinoff(db, input());
-    // OB-1920: a launch stamp needs a claimed row, as every drain makes; the claim itself writes no trail row.
+
     await claimSpinoffRow(db, row.id);
     await stampSpinoff(db, { id: row.id, outcome: "launched", worktree: "/tmp/wt", decision: { actor: "drain" } });
 
@@ -246,7 +246,7 @@ describe("spinoff rows (1515)", () => {
       expect(argv).toContain("--holder");
       expect(argv).toContain("drain");
     }
-    // A stamp that names its own decision wins over the sweep's.
+
     await steps.stamp({ id: 9, outcome: "failed", decision: { note: "launch failed" } });
     expect(written[2]).toContain("launch failed");
     expect(written[2]).not.toContain("drained after the gate");
@@ -257,7 +257,7 @@ describe("spinoff rows (1515)", () => {
     expect(landArgv(636, usage, { note: "merged on main", actor: "architect-acme" })).toContain("--note");
     expect(landArgv(636, usage, { note: "merged on main", actor: "architect-acme" })).toContain("merged on main");
     expect(landArgv(636, usage, { note: "merged on main", actor: "architect-acme" })).toContain("architect-acme");
-    // No decision at all is still a valid land argv: the note is never a precondition.
+
     expect(landArgv(636, usage)).not.toContain("--note");
   });
 });
@@ -291,7 +291,7 @@ describe("over the API (1515)", () => {
     }
   }
 
-  // OB-1825: the same three ways in, over the wire, against the real handlers and a real store.
+
   const GO_SHEET = {
     does: "Adds a gate.",
     files: ["a.ts"],
@@ -307,8 +307,8 @@ describe("over the API (1515)", () => {
       store: async () => store,
       token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
     });
-    // The real client against the real server. Only the socket and this machine's checkout map are faked:
-    // a path does not cross the wire (217), so the client needs a slug for the repo.
+
+
     const wire: ApiTransport = async (req: ApiRequest) => {
       if (req.url.endsWith("/spinoffs/config")) {
         return { status: 200, body: JSON.stringify({ config: { repo_checkouts: { acme: repo }, launcher: "t3", launcher_by_repo: {}, engine: "claude" } }) };
@@ -383,7 +383,7 @@ describe("over the API (1515)", () => {
         spinoff_row: null,
       });
 
-      // `ob show` from another machine renders the same section.
+
       expect(renderItemDetail(detail.body.item, "human")).toContain("Decisions:");
       expect(renderItemDetail(detail.body.item, "human")).toContain("gated: tests x2");
 
@@ -424,34 +424,34 @@ describe("over the API (1515)", () => {
   test("an older host neither fails on the note nor is required to have recorded it", async () => {
     await withApi(async ({ store, call }) => {
       const id = await createItem(store, { type: "task", title: "old host" });
-      // An old host read `github` and nothing else: the extra keys are ordinary JSON to it, so a client
-      // that sends them is not asking the host to understand them. The move still happens.
+
+
       const old = await call(`/items/${id}/close`, { body: { github: false } });
       expect(old.status).toBe(200);
       const detail = await call(`/items/${id}`);
       expect(detail.body.item.decisions).toHaveLength(1);
       expect(detail.body.item.decisions[0].note).toBeNull();
 
-      // And the other direction: a field this build has never heard of is ignored, not refused.
+
       await call(`/items/${id}/reopen`, { body: { note: "back", a_field_from_the_future: true } });
       const after = await call(`/items/${id}`);
       expect(after.body.item.decisions[0].note).toBe("back");
 
-      // An old host's detail payload has no `decisions` at all: `ob show` prints no section, never fails.
+
       const { decisions: _dropped, ...oldDetail } = detail.body.item;
       const rendered = renderItemDetail(oldDetail as typeof detail.body.item, "human");
       expect(rendered).not.toContain("Decisions:");
       expect(rendered).toContain("old host");
     });
 
-    // A client sending `--note` to a host that ignores it: the canned answer has no decision in it, and
-    // the close still succeeds — the note is a remark on the move, never a precondition for it.
+
+
     const calls: ApiRequest[] = [];
     const bodies: Array<Record<string, unknown>> = [];
     const transport: ApiTransport = async (req) => {
       calls.push(req);
       bodies.push(req.body ? (JSON.parse(req.body) as Record<string, unknown>) : {});
-      // An old host's answers, verbatim: a close with no decision in it, and no rows to serve.
+
       const path = req.url.slice((BASE + OB_API_PREFIX).length);
       if (path === "/spinoffs/serving") return { status: 200, body: JSON.stringify({ spinoffs: [] }) };
       return { status: 200, body: JSON.stringify({ id: "42", status: "done", issue: null, issue_error: null }) };

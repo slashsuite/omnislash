@@ -8,7 +8,7 @@ import { enqueueSpinoff, type EnqueueInput } from "../src/commands/spinoff.ts";
 import { buildMix, parseSince, redispatchedHigher, type MixSource } from "../src/spinoff-mix.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 
-// 1550: `ob spinoff mix` reads the dispatch mix. Nothing is stored; a missing stamp is said, never invented.
+
 
 const row = (id: number, over: Partial<MixSource> = {}): MixSource => ({
   id,
@@ -55,10 +55,10 @@ describe("redispatchedHigher", () => {
       row(7, { ticket_ref: "v", repo: "acme", tier: null }),
     ];
     const re = redispatchedHigher(rows);
-    expect(re.has(1)).toBe(true); // the acme retry escalated…
-    expect(re.has(2)).toBe(false); // …the other repo's ticket did not
-    expect(re.has(4)).toBe(false); // an unstamped tier cannot be compared…
-    expect(re.has(6)).toBe(false); // …and an unstamped retry proves no escalation
+    expect(re.has(1)).toBe(true);
+    expect(re.has(2)).toBe(false);
+    expect(re.has(4)).toBe(false);
+    expect(re.has(6)).toBe(false);
   });
 });
 
@@ -82,7 +82,7 @@ describe("buildMix", () => {
   test("an unstamped tier or model is its own bucket and a note, not a guess", () => {
     const r = buildMix([row(1, { tier: null, model: null, status: "pending" }), row(2)], new Map(), null);
     expect(r.unstamped_tier).toBe(1);
-    // The share is over the rated row, so the unstamped row cannot drag the percentage down.
+
     expect(r.rated).toBe(1);
     expect(r.tiers.find((t) => t.tier === "medium")!).toMatchObject({ count: 1, pct: 100 });
     expect(r.models.find((m) => m.model === null)!.count).toBe(1);
@@ -177,7 +177,7 @@ describe("ob spinoff mix (CLI)", () => {
     const after = openDb(dbPath);
     const n = (after.query("SELECT count(*) AS n FROM spinoff").get() as { n: number }).n;
     after.close();
-    expect(n).toBe(2); // read-only is the ticket's AC; this is the one executable check of it
+    expect(n).toBe(2);
   });
 });
 

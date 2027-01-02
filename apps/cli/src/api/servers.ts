@@ -1,15 +1,15 @@
-// What `ob` does when it talks to two servers: a home server that holds this user's own projects and machine-wide
-// state, and a team server that holds a shared team's projects.
-//
-// The servers file (`~/.config/ob/servers.jsonc`) names them. With `OMNISLASH_API` set, or no servers file, there is
-// one server exactly as before and nothing here runs. With the file, every routed command is sent to ONE of the two,
-// chosen here before its handler runs: a ref goes to the server whose `GET /projects` lists its key, a `--project`
-// to the server that lists that project, and machine-wide state (the night lock, the flake holds, secrets, cpu and port leases) to
-// home. Handlers never choose; they get the chosen client.
-//
-// There is one fallback and only one: a ref whose key names one server and which that server does not know (a 404)
-// is asked of the other, because a moved item keeps its old ref as an alias. That lookup is a read, made before any
-// write. An unreachable server is an error, never a reason to ask the other one.
+
+
+
+
+
+
+
+
+
+
+
+
 import { isIntakeCommand, isRequestRef } from "../request-ref.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -249,7 +249,7 @@ export class Servers {
 		const client = new ApiClient({
 			base: entry.url,
 			token: readApiTokenFile(entry.tokenFile),
-			// Home keeps the machine-wide Access pair when it names none; a team server never gets that pair.
+
 			access: entry.accessFile ? readAccessFile(entry.accessFile, label) : label === "home" ? undefined : null,
 			transport: this.seams.transport,
 			download: this.seams.download,
@@ -260,7 +260,7 @@ export class Servers {
 		return client;
 	}
 
-	// --- the project map ----------------------------------------------------------------------------
+
 
 	private readCache(): Record<ServerLabel, MapProject[]> | null {
 		const path = serversCachePath();
@@ -269,7 +269,7 @@ export class Servers {
 			const raw = JSON.parse(readFileSync(path, "utf8")) as ProjectMapCache;
 			const out: Record<ServerLabel, MapProject[]> = { home: [], team: [] };
 			for (const label of LABELS) {
-				// A cache written for other servers (the file changed) is no cache at all.
+
 				if ((raw.urls?.[label] ?? null) !== (this.config[label]?.url ?? null)) return null;
 				const list: unknown = raw.projects?.[label] ?? [];
 				if (!Array.isArray(list) || !list.every(isMapProject)) return null;
@@ -294,7 +294,7 @@ export class Servers {
 			writeFileSync(tmp, `${JSON.stringify(body)}\n`);
 			renameSync(tmp, path);
 		} catch {
-			// A cache that cannot be written costs a fetch next time, nothing more.
+
 		}
 	}
 
@@ -345,7 +345,7 @@ export class Servers {
 			failed = fetched.failed;
 			this.map = fetched.map;
 			this.mapFresh = true;
-			// A failed server's half is empty here, so it never matches, and a half map is never cached.
+
 			if (Object.keys(failed).length === 0) this.writeCache(fetched.map);
 			hits = this.found(spec);
 		}
@@ -375,7 +375,7 @@ export class Servers {
 		if (labels.length === 1) return labels[0]!;
 		const key = KEY_REF.exec(ref);
 		if (key) {
-			// An item with no project carries the default key, which no project lists: it is home's.
+
 			const primary = key[1]!.toUpperCase() === DEFAULT_KEY ? this.defaultLabel() : await this.serverForProject(key[1]!);
 			const other: ServerLabel = primary === "home" ? "team" : "home";
 			try {
@@ -390,7 +390,7 @@ export class Servers {
 			} catch (err) {
 				if (!isNotFound(err)) throw err;
 			}
-			// Neither knows it: the key's own server answers, with its own 404.
+
 			return primary;
 		}
 		if (BARE_NUMBER.test(ref)) {
@@ -419,7 +419,7 @@ export class Servers {
 	}
 }
 
-// --- the routing table ------------------------------------------------------------------------------
+
 
 /**
  * How each routed command picks its server.
@@ -467,14 +467,14 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	search: "flag",
 	status: "merge",
 	agent: "ref",
-	// The registry of this machine's agents, its role threads and their inboxes are the user's, so they are home's.
+
 	agents: "home",
 	inflight: "merge",
 	lease: "lease",
 	ports: "home",
 	secret: "home",
 	creds: "home",
-	// A project's secrets live on the server that holds the project.
+
 	env: "project",
 	cloudflare: "flag",
 	config: "project",
@@ -606,7 +606,7 @@ function refOf(command: string, args: string[], flags: Flags): string | undefine
 	if (command === "agent") {
 		const sub = args[0];
 		const id = flagString(flags, "ticket") ?? flagString(flags, "id") ?? (sub === "heartbeat" || sub === "done" ? args[1] : undefined);
-		// A builder id is the lowercase ref in a repo outside ob, and a branch name in ob's own.
+
 		return isKeyRef(id) ? id.toUpperCase() : undefined;
 	}
 	if (command === "spinoff") {

@@ -1,16 +1,16 @@
-// ob 337 pass 2 — config.ts, project.ts and tracker-link.ts, run against BOTH engines and compared.
-//
-// Companion to pg-items-337.test.ts, and for the same reason: every failure mode this phase risks is
-// SILENT. A config row that comes back undefined instead of null, a project list that orders NULLs to
-// the other end, a link row read through a join that resolves on one engine and not the other -- none of
-// those throw, so "it did not throw on Postgres" proves nothing. Only running the same sequence on both
-// engines and diffing the RESULTS does.
-//
-// The sequence is what the newly servable commands actually do: `ob config`, `ob focus`, `ob project`,
-// and the link half of `ob show` / `ob close` (`ob issue link` / `ob issue unlink`).
-//
-// It uses the ob 325 harness, so the Postgres side is a real local cluster over a unix socket: no
-// network, no live database, nothing to configure.
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,12 +37,12 @@ const PG_BUDGET = spawnBudget(3);
 async function exercise(store: Store): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
 
-  // --- `ob config` ---------------------------------------------------------------------------------
+
   out.missingConfig = await getConfig(store, "never_set");
   await setConfig(store, "focus_project", "acme");
   await setConfig(store, "wayfinder_repo", "owner/acme");
-  // The upsert path: the same key written twice must UPDATE, not raise a unique violation and not
-  // duplicate. `excluded.value` is the shared spelling, so this is the assertion that it is shared.
+
+
   await setConfig(store, "focus_project", "side-app");
   await setConfig(store, "focus_project", "acme");
   out.focus = await getFocusProject(store);
@@ -54,30 +54,30 @@ async function exercise(store: Store): Promise<Record<string, unknown>> {
   out.afterDelete = (await allConfig(store)).map((r) => r.key);
   out.deletedIsNull = await getConfig(store, "zzz_last");
 
-  // --- settings precedence (row, then DEFAULTS, then "") -------------------------------------------
+
   out.settingFromRow = await settingFor(store, "wayfinder_repo");
   out.settingFromDefault = await settingFor(store, "branch_age_days");
   out.settingNum = await settingNumFor(store, "branch_age_days");
   out.settingNumType = typeof (await settingNumFor(store, "branch_age_days"));
   out.settingAbsent = await settingFor(store, "never_set");
 
-  // --- `ob project` --------------------------------------------------------------------------------
+
   out.missingProject = await getProject(store, "nope");
   const acme = await registerTestProject(store, { name: "acme", kind: "side" });
   const sideApp = await registerTestProject(store, { name: "Side App", kind: "side", remote: null });
   const chores = await registerTestProject(store, { name: "chores", kind: "home" });
   out.projectIds = [acme.id, sideApp.id, chores.id];
-  // Idempotent: registering the same name again returns the existing row rather than inserting a second.
+
   const again = await registerTestProject(store, { name: "acme", kind: "home" });
   out.reregisteredId = again.id;
   out.reregisteredKind = again.kind;
-  // Ordered by kind then name, and `git_remote` is nullable, which is the column most likely to sort to
-  // the opposite end on Postgres.
+
+
   out.projectOrder = (await listProjects(store)).map((p) => `${p.kind}:${p.id}:${p.git_remote ?? "-"}`);
   out.byName = (await getProject(store, "Side App"))?.id ?? null;
   out.byId = (await getProject(store, "side-app"))?.id ?? null;
 
-  // --- the link half of `ob show` / `ob close` -----------------------------------------------------
+
   const linked = await createItem(store, { type: "task", title: "an issue-paired task" });
   const bare = await createItem(store, { type: "task", title: "no reference at all" });
   out.noLinkYet = await getIssueLink(store, linked);
@@ -85,8 +85,8 @@ async function exercise(store: Store): Promise<Record<string, unknown>> {
   out.linkedNumber = link.number;
   out.readBack = (await getIssueLink(store, linked))?.number ?? null;
   out.readBackUrl = (await getIssueLink(store, linked))?.url ?? null;
-  // A GitHub URL is not a Linear reference, and the two share one row: the discriminator has to survive
-  // the round trip on both engines.
+
+
   out.linearOnly = await getLinearOnlyRef(store, linked);
   out.bareHasNoLink = await getIssueLink(store, bare);
   out.trackerRepo = await trackerRepo(store);
@@ -94,7 +94,7 @@ async function exercise(store: Store): Promise<Record<string, unknown>> {
   out.foundByIssue =
     (await itemForIssue(store, { repo: "owner/acme", number: 77 }))?.item_id ?? null;
   out.notFoundByIssue = await itemForIssue(store, { repo: "owner/acme", number: 999 });
-  // Re-linking is idempotent (the row is rewritten, not duplicated).
+
   await linkIssue(store, linked, { repo: "owner/acme", number: 78 });
   out.afterRelink = (await linkedItems(store)).map((l) => `${l.item_id}:${l.ref.number}`);
   const cleared = await clearRef(store, linked);
@@ -134,7 +134,7 @@ describe("config, project and the tracker link agree across the two engines (337
           expect({ [key]: fromPg[key] }).toEqual({ [key]: fromSqlite[key] });
         }
 
-        // Absolute anchors, so a bug that broke BOTH engines identically still fails here.
+
         expect(fromSqlite.missingConfig).toBeNull();
         expect(fromSqlite.focus).toBe("acme");
         expect(fromSqlite.focusType).toBe("string");

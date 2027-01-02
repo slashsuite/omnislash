@@ -19,7 +19,7 @@ import {
   readOpencodeSessionWeight,
 } from "../src/spinoff-tokens.ts";
 
-// A single assistant transcript event carrying a usage block, as Claude Code writes it.
+
 const assistantEvent = (u: {
   input_tokens?: number;
   output_tokens?: number;
@@ -74,7 +74,7 @@ describe("sumSessionTokens — sum a worktree's session transcripts", () => {
     seed({
       "sess-a.jsonl": [
         assistantEvent({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 5, cache_read_input_tokens: 1000 }),
-        JSON.stringify({ type: "user", message: { role: "user" } }), // no usage — ignored
+        JSON.stringify({ type: "user", message: { role: "user" } }),
         assistantEvent({ input_tokens: 50, output_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 200 }),
       ].join("\n"),
     });
@@ -118,9 +118,9 @@ describe("sumSessionTokens — sum a worktree's session transcripts", () => {
   });
 });
 
-// #142: the per-SESSION variant. `sumSessionTokens` sums every transcript in the project dir, which for
-// an architect (whose cwd is the repo root) is an all-time repo total rather than a session total. These read
-// one session instead.
+
+
+
 describe("sessionTokens / latestSessionID: one session, not the whole repo dir", () => {
   let base: string;
   const worktree = "/Users/j/dev/acme";
@@ -181,10 +181,10 @@ describe("defaultOpencodeDbPath — where the opencode reader looks", () => {
   });
 });
 
-// 0023: the opencode engine's token reader. opencode keeps no ~/.claude/projects jsonl — its totals live
-// in its own SQLite `session` table, keyed by the session's absolute `directory`, as SUM-able columns.
-// The reader must return the same TokenUsage shape as the claude reader, and read zeros (not throw) when
-// the engine is wrong for the machine, so a drain never fails on a foreign transcript source.
+
+
+
+
 describe("readOpencodeSpinoffTokens — sum a worktree's opencode sessions", () => {
   let dir: string;
   let dbPath: string;
@@ -237,8 +237,8 @@ describe("readOpencodeSpinoffTokens — sum a worktree's opencode sessions", () 
     expect(readOpencodeSpinoffTokens(worktree, dbPath)).toEqual({
       inputTokens: 150,
       outputTokens: 30,
-      cacheCreationTokens: 5, // tokens_cache_write -> cacheCreation
-      cacheReadTokens: 1200, // tokens_cache_read -> cacheRead
+      cacheCreationTokens: 5,
+      cacheReadTokens: 1200,
       totalTokens: 1385,
     });
   });
@@ -255,16 +255,16 @@ describe("readOpencodeSpinoffTokens — sum a worktree's opencode sessions", () 
     const target = mkdtempSync(join(tmpdir(), "ob-opencode-wt-"));
     const link = join(dir, "wt-link");
     symlinkSync(target, link, "dir");
-    // The row is keyed to the CANONICAL target; the query comes in under the SYMLINK spelling.
+
     seed([{ directory: realpathSync(target), input: 60, output: 6, cache_write: 0, cache_read: 0 }]);
     expect(readOpencodeSpinoffTokens(link, dbPath).totalTokens).toBe(66);
     rmSync(target, { recursive: true, force: true });
   });
 });
 
-// 384: capture the unique ROOT opencode session for a directory so a tab can resume via --session
-// rather than --continue. Children (parent_id set), archived rows, and a second root all refuse:
-// 0 or >1 matches is null, never a guess.
+
+
+
 describe("rootOpencodeSessionId — unique root, or null", () => {
   let dir: string;
   let dbPath: string;
@@ -438,8 +438,8 @@ describe("capturedOpencodeSessionId — sqlite plus the OpenCode API (932)", () 
   });
 });
 
-// 518: the architect checkpoint weighs ONE opencode session (the latest non-archived root), not the SUM
-// of every tab on the checkout, and missing db is UNREADABLE (null) rather than a confident 0.
+
+
 describe("readOpencodeSessionWeight — last completed assistant, not session.tokens_* (545)", () => {
   let dir: string;
   let dbPath: string;

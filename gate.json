@@ -4,6 +4,7 @@
       "name": "moon",
       "run": "MOON_BASE=\"${MOON_BASE:-origin/main}\" bunx moon run --concurrency 3 :typecheck :test :test-main :test-skills :test-tools :lint ob-dashboard:build-storybook ${OB_GATE_AFFECTED:+--affected}"
     },
+    {"name": "comment-policy", "run": "cargo +1.99.1 test --release --locked --manifest-path tools/comment-policy/Cargo.toml --target-dir out/comment-policy && cargo +1.99.1 build --release --locked --manifest-path tools/comment-policy/Cargo.toml --target-dir out/comment-policy && ./out/comment-policy/release/comment-policy"},
     { "name": "state-machine", "run": "bunx moon run state-machine:export -- --check" },
     { "name": "workflows", "run": "bun scripts/check-workflows.ts .github/workflows/*.yml" },
     { "name": "refs", "run": "bun scripts/check-refs.ts --base origin/main" },

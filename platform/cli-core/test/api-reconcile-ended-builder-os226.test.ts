@@ -1,4 +1,4 @@
-// OS-226: the apiReconcile path abandons a building t3 row whose builder thread ended with no handoff and no verdict.
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 const BASE = "https://ob.example.test";
 const REPO = "/tmp/omnislash-fake-repo";
-const OLD = "2026-08-19T00:00:00.000Z"; // far past the claim TTL
+const OLD = "2026-08-19T00:00:00.000Z";
 
 type Row = Record<string, unknown> & { id: number; status: string };
 

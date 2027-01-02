@@ -14,7 +14,7 @@ for (const first of [undefined, "freeze", "save"] as const) test(
     try {
       if (!first) return await guardStory(store);
       await guardStory(store, async (releaseId, freeze, edit) => {
-        // Queue both writers behind a real row lock, then let PostgreSQL resolve their contention.
+
         const result = await lease.sql.begin(async tx => {
           await tx`select id from initiative_release where id = ${releaseId} for update`;
           async function waiting(count: number) {

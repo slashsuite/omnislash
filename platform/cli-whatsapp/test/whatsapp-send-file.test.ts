@@ -10,8 +10,8 @@ import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { describeAttachment, sendGateLines, sendWhatsapp } from "../src/whatsapp/send.ts";
 import { eventsBetweenFor, parsePayload } from "../../../apps/cli/src/events.ts";
 
-// ob 1683: `whatsapp send --file`. NO live bridge and NO network: the transport is injected, and the
-// bridge messages.db is a fixture handle. Nothing here can send a real message.
+
+
 
 const TO = "278613687873@s.whatsapp.net";
 const TOKEN = "test-bridge-token-abc123";

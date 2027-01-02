@@ -1,7 +1,7 @@
-// OB-1825: `ob spinoff check` records a measure-twice verdict, and `ob spinoff <ref>` / `ob spinoff queue <ref>`
-// refuse a new dispatch with no `## Done when` item or no `go` for the item's current body. In-process against
-// a fresh SQLite database and a fake T3: no network, no live store. Tests cannot show a real dispatch passing
-// through the real check; the architect does that once after deploy (the ticket's live Done-when item).
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -199,7 +199,7 @@ describe("the dispatch gate (OB-1825)", () => {
   test("no check: refused, naming `ob spinoff check` and `--no-check`", async () => {
     const { dbPath, id, repo } = await ticket();
     await expectRefused(dbPath, id, repo, "no measure-twice check", "ob spinoff check", "--no-check");
-    // `queue` is the other call site.
+
     const queue = await runCli(dbPath, ["spinoff", "queue", id, "--repo", repo, "--brief", "b"]);
     expect(queue.code).not.toBe(0);
     expect(queue.err).toContain("not dispatched");
@@ -245,7 +245,7 @@ describe("the dispatch gate (OB-1825)", () => {
   test("a go a later recheck overturned on the same body does not stand", async () => {
     const { dbPath, id, repo } = await ticket();
     await runCli(dbPath, ["spinoff", "check", id, ...sheets()]);
-    await Bun.sleep(2); // the trail orders by timestamp
+    await Bun.sleep(2);
     await runCli(dbPath, ["spinoff", "check", id, ...sheets(side(), side({ questions: ["which table?"] }))]);
     await expectRefused(dbPath, id, repo, "'no-go'");
   });
@@ -322,7 +322,7 @@ describe("the dispatch gate (OB-1825)", () => {
       const live = db.query("SELECT id, t3_thread_id FROM spinoff").get() as { id: number; t3_thread_id: string | null };
       db.close();
       expect(live.t3_thread_id).not.toBeNull();
-      // Under the builder's own hold, the path the TLA+ trace took to a second live row.
+
       const again = await dispatch(dbPath, id, repo, "--holder", `build-${id}`);
       expect(again.code).toBe(0);
       expect(again.launches).toBe(0);
@@ -335,19 +335,19 @@ describe("the dispatch gate (OB-1825)", () => {
     const { dbPath, id, repo } = await ticket();
     await runCli(dbPath, ["spinoff", "check", id, ...sheets()]);
     expect((await dispatch(dbPath, id, repo)).launches).toBe(1);
-    // The body moves on after the launch, so the go no longer matches it.
+
     const db = openDb(dbPath);
     await editItem(db, id, { body: `${READY}\n\nA note from the architect.` });
     expect((await getItem(db, id))!.body).toContain("A note");
     db.close();
-    // Under the builder's own hold, so the only thing left to refuse it would be this gate.
+
     const queued = await runCli(dbPath, ["spinoff", "queue", id, "--repo", repo, "--brief", "b", "--holder", `build-${id}`]);
     expect(queued.err).not.toContain("not dispatched");
     expect(queued.code).toBe(0);
-    // The re-dispatch reuses the building row: no second live row on the same worktree.
+
     expect(queued.out).toContain("already building:");
     expect(await rowCount(dbPath)).toBe(1);
-    // OB-1924: only a LIVE row exempts. A failed-only or merged-only ticket is refused without a fresh check.
+
     for (const status of ["failed", "merged"]) {
       const dead = openDb(dbPath);
       dead.query("UPDATE spinoff SET status = ?").run(status);
@@ -356,7 +356,7 @@ describe("the dispatch gate (OB-1825)", () => {
       expect(refused.err).toContain("not dispatched");
       expect(refused.code).not.toBe(0);
     }
-    // A live row (ready-for-gate) exempts again.
+
     const live = openDb(dbPath);
     live.query("UPDATE spinoff SET status = 'ready-for-gate'").run();
     live.close();

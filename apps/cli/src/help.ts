@@ -126,7 +126,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
 ];
 
 export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
-  // --- Tasks ---
+
   add: {
     section: "Tasks",
     summary: "Create a task, roadmap, decision, or learning item",
@@ -439,7 +439,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
 
-  // --- Queue & Focus ---
+
   next: {
     section: "Queue & Focus",
     summary: "Show prioritized next tasks to work on",
@@ -602,7 +602,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["standup latest", "standup posted"],
   },
 
-  // --- Projects & Docs ---
+
   project: {
     section: "Projects & Docs",
     summary: "Register repos, request Projects projects and show release checks",
@@ -1110,7 +1110,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
 
-  // --- Spinoffs & Agents ---
+
   spinoff: {
     section: "Spinoffs & Agents",
     summary: "Dispatch, inspect, hand off, and clean up builder worktrees",
@@ -1682,7 +1682,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["ports", "ports next --holder app-12"],
   },
 
-  // --- T3 & Teams ---
+
   t3: {
     section: "T3 & Teams",
     summary: "Manage T3 Code auth, teams, role threads, broadcasts, and status",
@@ -1927,7 +1927,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["inbox core architect", "inbox core architect --read 10 11 --by role-run-5"],
   },
 
-  // --- Reviews & Models ---
+
   review: {
     section: "Reviews & Models",
     summary: "Run a ticket's skeptical review; configure its readers per complexity",
@@ -2304,7 +2304,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: ["Runs locally via mlx-vlm; images never leave this machine."],
   },
 
-  // --- Deploy & Ops ---
+
   deploy: {
     section: "Deploy & Ops",
     summary: "Show deploy status, record deploys and smoke runs, trigger live deploys",
@@ -2675,7 +2675,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["cloudflare zones", "cloudflare tunnels", "cloudflare dns list example.com"],
   },
 
-  // --- Integrations ---
+
   sync: {
     section: "Integrations",
     summary: "Ingest GitHub PR events into the event store",
@@ -2788,7 +2788,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["whois janedoe", "whois jane@example.com"],
   },
 
-  // --- System ---
+
   config: {
     section: "System",
     summary: "Read or update tracker configuration key/value pairs",

@@ -1,19 +1,19 @@
-// wayfinder 1949: per-project ticket refs (`PS-12`).
-//
-// THE MODEL. item.id stays the permanent internal id and every foreign key's target; a bare number always
-// means that legacy id. On top of it every item in a keyed project carries a ref, `<KEY>-<seq>`:
-//   - item.ref       the CURRENT ref, denormalised so a list never joins for it;
-//   - item_ref       every ref the item has EVER held (its current one plus the aliases a move left behind).
-//                    Its primary key is what keeps a ref from ever naming two items;
-//   - ref_counter    the next seq per KEY. Keyed by the key, not the project, because items with no
-//                    project share OB with omnislash.
-// A project with no key gives its items no ref: they keep showing their legacy number until
-// `ob project edit <id> --key <KEY>` numbers them.
-//
-// Display is uppercase; input is case-insensitive. Allocation is one upsert on ref_counter inside the
-// caller's transaction, so two concurrent adds (or a CLI add racing an API add) take distinct seqs: the
-// row lock (Postgres) or the write lock (SQLite BEGIN IMMEDIATE) serialises them, and a rolled-back
-// insert rolls its seq back with it.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";

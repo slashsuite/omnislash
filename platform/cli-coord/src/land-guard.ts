@@ -3,43 +3,43 @@ import { readFileSync } from "node:fs";
 import { leakCheckFor, obLeaks, renderLeaks, verdictLines, type Leak } from "./clean-repo.ts";
 import { checkSubject, type SubjectCheck } from "./conventional-commit.ts";
 
-// 1657: the land guard. Run in the land worktree on the squash commit, BEFORE `git push origin HEAD:main`.
-// Since OB-1670 (#80) a land is a GitHub PR squash, which never pushes to main from here, so
-// the pre-push hook never sees it: whoever merges (the architect since OB-1686, #82; the builder runs it too before
-// it opens the PR) runs this on the checked branch head before `gh pr merge`, with `--subject` naming the squash
-// subject it will pass to `gh pr merge --subject`.
-//
-// 945cad09 (ob 1636) was squashed from a tree that predated b5e94c5a (1622, Cue removal) and 981911e1
-// (a chart), so the commit silently re-added ~5.6k lines of Cue and dropped the chart. The builder had
-// run `git reset --soft main` in ITS OWN worktree and committed: that keeps the branch's tree, which is
-// the stale tree, and turns every commit main gained since the fork into part of the "builder's diff".
-// Nothing in ob-land noticed because its `git merge --squash` step was never run; the squash commit
-// reached origin/main by a different road.
-//
-// Three checks, all pure git, no network:
-//  1. REVERTS (always): for each of the last `depth` commits M on `against`, a path the land commit
-//     touches whose new blob is exactly the blob M replaced (or absent where M added it) has had M
-//     undone. A real edit after M produces a new blob, so only a wholesale restore of the pre-M file
-//     trips this. This is the check that catches the 1636 shape. Merely deleting a file M added is too
-//     common (renames) to count alone; it is listed only beside a restored file. A stale squash that only
-//     DROPS new files is the scope check's to catch. For a PR squash (`--branch` or `--squash`, OB-2176) only
-//     paths changed since merge-base(against, head) are tested: a branch that is merely behind main still holds
-//     the pre-image of what main changed later, but GitHub's three-way squash keeps main's side there. A plain
-//     push (the pre-push hook) replaces main's tree, so it tests every path that differs.
-//  2. SCOPE (with `branch`): the commit may only touch paths the builder's own branch changed since its
-//     fork point (`base`, else merge-base with `against`). Catches a squash taken with `--theirs`,
-//     `checkout <branch> -- .` or similar. It cannot see a branch rewritten onto main before the land,
-//     which is why `base` should be the spinoff row's captured base_sha when you have it.
-//  3. SUBJECT (always, 1666): the land commit's subject is a Conventional Commit, by the same validator the
-//     commit-msg hook uses (conventional-commit.ts). The hook is bypassable with --no-verify and absent in a
-//     checkout that never ran `bun install`; this is the check that cannot be skipped by accident.
-//  4. CLEAN REPO (OB-1992): in every repo but OmniSlash and omnibus, the squash subject and body carry nothing of ob (no
-//     ticket ref, no State:/Gate:/Visual: line, no architect, spinoff, omnibus, ob command or AGENTS.md). The
-//     repo is told by its origin url; one with no origin cannot be told apart and is not checked unless
-//     `--clean` says so. OmniSlash's squash is refused only for a State:/Gate:/Visual: line, because its verdict goes
-//     on the spinoff row; omnibus keeps its verdict in git and is not checked. The diff itself is never read.
-// Before the checks, the CLI asks `ob night status --json`: while the good-night lock is on nothing lands, and a lock
-// it cannot read warns and goes on (`nightDecision`). `checkLand` itself stays pure git.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 interface Revert {
   commit: string;
@@ -127,7 +127,7 @@ function blobChanges(repo: string, commit: string): Map<string, [string | null, 
   const out = git(repo, ["diff-tree", "-r", "--no-renames", "--root", "--no-commit-id", "--raw", "-z", commit]);
   const parts = out.split("\0");
   const m = new Map<string, [string | null, string | null]>();
-  // Each entry is ":<mode> <mode> <oldsha> <newsha> <status>" NUL "<path>" NUL.
+
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const meta = parts[i]!.split(" ");
     const oldSha = meta[2] ?? "";
@@ -164,12 +164,12 @@ export function checkLand(opts: GuardOptions): GuardReport {
   const tooShort = allow.find((a) => a.length < 7);
   if (tooShort) throw new Error(`--allow-revert '${tooShort}' is too short to name a commit (7+ characters)`);
 
-  // OB-2176: a PR squash is three-way from merge-base(against, head), so a path only `against` changed since
-  // that fork keeps main's content; the head's pre-image there is not a revert. In squash mode (`--branch` or
-  // `--squash`) only the paths the squash applies are checked: `all` ∩ diff(base, head) over every merge base
-  // (criss-cross history has several; the union keeps the check the stricter one). A squash rebuilt on main's
-  // tip (the 1636 shape) has main's tip as its merge base, so its stale paths stay in. A plain push (the
-  // pre-push hook) replaces main's tree, so it keeps the full check, as does a head with no merge base.
+
+
+
+
+
+
   const all = nameOnly(repo, against, head);
   const squash = opts.squash ?? Boolean(opts.branch);
   const bases = squash ? (gitOrNull(repo, ["merge-base", "--all", against, head])?.split("\n").filter(Boolean) ?? []) : [];
@@ -186,8 +186,8 @@ export function checkLand(opts: GuardOptions): GuardReport {
   const base = opts.branch ? (opts.base ?? git(repo, ["merge-base", against, opts.branch]).trim()) : null;
   const own = opts.branch && base ? new Set(nameOnly(repo, base, opts.branch)) : new Set<string>();
 
-  // Restoring an old blob is a strong signal. Merely deleting a file M added is weak (renames and cleanups do
-  // it all the time), so those paths are listed only for a commit that is also strongly reverted.
+
+
   const reverts: Revert[] = [];
   const log = git(repo, ["log", "--no-merges", "-n", String(depth), "--format=%H%x09%s", against]);
   for (const line of log.split("\n").filter(Boolean)) {
@@ -318,7 +318,7 @@ export function nightDecision(run: NightStatusRun): NightDecision {
     try {
       until = (JSON.parse(run.stdout) as { until?: unknown }).until;
     } catch {
-      // The lock is on whatever its end time printed as; the line says "morning" instead.
+
     }
     return { kind: "refuse", line: `land-guard: good night is on until ${localHhmm(until)}; no landing tonight` };
   }

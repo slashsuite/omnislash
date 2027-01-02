@@ -21,16 +21,16 @@ import {
 } from "../../../apps/cli/src/commands/testuser.ts";
 import { getSecret, hasSecret, inMemoryMasterKey } from "../../../apps/cli/src/secrets.ts";
 
-// Open the DB directly rather than via test/helpers.ts (which imports cli.ts and
-// its sibling v3 command modules being built in parallel). This test only needs
-// the test_user + secret schemas + the module's pure DB/logic helpers — the
-// secret store is exercised with an in-memory master key: NO real Keychain, NO
-// real tokens, NO `security` shell-out.
+
+
+
+
+
 function freshDb() {
   return openDb(join(tmpdir(), `ob-testuser-${randomUUID()}.sqlite`));
 }
 
-const KEY = inMemoryMasterKey().get(); // fixed in-memory 32-byte key — NEVER the real Keychain
+const KEY = inMemoryMasterKey().get();
 
 describe("test-user registry — metadata round-trip", () => {
   test("add + get + list round-trips non-secret metadata", () => {
@@ -109,11 +109,11 @@ describe("secret stored in the encrypted store (not the Keychain)", () => {
 
     await setTestUserSecret(store, db, "admin-staging", "pa55word-staging-pw", KEY);
 
-    // stored under the namespaced store key
+
     expect(await hasSecret(store, "test-user:admin-staging")).toBe(true);
     expect(await getSecret(store, "test-user:admin-staging", KEY)).toBe("pa55word-staging-pw");
 
-    // ciphertext at rest is NOT the plaintext (backup-safe)
+
     const rawRow = (
       (await lease.sql.unsafe(
         "SELECT ciphertext FROM secret WHERE name = 'test-user:admin-staging'",
@@ -165,9 +165,9 @@ describe("presence check via the store (check subcommand)", () => {
     const db = freshDb();
     addTestUser(db, { label: "admin-staging" });
 
-    // before any secret is stored
+
     expect(await testUserSecretPresent(store, db, "admin-staging")).toBe(false);
-    // unknown label
+
     expect(await testUserSecretPresent(store, db, "nobody")).toBe(false);
 
     await setTestUserSecret(store, db, "admin-staging", "pw", KEY);
@@ -203,7 +203,7 @@ describe("recordSecretSeen", () => {
     const first = getTestUser(db, "seen")!.secret_set_at;
     expect(first).not.toBeNull();
 
-    // Second call must not overwrite the recorded time.
+
     recordSecretSeen(db, "seen");
     expect(getTestUser(db, "seen")!.secret_set_at).toBe(first);
   });

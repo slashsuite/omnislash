@@ -13,12 +13,12 @@ import {
 } from "../../../apps/cli/src/db.ts";
 import { freshDbPath, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
-// ob 223: a half-recorded migration must never be a permanent break.
-//
-// On 2026-08-16 the live tracker was unopenable for six minutes: 0026's `credential_check` table
-// existed and was empty while 0026 was NOT in __drizzle_migrations, so every `ob` re-ran 0026, hit
-// "table already exists", retried it six times as though it were contention, and reported the whole
-// migration file instead of the cause. Everything below is that failure, made into assertions.
+
+
+
+
+
+
 
 interface JournalEntry {
   idx: number;
@@ -54,22 +54,22 @@ function hasTable(db: Database, name: string): boolean {
 }
 
 describe("migration atomicity + repair (223)", () => {
-  // THE REGRESSION. This is the live database's exact state on 2026-08-16, and against the code
-  // before this ticket openDb throws "after 6 attempts (concurrent access)" here rather than opening.
+
+
   test("a migration whose objects are present but which is not recorded is repaired, not fatal", () => {
     const path = freshDbPath();
     const built = openDb(path, { create: true });
     expect(hasTable(built, "credential_check")).toBe(true);
-    forgetFrom(built, LAST.tag); // the objects stay; only the bookkeeping goes
+    forgetFrom(built, LAST.tag);
     expect(recorded(built, LAST.tag)).toBe(false);
     built.close();
 
     const reopened = openDb(path);
     expect(hasTable(reopened, "credential_check")).toBe(true);
-    expect(recorded(reopened, LAST.tag)).toBe(true); // repaired: recorded without re-running
+    expect(recorded(reopened, LAST.tag)).toBe(true);
     reopened.close();
 
-    // and it stays repaired: the next open is an ordinary no-op, not a second repair
+
     const again = openDb(path);
     expect((again.query("SELECT count(*) AS n FROM __drizzle_migrations").get() as { n: number }).n).toBe(journal().length);
     again.close();
@@ -116,8 +116,8 @@ describe("migration atomicity + repair (223)", () => {
     }
   });
 
-  // Fresh-database creation is the other race, and it used to be survived by RETRYING the loser's
-  // "already exists". Under an exclusive lock the loser never sees one.
+
+
   test("concurrent openers creating the same fresh database produce one whole schema", async () => {
     const path = freshDbPath();
     const dbModule = join(import.meta.dir, "..", "..", "..", "apps", "cli", "src", "db.ts");
@@ -141,9 +141,9 @@ describe("migration atomicity + repair (223)", () => {
   }, spawnBudget(4));
 });
 
-// OB-1913: applied means recorded, per migration, not "the newest recorded row is at least as new".
-// Fixture chains go straight to applyMigrations on a fresh handle (the test seam); openDb keeps reading
-// the real journal.
+
+
+
 
 function fixture(tag: string, when: number, sql: string): Migration {
   return {
@@ -180,7 +180,7 @@ describe("migrations are applied by their own row, not by the newest timestamp (
     const b = fixture("0002_fixture_later", 2000, "CREATE TABLE gap_b (x INTEGER)");
     const db = new Database(":memory:");
     db.exec("CREATE TABLE gap_b (x INTEGER)");
-    bookkeep(db, b); // the old rule: newest (2000) >= 1000, so 0001 was skipped forever
+    bookkeep(db, b);
     const lines = stderrOf(() => applyMigrations(db, [a, b]));
     expect(hasTable(db, "gap_a")).toBe(true);
     expect(isFixtureRecorded(db, a)).toBe(true);

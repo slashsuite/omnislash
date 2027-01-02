@@ -141,9 +141,9 @@ import {
   type T3MirrorEntry,
   type T3MirrorSkip,
 } from "../../../../apps/cli/src/t3/dispatch.ts";
-// The ob item a spinoff ref serves (1163) lives in its own module: this file imports the dispatcher and
-// the dispatcher resolves rows through the same helper, so importing it here would close a cycle back
-// into this file (measured: it makes T3_LAUNCHER a use-before-init at load time).
+
+
+
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../spinoff-paused.ts";
 import { flakeHoldFor, flakeHoldRefusal, listFlakeHolds, refuseFlakeHeldHost, thisHost, type FlakeHold } from "../../../../apps/cli/src/flake-hold.ts";
 import { FLAKE_BOX_MARKER, FLAKE_SLOT_KEY, FLAKE_SLOT_TTL_S, flakeBoxParagraph, flakeBoxPresent, flakeSlotHeldMessage, flakeSlotKeyFor, flakeSlotRefFor, noFlakeBoxWarning, rowIsFlake, recordNoFlakeSlot, refuseHeldFlakeSlot, ticketIsFlake, withFlakeParagraph } from "../spinoff-flake.ts";
@@ -172,15 +172,15 @@ import { abandonedError } from "../spinoff-abandon.ts";
 import { assertHandoffCi, type HandoffCiResult } from "./handoff-ci.ts";
 import { t3BaseUrl } from "../../../../apps/cli/src/t3/client.ts";
 
-// Spinoff launch queue (055, launch path 1589): `ob spinoff <ref>` inserts a row and launches it in the
-// same invocation (claim → T3 thread → stamp); `ob spinoff queue <ref>` only inserts, and a manual
-// `ob spinoff drain` launches what is queued (no daemon runs it any more, 1589). It IS a DB queue (not a
-// mere file drop) because claims are transactional (overlapping launches don't double-open) and the
-// depth is inspectable. Drain launches every pending row that is not lease-blocked (#97) or launcher-not-
-// ready (#118/#161). Agent count is not a reason to leave a row pending (ob 767, amends 560/024/
-// 043/044): expired zombies do not occupy a launch slot, and `ob agent done` is not required to
-// free the next tab. A BUILD agent's repo is derived by joining `agent.id` → `spinoff.agent_id`
-// → `spinoff.repo` of its `launched` row (no repo column on `agent`).
+
+
+
+
+
+
+
+
+
 
 export const SPINOFF_MODES = ["agent", "interactive"] as const;
 export const AGENT_FLAG_GONE =
@@ -199,20 +199,20 @@ export function spinoffAsk(ticketRef: string): string {
   return `Read ${ticketRef}'s brief and implement per its acceptance criteria.`;
 }
 
-// --- the launch message (1162): the ticket's own brief, not a pointer to it ---------------------------
-//
-// Until 1162 the WHOLE launch message was `spinoffAsk`'s one line, so a fresh thread opened on "Read N's
-// brief and implement per its acceptance criteria": to learn what the task IS you left the thread and
-// opened `wayfinder/tickets/<ref>-*.md`, which is impossible from a phone. 1143 fixed the thread NAME;
-// this is the same gap one level down. The message is now COMPOSED FROM THE TICKET: its `## What to
-// build`, `## Acceptance` and `## Do not` sections — the work order — plus the short directive to run the
-// spinoff skill. `## Context` / `## Work log` are the RECORD, not the order, and stay out.
-//
-// Two sources, each read where it lives (the split 217/353 already made): the ticket FILE is on the
-// checkout, which the machine that ENQUEUES has; the ob ITEM is in the store. Order, most explicit first:
-// a caller's `--brief`, then the ticket FILE, then the ob ITEM, then a `#<n>` issue's own head (221), then
-// the unchanged pointer. It is the ASK, not a procedure (563): no gate list, no report-this-before-that —
-// the builder still runs the spinoff skill, the architect still steers, the human still declares done.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The `##` sections a launch message inlines, in reading order. Everything else is the record (1162). */
 const BRIEF_SECTIONS = ["What to build", "Acceptance", "Do not"] as const;
@@ -302,12 +302,12 @@ export function ticketBrief(ticketRef: string, sources: TicketBriefSources): str
     }
   }
   if (!parts && item && (item.title?.trim() || item.body?.trim())) {
-    // No file: the item's own title + body is the whole work order ob has (1162's second fallback).
+
     parts = [item.title?.trim() ? `${ref} · ${item.title.trim()}` : ref];
     if (item.body?.trim()) parts.push(item.body.trim());
   }
   if (!parts) return null;
-  // The marker names the source it cut, so it never points at a file that does not exist.
+
   const rest = file ? `wayfinder/tickets/${ref}-*.md` : `the ob item ${ref} (ob show ${ref})`;
   return [cutBrief(parts.join("\n\n"), rest), spinoffSkillDirective()].join("\n\n");
 }
@@ -418,13 +418,13 @@ export async function spinoffAskFor(
   input: SpinoffAskInput = {},
 ): Promise<string> {
   const ask = await withFlakeBoxFor(db, ticketRef, await spinoffAskBase(db, repoPath, ticketRef, input), input.flakeBox);
-  // 1803: the repo's private rules (OmniSlash's `repos/<project>/AGENTS.md`) ride on every launch, a custom
-  // `--brief` included; a repo with none gets the prompt it always got.
+
+
   const project = input.project ?? repoPath;
   if (!project) return ask;
   const slug = projectSlugOf(project);
-  // OB-1992: a clean repo's prompt carries the one-line rule, so a builder that skips the skill still sees it.
-  // OmniSlash is public too: its prompt carries the verdict rule (on the row, never in git).
+
+
   const clean = !isObRepo(slug) ? `\n\n${cleanRepoLaunchLine(ticketRef)}` : verdictInGit(slug) ? "" : `\n\n${omnislashVerdictLaunchLine(ticketRef)}`;
   return ask + clean + rulesBlock(slug, await launchStage(db, slug, input.readStage));
 }
@@ -481,7 +481,7 @@ async function spinoffAskBase(
       const fromFile = ticketBrief(ticketRef, { file });
       if (fromFile) return fromFile;
     }
-    // The item leg: the store where there is one, else the one wire read a client is allowed (1190).
+
     const item = db
       ? await itemBriefSourceFor(db, ticketRef)
       : input.readItem
@@ -600,9 +600,9 @@ export async function moveSpinoff(
     write: async (stored, to) => {
       const rows = (await s.q
         .update(s.t.spinoff)
-        // A handoff and a merge are each reported once by the watch (OB-1924): re-arm reported_at on both.
-        // OS-183: every move but a stamp sets the phase it leaves the row in (a sendback updating_pr, the rest,
-        // the handoff included, clear it); a stamp keeps it.
+
+
+
         .set({
           ...set,
           status: to,
@@ -656,8 +656,8 @@ export async function setSpinoffPhase(
 ): Promise<{ row: SpinoffRow; from: SpinoffPhase | null }> {
   const s = asStore(db);
   const event = PHASE_EVENT[phase];
-  // The phase as stored, for the write's guard. A phase the status does not hold (a row an older writer moved
-  // without clearing it) reads as the bare status, so the machine decides from the status and a set repairs it.
+
+
   let stored: string | null = null;
   const moved = await applyMove<SpinoffRow>(spinoffPhaseMachine, {
     event,
@@ -726,7 +726,7 @@ export interface SpinoffRow {
   worktree: string;
   mode: string;
   brief: string;
-  status: string; // pending | launching | launched | ready-for-gate | merged | failed
+  status: string;
   error: string | null;
   agent_id: string | null;
   request_at: string;
@@ -742,37 +742,37 @@ export interface SpinoffRow {
   /** Historical experiment arm. New rows have no style. */
   output_style?: string | null;
   reported_at: string | null;
-  launcher: string | null; // t3, stamped at launch (#125); null = pre-0020 row; may read a legacy value on an old row (#79)
-  launch_attempts: number | null; // launch attempts: counted once per claim (OB-1921; was per `launched`, #151); null = pre-0021 row
-  session_id: string | null; // the Claude Code session this launch was given (#126); null = not resumable
-  engine: string | null; // claude | opencode, the harness this launch was composed for (0023); null = pre-0023 row
-  t3_thread_id: string | null; // the T3 Code thread a `--launcher t3` row opened (1120); null = no thread
-  t3_run_id: string | null; // the T3 run that launch minted (1120); null = an idle thread, or no thread
-  t3_host?: string | null; // the T3 server (base URL) the launch's thread lives on; null = no thread, or launched before the column
-  item_id: string | null; // the ob ITEM this row serves (1163); null = queued before 0032, or the ref names no item
-  tier: string | null; // complex | medium | simple, rated at queue time (1480); null = pre-0034 (launches as medium)
-  model: string | null; // the model the launch actually ran on (1480); null = not launched, a legacy headless row, or pre-0034
-  effort: string | null; // OB-1815: the level --effort named at queue; the launch stamps `high` | `default (high)` | `default (none listed)`; null = not stamped, or pre-0039
-  // OB-1992 (0040): a clean repo's recorded verdict, reason and gate line (`ob spinoff state`); null = none recorded
+  launcher: string | null;
+  launch_attempts: number | null;
+  session_id: string | null;
+  engine: string | null;
+  t3_thread_id: string | null;
+  t3_run_id: string | null;
+  t3_host?: string | null;
+  item_id: string | null;
+  tier: string | null;
+  model: string | null;
+  effort: string | null;
+
   verdict?: string | null;
   verdict_reason?: string | null;
   gate_line?: string | null;
-  // OB-1991 (0041): which leg of a model trial pair this row is (a | b), and the model the trial launches it on;
-  // null = not a trial leg
+
+
   trial_leg?: string | null;
   trial_model?: string | null;
-  // OS-132 (0007): the model --model named at dispatch, which the launch uses over the band's; null = none named
+
   model_ask?: string | null;
-  // OB-2172 (0044): why the last readying note did not reach the architect, `<iso time> <reason>`; null = it went
+
   note_error?: string | null;
-  // OS-177 (0004): the architect's 1-10 score, the routing key; null = queued before OS-177 (reads as its tier's value)
+
   complexity?: number | null;
-  // OS-183 (0005): the role phase inside the status (reviewing | pr_ci | updating_pr while launched; gating |
-  // owner_merge_call while ready-for-gate); null outside those two, and on rows from before 0005
+
+
   phase?: string | null;
-  // the scoped token user who enqueued the row; null = the owner
+
   dispatched_by?: string | null;
-  // the T3 thread the dispatch came from; a scoped user's handoff note goes there; null = not known
+
   dispatcher_thread_id?: string | null;
 }
 export interface EnqueueInput {
@@ -781,19 +781,19 @@ export interface EnqueueInput {
   branch: string;
   mode: SpinoffMode;
   brief: string;
-  worktree?: string | undefined; // explicit --worktree override; takes precedence over the derived <repo>.<branch> path
-  launcher?: LauncherName | null | undefined; // explicit --launcher override (#135), recorded at QUEUE time so the drain honours it
-  tier?: SpinoffTier | null | undefined; // --tier (1480): an old client's label, read as its alias score when no complexity is named
-  complexity?: number | null | undefined; // --complexity (OS-177); absent = the tier's alias score, else 5, recorded on the row either way
-  effort?: SpinoffEffort | null | undefined; // --effort (OB-1815); absent = no level named: the model's own default, nothing recorded at queue
-  decision?: DecisionOpts | undefined; // --note/-m (1515): why this was dispatched at this tier; recorded on the item's trail
-  trialLeg?: "a" | "b" | null | undefined; // OB-1991: a trial leg; b's worktree and builder id carry `-b`
-  trialModel?: string | null | undefined; // OB-1991: the model the trial launches this leg on, over the tier's model
-  model?: string | null | undefined; // --model (OS-132): this row's model over the band's; absent = the band's, nothing recorded
-  dispatchedBy?: string | null | undefined; // the scoped token user enqueuing (the server's, from the token); absent = the owner
-  dispatcherThreadId?: string | null | undefined; // the T3 thread the dispatch came from; blank or absent = not known
-  baseSha?: string | null | undefined; // --sha: the commit a demo is pinned to; only a demo ticket takes one
-  demoBeforeSha?: string | null | undefined; // --before: a demo's second copy, at this commit
+  worktree?: string | undefined;
+  launcher?: LauncherName | null | undefined;
+  tier?: SpinoffTier | null | undefined;
+  complexity?: number | null | undefined;
+  effort?: SpinoffEffort | null | undefined;
+  decision?: DecisionOpts | undefined;
+  trialLeg?: "a" | "b" | null | undefined;
+  trialModel?: string | null | undefined;
+  model?: string | null | undefined;
+  dispatchedBy?: string | null | undefined;
+  dispatcherThreadId?: string | null | undefined;
+  baseSha?: string | null | undefined;
+  demoBeforeSha?: string | null | undefined;
 }
 
 /**
@@ -837,7 +837,7 @@ export function worktreePath(repo: string, branch: string): string {
  * in a clean repo, whose branch is a title slug. The worktree is local and never shown, so it keeps the ref. Pure.
  */
 export function worktreeKeyOf(row: { repo: string; branch: string; ticket_ref: string; trial_leg?: string | null | undefined }): string {
-  // A demo's worktree is `<repo>.demo-<ref>` in every repo: its `demo/<ref>` branch would nest a folder.
+
   if (isDemoBranch(row.branch)) return `demo-${refKey(row.ticket_ref)}`;
   return isObRepo(row.repo) ? row.branch : refKey(legRef(row.ticket_ref, row.trial_leg));
 }
@@ -883,27 +883,27 @@ export async function cleanBranchFor(
   return uniqueBranch(branchSlug(await title(), BRANCH_SLUG_MAX), taken);
 }
 
-// --- the config reads on the spinoff path, in BOTH engines (337) -------------
-//
-// `setting()` is synchronous and sqlite-only, and it cannot follow config.ts async: ~90 unported call
-// sites through whatsapp, net, cert, credentials and the connectors sit in synchronous chains. So this
-// module follows the settings.ts / events.ts precedent -- an async `...For` form BESIDE each synchronous
-// one -- with one rule that makes the pair safe: THE DECISION IS A PURE FUNCTION OF THE SETTING'S TEXT,
-// and both forms call it. Only the READ differs, so the two engines cannot answer the same question
-// differently, and there is no second implementation to drift.
-//
-// `ob spinoff` itself uses the async forms exclusively (see cmdSpinoff), which is what puts it on the
-// servable list. The synchronous ones stay for the callers that are NOT ported -- the remote-dispatch
-// argv rewrite -- which holds a raw handle that postgres mode never issues it.
 
-// --- the engine (0023): which harness a launch is composed for -----------------
-// One `spinoff_engine` setting chooses the harness for every launch shape: builders AND architect. It
-// resolves to an `Engine` that drives the command builders (spinoffTabCommand / withSessionID / resume),
-// the session scheme (claude pre-mints a
-// UUID; opencode mints its own `ses_` ids that cannot be named before a session exists, so an opencode
-// launch is not pre-mintable and gets no session_id), and the token reader at land time. Every consumer
-// goes through one of these reads, so the per-engine decisions stay in one place; the engine itself is
-// stamped on the row at launch (spinoff.engine) so reconcile does not re-read a setting that flipped.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 export function spinoffEngine(db: Database): Engine {
   return engineFromSetting(setting(db, "spinoff_engine"));
@@ -1028,24 +1028,24 @@ export async function enqueueSpinoff(
   input: EnqueueInput,
 ): Promise<{ row: SpinoffRow; deduped: boolean; collision: string | null; urgent: boolean; raisedFrom: number | null }> {
   const s = asStore(db);
-  // 1949: one row per ITEM, named by its `<KEY>-<seq>` ref however it was typed (the bare id, a lowercase
-  // ref, an alias a move left). A branch the caller only defaulted from the typed ref follows the ref too,
-  // so the API's enqueue (whose client cannot resolve a wayfinder mirror) lands on the same name.
+
+
+
   const ticketRef = await dispatchRefFor(s, input.ticketRef);
   if (ticketRef !== input.ticketRef) {
     const defaulted = input.branch === input.ticketRef.toLowerCase();
     input = { ...input, ticketRef, branch: defaulted ? ticketRef.toLowerCase() : input.branch };
   }
-  // 1949: a row parked before refs carries the bare id (`1925`), so the dedupe matches every name the item
-  // has had, not only the ref it is queued under now. The exact ref always dedupes (its recorded item may be
-  // stale, 1226); another name only counts when the row is bound to this item or to none, since a bare `1133`
-  // row bound to item 1135 is another item's row.
+
+
+
+
   const typedItem = await ticketItemIdFor(s, input.ticketRef);
-  // A demo is pinned to one commit and runs on `demo/<ref>`; only a demo ticket takes a pinned commit.
+
   const demo = typedItem ? isDemoTagged(await getTags(s, typedItem)) : false;
   if (input.baseSha && !demo) throw new UsageError(`--sha pins a demo; ${input.ticketRef} is not tagged demo`);
   if (input.demoBeforeSha && !demo) throw new UsageError(`--before adds a demo's before copy; ${input.ticketRef} is not tagged demo`);
-  // The dispatching client resolves it in its checkout; the store takes only a full sha, never a branch name.
+
   if (input.demoBeforeSha && !/^[0-9a-f]{40}$/.test(input.demoBeforeSha)) throw new UsageError(`demo_before_sha must be a full commit sha, not '${input.demoBeforeSha}'`);
   if (!demo && isDemoBranch(input.branch)) throw new UsageError(`${input.branch}: a demo/ branch is for a ticket tagged demo; ${input.ticketRef} is not`);
   if (demo) {
@@ -1063,8 +1063,8 @@ export async function enqueueSpinoff(
         ),
       )
     : eq(s.t.spinoff.ticket_ref, input.ticketRef);
-  // OB-1991: leg b of a model trial is the pair's second row by design, on its own branch and worktree, so it
-  // dedupes only onto another leg b row. Every other dispatch (single or leg a) dedupes onto any live row.
+
+
   const legOf = input.trialLeg === "b" ? eq(s.t.spinoff.trial_leg, "b") : undefined;
   const actives = (await s.q
     .select()
@@ -1072,33 +1072,33 @@ export async function enqueueSpinoff(
     .where(and(sameTicket, inArray(s.t.spinoff.status, [...IN_FLIGHT]), legOf))
     .limit(1)) as SpinoffRow[];
   const active = actives[0];
-  // One live demo per ticket: a second dispatch is refused by name, never deduped onto the running one.
-  if (demo && active && active.status !== "pending") throw new AppError(liveDemoRefusal(input.ticketRef, active)); // a queued one launches
+
+  if (demo && active && active.status !== "pending") throw new AppError(liveDemoRefusal(input.ticketRef, active));
   if (demo && active && input.demoBeforeSha && (active.demo_before_sha ?? null) !== input.demoBeforeSha) {
     throw queuedBeforeRefusal(input.ticketRef, active.id, active.demo_before_sha ?? null, input.demoBeforeSha);
   }
   if (active) {
-    // 1226: a DEDUPED dispatch hands back a row that may have been queued under the old bare-id rule, and
-    // every join reads that row's RECORDED identity. Re-resolve it here — this is a write path, and the row
-    // is about to be launched as if the ref had just been dispatched, so a stale binding left in place is a
-    // stale binding at launch. Only a CONFIRMED answer corrects the record: `rowItemId`'s null also covers a
-    // ref two items name or a read that failed, and an identity that cannot be checked is not one to
-    // overwrite. That outcome is left distinct on purpose — the value is untouched (nothing was decided),
-    // and every reader resolves the row again anyway, so this write is a correction, never the decision.
+
+
+
+
+
+
+
     const resolved = await rowItemId(s, active);
     if (resolved !== null && resolved !== active.item_id) {
       await s.q.update(s.t.spinoff).set({ item_id: resolved }).where(eq(s.t.spinoff.id, active.id));
       active.item_id = resolved;
     }
-    // 1480: a re-dispatch that NAMES a tier re-rates a row that is still PENDING — the drain has not
-    // picked a model yet, so the newer rating is the one to launch at. A `launching` row is left alone (its
-    // model may already be resolved), and no --tier leaves the rating alone.
+
+
+
     const priorC = complexityOf(active.complexity, active.tier);
     const activeC = active.complexity ?? null;
-    // OB-2107: a re-rate moves a pending row onto another tier's model at the effort it already carries, so
-    // Opus above its default needs his ask here too (a dispatch with no --effort skipped the check upstream).
-    // The ask is the quote the dispatch's own note carries, so the API's enqueue is checked the same way.
-    const newModel = input.model && input.model !== active.model_ask ? input.model : undefined; // OS-132
+
+
+
+    const newModel = input.model && input.model !== active.model_ask ? input.model : undefined;
     if (active.status === "pending" && !isTrialRow(active) && ((named !== undefined && named !== activeC) || (input.effort && input.effort !== active.effort) || newModel)) {
       const c = named ?? priorC ?? DEFAULT_COMPLEXITY;
       const asked = input.model ?? active.model_ask ?? null;
@@ -1111,13 +1111,13 @@ export async function enqueueSpinoff(
       active.complexity = named;
       active.tier = tier;
     }
-    // OB-1815: --effort follows --tier exactly. A still-PENDING row is re-rated in place; a launching row is
-    // left alone; no --effort leaves the rating alone.
+
+
     if (input.effort && input.effort !== active.effort && active.status === "pending") {
       await s.q.update(s.t.spinoff).set({ effort: input.effort }).where(eq(s.t.spinoff.id, active.id));
       active.effort = input.effort;
     }
-    // OS-132: --model follows --effort: a still-PENDING row takes the newer model; no --model leaves it alone.
+
     if (newModel && active.status === "pending" && !isTrialRow(active)) {
       await s.q.update(s.t.spinoff).set({ model_ask: newModel }).where(eq(s.t.spinoff.id, active.id));
       active.model_ask = newModel;
@@ -1130,9 +1130,9 @@ export async function enqueueSpinoff(
       raisedFrom: null,
     };
   }
-  // The ob ITEM this row serves (1163), resolved here — the one place every dispatch goes through, the
-  // local `ob spinoff` and the API's enqueue alike. Best effort: a ref that resolves to no item records
-  // NULL, which is exactly what a row that is not about a tracker item should say.
+
+
+
   const itemId = typedItem;
   const queuedC = named ?? DEFAULT_COMPLEXITY;
   const inserted = (await s.q
@@ -1145,25 +1145,25 @@ export async function enqueueSpinoff(
       worktree: input.worktree ?? worktreePath(input.repo, worktreeKeyOf({ repo: input.repo, branch: input.branch, ticket_ref: input.ticketRef, trial_leg: input.trialLeg })),
       mode: input.mode,
       brief: input.brief,
-      // An explicit --launcher is recorded HERE, not at launch (#135): the drain resolves the launcher
-      // from live config, so a caller that flipped a setting, queued, and flipped it back got the
-      // launcher it was trying to avoid, silently. A row that names its own launcher cannot be re-routed
-      // by a later config change, and the intended route is visible on the pending row.
+
+
+
+
       launcher: input.launcher ?? null,
-      // 1480: the tier is recorded at QUEUE time, like the launcher, and always — a dispatch that named
-      // none records the default, so the pending row says what it will cost before it launches.
+
+
       complexity: queuedC,
       tier: tierOfComplexity(queuedC),
-      // OB-1815: only a level that was NAMED is recorded; the launch stamps the final text.
+
       effort: input.effort ?? null,
       trial_leg: input.trialLeg ?? null,
       trial_model: input.trialModel ?? null,
-      // OS-132: only a model that was NAMED is recorded; the launch stamps `model` with what it ran on.
-      model_ask: input.model ?? null, // OS-132: a --model dispatch runs no trial, so a trial row never carries one
-      // Written on insert only: a dedup onto a live row, a sendback and a reopen keep the first dispatcher.
+
+      model_ask: input.model ?? null,
+
       dispatched_by: input.dispatchedBy?.trim() || null,
       dispatcher_thread_id: input.dispatcherThreadId?.trim() || null,
-      base_sha: input.baseSha ?? null, // a demo's pinned commit; every other row records its base at launch
+      base_sha: input.baseSha ?? null,
       demo_before_sha: input.demoBeforeSha ?? null,
       status: "pending",
       request_at: nowIso(),
@@ -1193,8 +1193,8 @@ export async function listSpinoffs(db: Database | Store, status?: string): Promi
   const s = asStore(db);
   const q = s.q.select().from(s.t.spinoff);
   const filtered = status ? q.where(eq(s.t.spinoff.status, status)) : q;
-  // id is the primary key, so it is NOT NULL and DESC orders identically on both engines (the NULLS
-  // FIRST/LAST split only shows up on a nullable ordering column).
+
+
   const rows = ((await filtered.orderBy(desc(s.t.spinoff.id))) as SpinoffRow[]).map(readPhase);
   if (status !== READY_FOR_GATE) return rows;
   const handoffs = await latestHandoffs(s, rows);
@@ -1260,12 +1260,12 @@ export async function pendingSpinoffs(db: Database | Store): Promise<SpinoffRow[
     .orderBy(asc(s.t.spinoff.id))) as SpinoffRow[];
 }
 
-// --- per-repo BUILD-agent attribution ---------------------------------------
-// A live BUILD agent is attributed to a repo by joining its registry id to the `spinoff` row that
-// launched it. Agents have no `repo` column, but the launcher registers the agent with `id = branch`
-// and stamps `spinoff.agent_id = branch` on the `launched` row — so `agent.id === spinoff.agent_id`
-// and that row carries `spinoff.repo`. Team role rows (`architect-*`, `sentinel-*`, `muse-*`, OB-2255) are
-// excluded from the count. Informational (drain report / launchable): agent count is not a limiter (ob 767).
+
+
+
+
+
+
 
 /** A team role row: a coordinator, never counted as a live BUILD agent. Pure. */
 export function isCoordinatorAgent(id: string): boolean {
@@ -1287,8 +1287,8 @@ export async function agentRepoMap(db: Database | Store): Promise<Map<string, st
 /** Map of live agent id → its spinoff row's token total, same `launched` join as agentRepoMap (#70). */
 export async function agentTokensMap(db: Database | Store): Promise<Map<string, number | null>> {
   const s = asStore(db);
-  // total_tokens is a stored integer COLUMN, not an aggregate, so it arrives as a number on both engines
-  // and needs no readNumber (readNumber is for sum()/count(), which Postgres returns as strings).
+
+
   const rows = (await s.q
     .select({ agentId: s.t.spinoff.agent_id, totalTokens: s.t.spinoff.total_tokens })
     .from(s.t.spinoff)
@@ -1329,17 +1329,17 @@ export async function liveBuildAgentsByRepo(
   const perRepo = new Map<string, number>();
   let total = 0;
   for (const a of await listAgents(s, { includeExpired: true })) {
-    if (isCoordinatorAgent(a.id)) continue; // team threads never count
+    if (isCoordinatorAgent(a.id)) continue;
     total++;
     const repo = repoOf.get(a.id);
-    if (repo === undefined) continue; // unmappable → not attributed to any repo
+    if (repo === undefined) continue;
     perRepo.set(repo, (perRepo.get(repo) ?? 0) + 1);
   }
   return { perRepo, total };
 }
 
-// `out` carries the command's stdout so read-only git queries (worktree list, branch --merged,
-// status --porcelain — used by `spinoff cleanup`) can go through the same seam as the mutating ones.
+
+
 /** `code` and `signal` are how the process ended (OB-2145): a failure with empty stderr is named by them. */
 export type ShResult = { ok: boolean; err: string; out?: string; code?: number | null; signal?: string | null };
 export type Sh = (cmd: string[], cwd?: string, timeoutMs?: number) => ShResult;
@@ -1351,7 +1351,7 @@ const realSh: Sh = (cmd, cwd, timeoutMs) => {
       stdout: "pipe",
       stderr: "pipe",
       ...(timeoutMs !== undefined && { timeout: timeoutMs }),
-      // a fetch that wants a credential must fail, not sit on a prompt nobody is watching
+
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });
     return {
@@ -1442,12 +1442,12 @@ export function spinoffTabCommand(briefPath: string, agentCmd = "claude", sessio
   return `${withSessionID(agentCmd, sessionID, engine)} ${briefArg}`;
 }
 
-// --- the engine-shaped command builders (#126) -------------------------------
-// `spinoffTabCommand` composes the interactive launch command and `withSessionID` splices an engine's
-// session flag into it after the executable. The minted-session/resume half (`claude --session-id`, the
-// `--resume` command and the tab-restore path) went with the retired interactive launcher (ob 1109);
-// the build half stays as this module's command-shape seam (no launch path shells it since `ob cve`
-// went in OB-1806; `ob spinoff` opens a T3 thread).
+
+
+
+
+
+
 
 /**
  * `agentCmd` with the engine's session-id flag spliced in after its EXECUTABLE, or untouched when no id
@@ -1540,7 +1540,7 @@ export function baseRefFor(
   const main = mainRefFor(worktree);
   const key = `branch.${branch}.ob-base`;
   const unset = () => sh(["git", "-C", worktree, "config", "--unset", key]);
-  // A checkout with no origin has no PR to ask about, so gh is not asked.
+
   const asked = (opts.pr !== undefined || opts.gh === true) && sh(["git", "-C", worktree, "remote", "get-url", "origin"]).ok;
   const read: PrBaseRead = opts.pr !== undefined ? opts.pr : asked ? readPrBase(worktree, branch) : null;
   let base: string | null = null;
@@ -1549,7 +1549,7 @@ export function baseRefFor(
   if (asked) {
     if (read === null) {
       why = `no pull request for ${branch}`;
-      unset(); // a base kept for a PR that is gone no longer applies
+      unset();
     } else if ("error" in read) why = read.error;
     else {
       base = read.base;
@@ -1625,7 +1625,7 @@ function prBaseOf(out: string): { base: string } | { error: string } {
  */
 export function ensureWorktree(row: SpinoffRow): string {
   const path = ensureOneWorktree(row);
-  // A demo with a before commit gets its second copy beside the first, on its own branch. The thread binds to the after copy.
+
   if (isDemoBranch(row.branch) && row.demo_before_sha) {
     ensureOneWorktree({ ...row, worktree: beforeWorktreeOf(path), branch: beforeBranchOf(row.branch), base_sha: row.demo_before_sha, demo_before_sha: null });
   }
@@ -1634,7 +1634,7 @@ export function ensureWorktree(row: SpinoffRow): string {
 
 function ensureOneWorktree(row: SpinoffRow): string {
   const path = row.worktree || worktreePath(row.repo, worktreeKeyOf(row));
-  // A demo starts at the commit it is pinned to, never at main, and adopts only a worktree at that commit.
+
   const pinned = isDemoBranch(row.branch) && row.base_sha ? row.base_sha : null;
   const atPin = (p: string): string => {
     if (!pinned) return p;
@@ -1657,15 +1657,15 @@ function ensureOneWorktree(row: SpinoffRow): string {
     r = sh(cmd);
   }
   if (!existsSync(path)) throw new AppError(`worktree create failed: ${describeShFailure(cmd, r)}`);
-  return atPin(path); // the -b fallback attaches an existing branch, which may sit at another commit
+  return atPin(path);
 }
 
-// --- launcher seam (154/G5; warp removed: #79, the interactive app retired: ob 1109, headless: ob 1589) ---
-// The SPAWN is the only surface that differs between launch shapes. Everything else (worktree, agent
-// registry, reconcile) is spawn-agnostic, so the launch sits behind a `spinoff_launcher` setting. `t3` is the
-// only reachable value since 1589: it opens a T3 Code thread bound to the row's worktree. Legacy values
-// (`warp`, the retired interactive app, `headless`) are never rewritten on rows that recorded them, but
-// they are no longer routable -- an unroutable value resolves to `t3`.
+
+
+
+
+
+
 
 /**
  * Per-launch options a caller can force, as opposed to anything derived from the row or from config.
@@ -1708,13 +1708,13 @@ export interface LaunchEffect {
  * which is the same contract every other launcher has. Nothing is registered as launched on a guess.
  */
 export async function t3LauncherFor(db: Database | Store, row: SpinoffRow): Promise<LaunchEffect> {
-  // The thread's NAME is read here, once, where the row and the store are both at hand (1143). It is a
-  // label: a ticket with no item (or no title) launches under the old `<ticket> · <branch>`.
-  // OB-1970: a credit or quota refusal moves the launch to the next models profile.
+
+
+
   const seam = await t3Seam();
   const repoPath = await rowRepoPathFor(db, row.repo);
   const title = await ticketTitleFor(db, row.ticket_ref, row.item_id);
-  // OS-145, OS-177: the builder band covering the row's score, moving along its chain on a quota error.
+
   const outcome = await launchAcrossProfiles(row, await routeInputsOrRefuse(db), (models, routeEffort) => {
     const r = withRouteEffort(row, routeEffort);
     return launchT3Spinoff(seam, r, repoPath, title, models);
@@ -1805,7 +1805,7 @@ export function ranModelAsk(row: { model_ask?: string | null }, ran: string | nu
   if (!row.model_ask || !ran) return false;
   const split = (m: string) => (m.includes(":") ? [m.slice(0, m.indexOf(":")), m.slice(m.indexOf(":") + 1)] : [null, m]);
   const [askP, askM] = split(row.model_ask);
-  const [ranP, ranM] = split(ran.split(" ")[0]!); // a stamp may carry " (profile X)"
+  const [ranP, ranM] = split(ran.split(" ")[0]!);
   return askM === ranM && (askP === null || askP === ranP);
 }
 
@@ -1815,9 +1815,9 @@ export function ranModelAsk(row: { model_ask?: string | null }, ran: string | nu
  * quietly launch every tier at its default.
  */
 export async function tierModelsOrRefuse(db?: Database | Store): Promise<RangeModel[]> {
-  // OS-145: each tier's route `builder.<tier>` in the active profile (local file, then the server's
-  // `model_routes`, then `spinoff_tier_models` over the defaults), first chain entry. A value that does not parse
-  // refuses by name rather than launching on the defaults.
+
+
+
   return routeTierModels(await routeInputsOrRefuse(db));
 }
 
@@ -1853,9 +1853,9 @@ export function processTableSawSelf(rows: ProcessRow[], selfPid: number): boolea
   return rows.some((r) => r.pid === selfPid);
 }
 
-// --- process table (the cleanup's in-use check, #121/#138) ------------------
-// One `ps -A -o pid=,comm=` read. Before ob 1109 this also backed the interactive app's liveness probe;
-// the launcher is gone and the worktree in-use check is the only reader left.
+
+
+
 
 /** How the process table is read: pid, then argv[0] as the whole rest of the line. Pure. */
 export function probeArgv(): string[] {
@@ -2006,9 +2006,9 @@ export async function ticketTitleFor(
 export type AsyncLauncher = (db: Database | Store, row: SpinoffRow) => Promise<LaunchEffect>;
 
 const ASYNC_LAUNCHERS: Record<string, AsyncLauncher> = {
-  // The T3 launcher (1120): opens a thread in T3 Code bound to this row's ob-owned worktree. Async and
-  // store-taking like every other launcher here; the whole dispatch half lives in
-  // apps/cli/src/t3/dispatch.ts, so this table stays what it always was -- one line per launch shape.
+
+
+
   t3: (db, row) => t3LauncherFor(db, row),
 };
 
@@ -2023,11 +2023,11 @@ export function isLauncherName(s: string): s is LauncherName {
 /** The launcher a new row is routed to when nothing more specific says otherwise (ob 1109; t3 since 1589). */
 export const DEFAULT_LAUNCHER: LauncherName = T3_LAUNCHER;
 
-// A launcher value existing rows RECORD but nothing can be routed to any more: `warp` (#79) and `headless`
-// (1589: T3 is the only launcher). The retired interactive app's value (ob 1109) is in the same class. The registry holds real rows stamped with both,
-// so those still read, render and filter as what they recorded (#125's rule: a row is never silently
-// dropped for the launcher it has) and historical values are never rewritten. Routing one is what stops
-// working: any value outside LAUNCHER_NAMES is rejected, and the rejection NAMES what it got.
+
+
+
+
+
 export const LEGACY_LAUNCHER_NAMES = ["warp", "headless"] as const;
 
 export function isLegacyLauncherName(s: string): boolean {
@@ -2150,21 +2150,21 @@ function computeBaseSha(repo: string, branch: string, main: string = mainRefFor(
   return r.ok && sha ? sha : null;
 }
 
-// --- ticket/worktree leases (#97) ------------------------------------------
-// Two concurrent architect sessions had no mutual exclusion over a ticket or its worktree, so one removed
-// a worktree, deleted its branch and landed the ticket UNDER another session's review + gate: the
-// reviewing architect's git/test output then described a state that no longer existed. The fix reuses the
-// existing lease primitive (decision #37, ports) with `ticket:`/`worktree:` keys, and puts the guard on
-// the paths that actually destroy or finalise: launch, reconcile (marks landed), cleanup (removes the
-// worktree, deletes the branch). A LIVE foreign holder is never stomped, not even with --force; an
-// EXPIRED one is reclaimed silently (TTL, so a dead session cannot wedge a ticket forever).
+
+
+
+
+
+
+
+
 
 /** How long a launched agent holds its ticket + worktree (matches the agent registry's TTL). */
 const AGENT_LEASE_TTL_S = 900;
 
 /** The lease keys covering one spinoff row's contended resources: its ticket AND its worktree. Pure. */
 export function spinoffLeaseKeys(row: { ticket_ref: string; worktree: string; trial_leg?: string | null }): Array<string | null> {
-  // OB-1991: a trial's leg b holds `ticket:<ref>-b`, so the two legs of a pair never contend for one key.
+
   return [ticketLeaseKey(legRef(row.ticket_ref, row.trial_leg)), worktreeLeaseKey(row.worktree)];
 }
 
@@ -2249,14 +2249,14 @@ export interface LaunchPrep {
  * `db` here is a read-only replica: everything it resolves crosses the wire in the stamp instead.
  */
 async function prepareLaunch(db: Database | Store, row: SpinoffRow): Promise<LaunchPrep> {
-  // 217: a row queued through a server carries a repo SLUG, and the checkout it names is on THIS machine,
-  // so the path is derived here. Its worktree is derived here for the same reason — `<slug>.<branch>` is a
-  // relative path, and only the machine with the checkout can make it absolute.
-  // Resolve the launcher ONCE (#125) before spawning, so a row that fails to launch still records where
-  // it was headed, and nothing has to re-derive it from config later. The row's own `--launcher` (#135)
-  // wins over config, see rowLauncherName. The ENGINE is resolved the same way and for the same reason:
-  // it cannot be re-derived at land time, or a flipped setting would read a claude transcript (or worse,
-  // an opencode one) for a launch that ran under the other harness.
+
+
+
+
+
+
+
+
   return prepareLaunchWith(await rowRepoPathFor(db, row.repo), await rowLauncherNameFor(db, row), await spinoffEngineFor(db), row);
 }
 
@@ -2268,7 +2268,7 @@ async function prepareLaunch(db: Database | Store, row: SpinoffRow): Promise<Lau
  */
 export function prepareLaunchWith(repo: string, launcherName: LauncherName, engine: Engine, row: SpinoffRow): LaunchPrep {
   const worktree = row.worktree && isAbsolute(row.worktree) ? row.worktree : worktreePath(repo, worktreeKeyOf(row));
-  const resolvedWorktree = ensureWorktree({ ...row, repo, worktree }); // may differ from row.worktree when an existing worktree was adopted (#61)
+  const resolvedWorktree = ensureWorktree({ ...row, repo, worktree });
   installRepoWiring(projectSlugOf(row.repo), resolvedWorktree);
   const baseSha = isDemoBranch(row.branch) && row.base_sha ? row.base_sha : computeBaseSha(repo, row.branch);
   row.worktree = resolvedWorktree;
@@ -2278,30 +2278,30 @@ export function prepareLaunchWith(repo: string, launcherName: LauncherName, engi
   return { worktree: resolvedWorktree, base_sha: baseSha, launcher: launcherName, engine };
 }
 
-// --- the drain's three steps: CLAIM, launch, STAMP (191) ----------------------
-//
-// 189 could not put `spinoff drain` in the split class because its database half was a per-row
-// claim/lease/launch/stamp pass in ONE sweep, so it refused it instead -- which would have stopped the
-// 45s drain job dead at cutover. The sweep is separated here into two things that can each cross the
-// wire (`ob spinoff claim` and `ob spinoff stamp`) with the launch itself, which needs the tabs and the
-// process table, staying on this machine in between.
-//
-// THE CLAIM IS THE EXCLUSION, so it goes FIRST, against 189's local-half-first rule (see
-// `splitPartialFailure` for why that exception is the safe direction here). It must be atomic in the
-// strong sense: two drains that both read "pending" and then both write "launching" would each open a
-// tab for the same row, and two Claude sessions in one worktree cannot be undone by an error message.
-// So the claim is ONE conditional statement -- `UPDATE ... SET status='launching' WHERE id=? AND
-// status='pending' RETURNING *` -- and SQLite serialises writers, so exactly one drain gets a row back
-// and every other gets nothing. There is no read-then-write window for a second drain to interleave with.
-//
-// CRASH RECOVERY is the price of splitting the pass, and it is paid with a lease rather than a new
-// column. A claim takes `spinoff:<id>` under the row's branch for CLAIM_TTL_S, and the stamp releases it,
-// so a machine that dies between claim and stamp leaves a row that is `launching` with a lease that
-// simply LAPSES. `ob spinoff reclaim` (run at the head of every drain, and available by hand) puts such a
-// row back to `pending`, bounded by #151's MAX_LAUNCH_ATTEMPTS so a deterministic crash cannot relaunch
-// forever. Reusing the lease table is what keeps the fix additive: the claim IS a lease, it already has a
-// TTL, an owner and an expiry, and the alternative was a migration adding claimed_at/claimed_by to a live
-// table for a fact the lease already carries.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /**
  * How long a claim is good for before `spinoff reclaim` may take the row back. Far longer than any real
@@ -2459,7 +2459,7 @@ export async function claimSpinoffRow(
           else if ("error" in checked) refusal = checked.error;
           else if (JSON.stringify(checked.scope) !== started.snapshot) refusal = "declaration changed before launch";
           else if (!checked.scoped || checked.base !== started.base_sha) {
-            // An adopted or newly fetched base cannot share the original graph. Downgrade while locked.
+
             const repo = await acquireLeases(s, [`repo:${project}`], builderIdOf(candidate), AGENT_LEASE_TTL_S);
             if (!repo.ok) refusal = leaseUnavailableMessage(repo.hold);
             else await s.q.update(c).set({ snapshot: null, base_sha: null })
@@ -2489,8 +2489,8 @@ export async function claimSpinoffRow(
 
 async function claimLocked(s: Store, id: number, under: string, opts: NonNullable<Parameters<typeof claimSpinoffRow>[3]>, project: string | null): Promise<ClaimOutcome> {
   if (opts.projectIds && opts.projectIds.length === 0) return { claimed: null, error: null, remoteError: null };
-  // The scope is a condition of the claim itself, on the select and again inside the one conditional UPDATE,
-  // so no read-then-write gap can hand a scoped drain a row outside its projects.
+
+
   const inScope = opts.projectIds
     ? inArray(s.t.spinoff.item_id, s.q.select({ id: s.t.item.id }).from(s.t.item).where(inArray(s.t.item.project_id, [...opts.projectIds])))
     : undefined;
@@ -2501,14 +2501,14 @@ async function claimLocked(s: Store, id: number, under: string, opts: NonNullabl
     .limit(1)) as SpinoffRow[];
   const pending = pendings[0];
   if (!pending) return { claimed: null, error: null, remoteError: null };
-  // A flake row is not claimed for a machine held for flake work: it stays queued, and the refusal names the hold.
+
   const host = opts.host === undefined ? thisHost() : opts.host;
   if (host && (await rowIsFlake(s, pending))) {
     const hold = flakeHoldFor(await listFlakeHolds(s), host);
     if (hold) return { claimed: null, error: flakeHoldRefusal(hold), remoteError: null };
   }
-  // OB-1921: a claim lease that cannot be taken leaves the row `pending`. Moving it to `launching` with no
-  // claim on record is what used to strand a row there.
+
+
   const paused = await pausedRowReason(s, pending);
   if (paused) throw new ClaimDenied(paused);
   const keysForRow = await rowLeaseKeys(s, pending);
@@ -2518,12 +2518,12 @@ async function claimLocked(s: Store, id: number, under: string, opts: NonNullabl
   if (decision && !decision.scoped && project) keysForRow.push(`repo:${project}`);
   const claimLease = await acquireLeases(s, [spinoffClaimKey(id)], decision?.token ? digest(decision.token) : pending.branch, CLAIM_TTL_S);
   if (!claimLease.ok) return { claimed: null, error: leaseUnavailableMessage(claimLease.hold), remoteError: null };
-  // Still ONE conditional statement, so the atomicity the comment above rests on is unchanged: sqlite
-  // serialises writers and Postgres takes a row lock on the UPDATE, so exactly one drain gets a row back.
-  // OB-1920: through the transition table, and a lost claim is still a null, never a throw.
-  // OB-1921: the claim is THE launch attempt, so it is the one place `launch_attempts` is counted, and
-  // `launched_at` records when that attempt started (the stamp overwrites it with the launch time), which
-  // is what lets `reclaim` age a `launching` row whose claim lease has gone.
+
+
+
+
+
+
   let row: SpinoffRow;
   try {
     row = await moveSpinoff(
@@ -2538,12 +2538,12 @@ async function claimLocked(s: Store, id: number, under: string, opts: NonNullabl
     if (e instanceof SpinoffTransitionRefused) return { claimed: null, error: null, remoteError: null };
     throw e;
   }
-  // Claim the ticket + worktree BEFORE spawning, under the agent id the registry uses (the branch in OmniSlash,
-  // the lowercase ref in a clean repo, OB-1992), so the spawned agent's own `ob agent register --id <that id>`
-  // refreshes the same keys rather than colliding with them. The drain pre-checks too; this is the
-  // authoritative, transactional claim.
-  // OB-2230: a `flake` row also takes the machine-wide `flake:slot`, in the SAME transaction, so a second flake
-  // fix is refused here as atomically as a second builder on one ticket.
+
+
+
+
+
+
   const keys = await launchClaimKeys(s, decision?.scoped ? keysForRow.filter(k => !k?.startsWith("repo:")) : keysForRow, under);
   const claimed = await acquireLeases(s, keys, builderIdOf(row), AGENT_LEASE_TTL_S);
   if (!claimed.ok) {
@@ -2555,10 +2555,10 @@ async function claimLocked(s: Store, id: number, under: string, opts: NonNullabl
           : leaseUnavailableMessage(claimed.hold);
     return { claimed: row, error, remoteError: null };
   }
-  // The slot outlives a builder's 900 s agent TTL between beats: a fix loops a test for hours. Same holder, so
-  // this only moves its TTL; `ob agent heartbeat` keeps it alive after that.
+
+
   if (keys.includes(FLAKE_SLOT_KEY)) await acquireLeases(s, [FLAKE_SLOT_KEY], builderIdOf(row), FLAKE_SLOT_TTL_S);
-  // Read at claim so a queued build cannot carry a stale declaration into its launch.
+
   if (decision?.token) row.claim_token = decision.token;
   if (decision?.base) row.claim_base = decision.base;
   const scope = decision?.scope ?? await buildScopeFor(s, row.ticket_ref, row.item_id).catch((error: unknown) => {
@@ -2587,8 +2587,8 @@ export async function stampSpinoff(db: Database | Store, input: StampInput): Pro
       const row = await getSpinoffRow(s, input.id);
       if (row?.launch_attempts !== input.cancel_attempt || !["launching", "launched", READY_FOR_GATE].includes(row.status)) throw new AppError("stale cancellation");
       if (row.status === "launching") {
-        // Only an explicit cancellation of an expired, confirmed attempt can retire a lost launcher.
-        // Lock the lease before checking expiry so a concurrent renewal cannot be discarded.
+
+
         const resource = spinoffClaimKey(row.id);
         if (s.kind === "postgres") {
           const lease = s.q.select().from(s.t.lease).where(eq(s.t.lease.resource, resource));
@@ -2620,8 +2620,8 @@ async function stampLocked(s: Store, input: StampInput) {
   const rows = (await s.q.select().from(s.t.spinoff).where(eq(s.t.spinoff.id, input.id)).limit(1)) as SpinoffRow[];
   const row = rows[0];
   if (!row) throw new AppError(`no spinoff #${input.id}`);
-  // 384: the TUI exists only AFTER the first launched stamp, so a later pass writes the captured
-  // opencode id onto an already-launched row. That must not increment launch_attempts or re-register.
+
+
   if (row.status === "launched" && input.outcome === "launched" && input.session_id) {
     await moveSpinoff(s, row.id, "stamp", { session_id: input.session_id }, ["launched"]);
     await registerAgent(s, {
@@ -2639,32 +2639,32 @@ async function stampLocked(s: Store, input: StampInput) {
   if (input.launcher) resolved.launcher = input.launcher;
   if (input.session_id) resolved.session_id = input.session_id;
   if (input.engine) resolved.engine = input.engine;
-  // 1120: a T3 launch records the thread it opened -- or ADOPTED, which is the retry case: the ids are
-  // what the NEXT attempt needs to find the thread instead of opening a second one. Written on the
-  // `failed` path too (a stamp that failed after the thread existed still leaves the ids to be found by
-  // adoption, and the row's own error says what happened).
+
+
+
+
   if (input.t3_thread_id) resolved.t3_thread_id = input.t3_thread_id;
   if (input.t3_run_id) resolved.t3_run_id = input.t3_run_id;
   if (input.t3_host) resolved.t3_host = input.t3_host;
   if (input.model) resolved.model = input.model;
-  // OB-1815: the launch's final effort text replaces the level --effort named at queue, as the model is stamped.
+
   if (input.effort) resolved.effort = input.effort;
   if (input.outcome === "launched") {
-    // OB-1920: only a claimed (`launching`) row is launched; a pending row is claimed first, and a merged or
-    // failed one is never brought back.
+
+
     await moveSpinoff(
       s,
       row.id,
       "stamp",
-      { ...resolved, agent_id: builderIdOf(row), launched_at: nowIso() }, // OB-1921: the attempt was counted at the claim
+      { ...resolved, agent_id: builderIdOf(row), launched_at: nowIso() },
       ["launching"],
     );
-    // 1189: NO workflow word is claimed here. `launching` was the launcher's honest bookend (#146), and
-    // it is a LAUNCHER word that left `agent.status` when the vocabulary split — the spinoff row already
-    // carries it (`SPINOFF_STATUSES`), and the agent row does not need a second copy. So the row is
-    // created for the tree/lease with NO status at all, and the agent's own first
-    // `ob agent register --status <s>` is what puts a workflow word on it. The row reads `-` until then,
-    // which is the honest thing for a launch nothing has confirmed.
+
+
+
+
+
+
     await registerAgent(s, {
       id: builderIdOf(row),
       ticket: legRef(row.ticket_ref, row.trial_leg),
@@ -2672,25 +2672,25 @@ async function stampLocked(s: Store, input: StampInput) {
       branch: row.branch,
       status: null,
       launcher: input.launcher ?? row.launcher ?? undefined,
-      // 1120: the id that lets a human REOPEN this launch. For `t3` it is the thread id (the agent's
-      // session_id column is the same idea — "the id that lets a human reopen the session" — and a
-      // second column would be a second truth). A t3 row's own `session_id` column stays NULL: it is
-      // the Claude Code session, and the thread lives in `t3_thread_id` where reconcile reads it.
+
+
+
+
       sessionId: input.session_id ?? input.t3_thread_id ?? undefined,
       ttlS: AGENT_LEASE_TTL_S,
     });
   } else {
-    // OB-1920: any live row may fail (drain, spike end, abandon from pending); a merged or failed one may not.
+
     await moveSpinoff(s, row.id, "fail", { ...resolved, error: (input.error ?? "").slice(0, 500) });
-    // OB-2230: a failed row frees the one flake slot now, not after its 6 hour TTL, so the next flake dispatches.
+
     await releaseLease(s, FLAKE_SLOT_KEY, builderIdOf(row));
-    // The repo slot goes with it, so the project's next builder launches.
+
     for (const key of await listLeasesByHolder(s, builderIdOf(row))) if (leaseKeyClass(key) === "repo") await releaseLease(s, key, builderIdOf(row));
   }
-  // The claim is answered either way, so nothing has to wait for its TTL to know this row is settled.
+
   await releaseLease(s, spinoffClaimKey(row.id), input.claim_token ? digest(input.claim_token) : row.branch);
   for (const m of input.route_moves ?? []) await recordRowDecision(s, row, m.from, m.to, { note: m.note, actor: input.decision?.actor });
-  // 1515: the row's own move, on its item's trail — queued/launching -> building/landed.
+
   await recordRowDecision(
     s,
     row,
@@ -2711,7 +2711,7 @@ async function stampLocked(s: Store, input: StampInput) {
  */
 export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntry[]> {
   const store = asStore(db);
-  const nowMs = Date.now(); // one instant for both the hold's expiry and the row's age
+  const nowMs = Date.now();
   const entries: ReclaimEntry[] = [];
   const rows = (await store.q.select().from(store.t.spinoff).where(eq(store.t.spinoff.status, "launching"))) as SpinoffRow[];
   for (const candidate of rows) {
@@ -2727,7 +2727,7 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
       const row = await getSpinoffRow(s, candidate.id);
       if (row?.status !== "launching" || row.launch_attempts !== candidate.launch_attempts) return;
       const [claim] = await s.q.select().from(c).where(eq(c.row_id, row.id));
-      // After the client crosses the launch boundary, loss of contact cannot prove it never spawned.
+
       const hold = await recordedHold(s, spinoffClaimKey(row.id), nowMs);
       if (claim?.generation.startsWith("started:")) {
         if (!hold || hold.expired) warn(`#${row.id} confirmed launch but never stamped. Verify the launcher and thread have stopped before using ob spinoff abandon ${row.id} --force --note '<verification>'.`);
@@ -2743,7 +2743,7 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
         if (Number.isFinite(sinceMs) && nowMs - sinceMs <= CLAIM_TTL_S * 1000) return;
         error = `launching since ${since} with no claim on record and never stamped`;
       }
-      const attempts = Math.max(row.launch_attempts ?? 0, 1); // older claims did not count themselves
+      const attempts = Math.max(row.launch_attempts ?? 0, 1);
       const retrying = attempts < MAX_LAUNCH_ATTEMPTS;
       try {
         if (retrying) {
@@ -2752,14 +2752,14 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
           await moveSpinoff(s, row.id, "fail", { error, launch_attempts: attempts }, ["launching"]);
         }
       } catch (e) {
-        if (e instanceof SpinoffTransitionRefused) return; // stamped since it was read: not abandoned after all
+        if (e instanceof SpinoffTransitionRefused) return;
         throw e;
       }
       if (claim) {
         await releaseReservation(s, claim);
         if (hold) await releaseLease(s, spinoffClaimKey(row.id), hold.holder);
       }
-      // nothing is running under them, so holding them only blocks the retry (the claim is the branch's, the rest the builder's)
+
       for (const h of new Set([row.branch, builderIdOf(row)])) await releaseLeasesByHolder(s, h);
       entries.push({ id: row.id, ticket: row.ticket_ref, status: retrying ? "pending" : "failed", attempts });
     });
@@ -2787,8 +2787,8 @@ export async function landSpinoff(
   if (itemId && isSpikeTagged(await getTags(s, itemId))) {
     throw new AppError(`${row.ticket_ref} is a spike and cannot land`);
   }
-  // OB-1920: only a building or handed-off row lands; a queued or launching one has nothing to land.
-  // OB-1993: a zero read (a machine with no transcripts) never overwrites a count the row already has.
+
+
   const keep = usage.totalTokens === 0 && (row.total_tokens ?? 0) > 0;
   await s.txn("retire integrated work", async tx => {
     await lockProject(tx, row);
@@ -2798,8 +2798,8 @@ export async function landSpinoff(
   });
   const landDecision = prUrl ? { ...decision, extra: { ...decision.extra, pr_url: prUrl } } : decision;
   await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord("merged"), landDecision, "land");
-  await finishRowAgent(s, row); // 341: does not drop an architect hold the builder inherited
-  await noteTrialLanded(s, row.id); // OB-1991: a trial winner's launch to landed
+  await finishRowAgent(s, row);
+  await noteTrialLanded(s, row.id);
 }
 
 /** OB-1993, OS-163: what a client read for one row it asks to land: the tokens, and the branch's merged PR if any. */
@@ -2959,15 +2959,15 @@ export function localSpinoffSteps(db: Database | Store, under = "", decision: De
     reclaim: async () => ({ entries: await reclaimSpinoffs(db), remoteError: null }),
     claim: (row) => claimSpinoffRow(db, row.id, under, { capability: 1, confirm: row.claim_token, base: row.base_sha }),
     heartbeatClaim: async (row) => {
-      // OB-1922: a beat never revives a lapsed claim, so a launch that outlived its claim takes it again
-      // with a fresh acquire (refused if anyone else holds it live), which keeps reclaim off it
+
+
       if (row.claim_token) await heartbeatLease(db, spinoffClaimKey(row.id), digest(row.claim_token));
       else await heartbeatOrReacquire(db, spinoffClaimKey(row.id), row.branch, CLAIM_TTL_S);
     },
     stamp: async (input) => {
-      // 1515: the drain's --note/--holder travel with every stamp it makes, not just its land, so a
-      // queued -> building launch the drain caused says so. An input that names its own decision wins.
-      // OB-1920: a refused transition comes back as the step's error string, like a remote refusal does.
+
+
+
       try {
         await stampSpinoff(db, { ...input, decision: input.decision ?? decision });
         return null;
@@ -2977,7 +2977,7 @@ export function localSpinoffSteps(db: Database | Store, under = "", decision: De
       }
     },
     land: async (input) => {
-      // Reconcile retires a merged row on nobody's say-so, so its trail entry names the actor it ran under.
+
       try {
         await landSpinoff(db, input.id, input.tokens, { ...decision, actor: decision.actor ?? (under || "reconcile") }, input.pr_url ?? null);
         return null;
@@ -2987,7 +2987,7 @@ export function localSpinoffSteps(db: Database | Store, under = "", decision: De
       }
     },
     agentDone: async (id) => {
-      const { done } = await finishAgent(db, id); // 341: releases only this agent's own leases
+      const { done } = await finishAgent(db, id);
       return { done, error: null };
     },
   };
@@ -3020,7 +3020,7 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
       return { entries: parsed.value.reclaimed ?? [], remoteError: null };
     },
     claim: async (row) => {
-      // The hold check names the machine that launches the builder, this one, not the server.
+
       const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--claim-version", "1", ...(row.claim_token ? ["--claim-token", row.claim_token, ...(row.base_sha ? ["--base-sha", row.base_sha] : [])] : []), "--json"];
       const outcome = remote.write(argv);
       if (!outcome.ok) return { claimed: null, error: null, remoteError: outcome.message };
@@ -3031,8 +3031,8 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
     },
     heartbeatClaim: async (row) => {
       const beat = remote.write(["lease", "heartbeat", spinoffClaimKey(row.id), "--holder", row.claim_token ? digest(row.claim_token) : row.branch, "--json"]);
-      // OB-1922: a lapsed claim is not revived by a beat; take it again with a fresh acquire. Only on the
-      // expiry refusal, as the local and API paths do: a claim reclaim released stays released.
+
+
       const expired = !beat.ok && parseStepAnswer<{ error?: string }>(["lease", "heartbeat"], beat.stdout).value?.error === "LeaseExpiredError";
       if (expired && !row.claim_token) remote.write(["lease", "acquire", spinoffClaimKey(row.id), "--holder", row.branch, "--ttl", String(CLAIM_TTL_S)]);
     },
@@ -3041,7 +3041,7 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
       return outcome.ok ? null : outcome.message;
     },
     land: async (input) => {
-      // 1515: the note the sweep was given travels with its retire; the server records it on the item.
+
       const outcome = remote.write(landArgv(input.id, input.tokens, decision, input.pr_url ?? null));
       return outcome.ok ? null : outcome.message;
     },
@@ -3070,7 +3070,7 @@ export function stampArgv(input: StampInput): string[] {
   if (input.t3_run_id) argv.push("--t3-run", input.t3_run_id);
   if (input.t3_host) argv.push("--t3-host", input.t3_host);
   if (input.model) argv.push("--model", input.model);
-  if (input.effort) argv.push("--effort", input.effort); // OB-1815: the text a launch stamped, e.g. 'default (high)'
+  if (input.effort) argv.push("--effort", input.effort);
   if (input.error) argv.push("--error", input.error);
   argv.push(...decisionArgs(input.decision));
   return argv;
@@ -3086,7 +3086,7 @@ export function decisionArgs(decision: DecisionOpts = {}): string[] {
 
 /** The land as an argv, for the same reason: a failed land must print the command that repeats it. */
 export function landArgv(id: number, usage: TokenUsage, decision: DecisionOpts = {}, prUrl: string | null = null): string[] {
-  // OS-163: always sent, empty when the client found none, so the writer never reads gh on its own host
+
   const pr = ["--pr-url", prUrl ?? ""];
   return [
     "spinoff",
@@ -3127,8 +3127,8 @@ export async function alreadyLandedReason(
   row: SpinoffRow,
   readCommits: (repo: string) => Commit[] = originMainCommits,
 ): Promise<string | null> {
-  // A row never launched has no `base_sha`, and without one every old commit counts: a reopened ticket's
-  // first landing would then block its re-dispatch for good. Such a row is judged by the ticket's status alone.
+
+
   const landed = await landedTicketRefs(db, [row], row.base_sha ? readCommits : () => []);
   if (!landed.has(row.id)) return null;
   return `${row.ticket_ref} already landed (ticket done, or a landing commit is on origin/main); 'ob spinoff abandon ${row.id}' retires this row, or reopen the ticket to launch it`;
@@ -3144,13 +3144,13 @@ export interface DbHalfFailure {
 export interface DrainResult {
   launched: string[];
   failed: Array<{ ticket: string; error: string }>;
-  blocked: LeaseBlocked[]; // left pending: another live session holds this ticket/worktree (#97)
-  not_ready: LaunchNotReady[]; // left pending: the configured launcher cannot start it yet (#118); empty since ob 1109
-  reclaimed: ReclaimEntry[]; // taken back from a drain that claimed them and never stamped (191)
-  db_failures: DbHalfFailure[]; // launched HERE, unrecorded THERE (191)
-  remote_error: string | null; // the server could not be asked, so the sweep stopped (191)
+  blocked: LeaseBlocked[];
+  not_ready: LaunchNotReady[];
+  reclaimed: ReclaimEntry[];
+  db_failures: DbHalfFailure[];
+  remote_error: string | null;
   remaining_pending: number;
-  active: number; // BUILD agent rows after the drain (expired included; architect-* excluded); informational
+  active: number;
   /** OB-1796: which repo this pass was allowed to launch: `all`, or the repo's slug. */
   scope: string;
   /** OB-1796: queued rows left alone because they belong to another repo. Never claimed, never failed. */
@@ -3159,11 +3159,11 @@ export interface DrainResult {
   by_repo: Record<string, { launched: number; failed: number }>;
 }
 
-// --- OB-1796: a drain launches the caller's repo, not every repo's -----------------------------------
-// `ob spinoff drain` once launched every pending row on the tracker, so an architect draining its own repo
-// opened another architect's builders in someone else's worktree and tier. The scope is decided ONCE, up
-// front, by the rule `ob spinoff <ref>` uses for "here" (`--repo`, else the cwd), and rows are compared by the CHECKOUT they name, never by string: a row carries a slug when it
-// was enqueued over the API and a path when it was enqueued locally.
+
+
+
+
+
 
 /** Which repo(s) a drain pass may launch. */
 export type DrainScope =
@@ -3205,8 +3205,8 @@ export function resolveDrainScope(
   const input = (opts.repo ?? opts.cwd).trim();
   let target: string | null = null;
   if (looksLikeRepoPath(input, opts.cwd)) {
-    // A path (the cwd, or a --repo path): the checkout it is in, a worktree mapped to its main repo. A
-    // checkout outside ~/dev still resolves, exactly as `ob spinoff <ref>` uses the cwd as it is.
+
+
     const abs = canonicalDir(resolve(opts.cwd, expandHome(input)));
     if (abs && isGitRepoDir(abs)) {
       const main = worktreeRepoOf(abs);
@@ -3251,7 +3251,7 @@ export function rowInDrainScope(scope: DrainScope, repo: string): boolean {
 
 /** The repo name a report shows for a row: its full slug, or the checkout's basename for a row that carries a path. */
 export function drainRepoLabel(repo: string): string {
-  // A slug keeps its owner (`a/foo` and `b/foo` are two repos); a path is named by its checkout.
+
   return isAbsolute(repo) ? lastRepoSegment(repo) : repo;
 }
 
@@ -3284,26 +3284,26 @@ export async function launchQueuedRow(
   readCommits: (repo: string) => Commit[] = originMainCommits,
   released: { paused?: boolean; parallel?: boolean } = {},
 ): Promise<RowLaunch> {
-  // Another live session holds this ticket/worktree (#97), so leave the row PENDING (not failed) and
-  // report it. A dispatch that carries --parallel itself says so: a split client's replica may not hold the
-  // trail line the server just wrote, and would otherwise find the holder's repo slot here. The claim still
-  // reads the trail where it runs, on the server once there is one.
+
+
+
+
   const hold = await foreignHold(db, await rowLeaseKeys(db, pending, released.parallel), [leaseHolderId(), pending.branch, builderIdOf(pending), under]);
   if (hold) return { kind: "blocked", blocked: { ticket: pending.ticket_ref, resource: hold.resource, holder: hold.holder } };
-  // OS-134: a paused or archived project's row stays pending unless an --allow-paused released this row. A
-  // dispatch that carries the override itself says so (`pausedReleased`): a split client's replica may not hold
-  // the trail line the server just wrote.
+
+
+
   const reason = (released.paused ? null : await pausedRowReason(db, pending)) ?? (await alreadyLandedReason(db, pending, readCommits));
   if (reason) return { kind: "not-ready", reason };
-  // THE CLAIM: atomic, and on the server once there is one. Nothing local has happened yet, so losing
-  // the race costs nothing and a claim that cannot be taken leaves no residue at all.
+
+
   const outcome = await steps.claim(pending);
   if (outcome.remoteError) return { kind: "remote-error", error: outcome.remoteError };
   const row = outcome.claimed;
-  // OB-1921: a claim lease that could not be taken leaves the row pending, and says why.
-  if (!row) return outcome.error ? { kind: "not-ready", reason: outcome.error } : { kind: "raced" }; // else no longer pending
+
+  if (!row) return outcome.error ? { kind: "not-ready", reason: outcome.error } : { kind: "raced" };
   if (outcome.error) {
-    // Older hosts can commit a claim before discovering a conflicting lease.
+
     const stampError = await steps.stamp({ id: row.id, outcome: "failed", error: outcome.error });
     return {
       kind: "failed",
@@ -3322,9 +3322,9 @@ export async function launchQueuedRow(
       if (reason) return { kind: "not-ready", reason };
     }
     const launcher = ASYNC_LAUNCHERS[prep.launcher]!;
-    // The prep is synchronous git (its fetch capped at 30s), so only the launcher can outlive the claim TTL.
+
     const effect = await withClaimHeartbeat(() => steps.heartbeatClaim(row), () => launcher(db, row));
-    // THE STAMP: the row, and the agent registration tied to this repo (id = agent_id = the builder id, OB-1992).
+
     const stamp: StampInput = {
       id: row.id,
       outcome: "launched",
@@ -3379,10 +3379,10 @@ export async function drainSpinoffs(
   steps: SpinoffSteps = localSpinoffSteps(db, under),
   scope: DrainScope = ALL_REPOS,
 ): Promise<DrainResult> {
-  // `Database | Store` since 337 pass 5: every read this sweep makes now goes through the store, the
-  // config ones (the launcher routing, the `--repo` slug map) through the `...For` forms beside
-  // settings.ts's synchronous `setting()`. What stays on this machine either way is the part that is
-  // ABOUT this machine: the worktrees and git.
+
+
+
+
   const launched: string[] = [];
   const failed: Array<{ ticket: string; error: string }> = [];
   const blocked: LeaseBlocked[] = [];
@@ -3392,9 +3392,9 @@ export async function drainSpinoffs(
   const byRepo: DrainResult["by_repo"] = {};
   let remoteError: string | null = null;
 
-  // Before anything is claimed: take back the rows a previous drain claimed and never stamped, so a
-  // machine that died mid-pass cannot strand its rows (191). It reads the claim leases, so a claim still
-  // inside its TTL is left alone.
+
+
+
   const recovered = await steps.reclaim();
   if (recovered.remoteError) {
     return {
@@ -3411,7 +3411,7 @@ export async function drainSpinoffs(
   const pendings = await pendingSpinoffs(db);
 
   for (const pending of pendings) {
-    // OB-1796: another repo's row is neither claimed nor failed; it stays queued for its own architect.
+
     if (!rowInDrainScope(scope, pending.repo)) {
       skipped.push({ ticket: pending.ticket_ref, repo: drainRepoLabel(pending.repo) });
       continue;
@@ -3429,7 +3429,7 @@ export async function drainSpinoffs(
     }
     else if (r.kind === "remote-error") {
       remoteError = r.error;
-      break; // the server is unreachable: every remaining row would fail the same way
+      break;
     }
   }
   return {
@@ -3468,16 +3468,16 @@ function claimNotStamped(row: SpinoffRow, why: string, detail: string): string {
   });
 }
 
-// --- the app reports a spawn that produced nothing (#151, on #146's report path) ------------------
-// `launch` stamps the row `launched` before anything can know a process exists, exactly as it must (the
-// registry row is what a tab nests under). #146 taught the app to report the spawn it found produced no
-// session; that correction reached the AGENT row and stopped there, so `spinoff.status` kept saying
-// `launched` for a session that never started — which left nothing to re-enqueue the launch.
-//
-// The correction arrives through #146's OWN report (`ob agent register --spawn-failed`), deliberately:
-// the agent row and the row status drifted apart precisely because two separate mechanisms wrote them.
-// It is NEVER inferred here - no age threshold, no "no process found" guess - because a guessed failure
-// is how the original false `working` arose. The app knows; the app says so.
+
+
+
+
+
+
+
+
+
+
 
 /**
  * How many times one row may be launched: the first attempt plus ONE retry (#151).
@@ -3540,19 +3540,19 @@ export async function recordSpinoffSpawnFailure(
 }
 
 async function retryFailedSpawn(s: Store, row: SpinoffRow, reason: string): Promise<SpawnFailureRecord | null> {
-  // This legacy callback carries only a reusable agent name, never a fenced launch generation.
+
   const [protectedRow] = await s.q.select().from(s.t.scopeClaim).where(eq(s.t.scopeClaim.row_id, row.id));
   if (protectedRow && !protectedRow.generation.startsWith("legacy:")) return null;
   const attempts = row.launch_attempts ?? 0;
   const retrying = attempts < MAX_LAUNCH_ATTEMPTS;
   const error = reason.slice(0, 500);
-  // Clearing agent_id/launched_at on a retry keeps the row from claiming a launch it no longer has;
-  // the next drain re-stamps both when it actually relaunches.
+
+
   try {
     if (retrying) await moveSpinoff(s, row.id, "retry", { error, agent_id: null, launched_at: null }, ["launching", "launched"]);
     else await moveSpinoff(s, row.id, "fail", { error }, ["launching", "launched"]);
   } catch (e) {
-    if (e instanceof SpinoffTransitionRefused) return null; // moved since it was read: nothing launched to record
+    if (e instanceof SpinoffTransitionRefused) return null;
     throw e;
   }
   if (protectedRow) await releaseReservation(s, protectedRow);
@@ -3596,7 +3596,7 @@ export function gitMergedChecker(): MergeChecker {
   return (repo, branch) => {
     let set = cache.get(repo);
     if (!set) {
-      set = mergedBranches(repo, mainRefFor(repo)).merged; // OB-2141: squash-merged PRs count
+      set = mergedBranches(repo, mainRefFor(repo)).merged;
       cache.set(repo, set);
     }
     return set.has(branch);
@@ -3605,8 +3605,8 @@ export function gitMergedChecker(): MergeChecker {
 
 export interface ReconcileResult {
   merged: string[];
-  blocked: LeaseBlocked[]; // would have been marked landed, but another live session holds it (#97)
-  db_failures: DbHalfFailure[]; // merged per THIS machine's git, not recorded on the server (191)
+  blocked: LeaseBlocked[];
+  db_failures: DbHalfFailure[];
   /** 1120: live `t3` rows whose run state was mirrored onto their agent row. Absent on the API-client
    *  reconcile, which asks the host for rows and has no T3 credential of its own. */
   mirrored?: T3MirrorEntry[];
@@ -3619,7 +3619,7 @@ export interface ReconcileResult {
   retired?: Array<{ ticket: string; error: string }>;
 }
 
-// OB-1993: the row's reader lives beside `tokenSourceFor`, so reconcile, close and backfill share one expression.
+
 export { tokensForRow, type TokenReader };
 
 /**
@@ -3671,7 +3671,7 @@ function onlyPickedUpMain(repo: string, base: string, branch: string): boolean {
   const log = sh(["git", "-C", repo, "reflog", "show", "--format=%gs", `refs/heads/${branch}`, "--"]);
   const entries = (log.out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
   if (!log.ok || entries.length === 0) return false;
-  // a commit made on the branch: its own, or a merge that was not a fast-forward (a review round on this ticket)
+
   return !entries.some((e) => /^(commit|cherry-pick|revert|am)\b/.test(e) || (/^(merge|pull)\b/.test(e) && !e.endsWith("Fast-forward")));
 }
 
@@ -3765,7 +3765,7 @@ export async function landedTicketRefsVia(
   const landed = new Set<number>();
   const commitsByRepo = new Map<string, Commit[]>();
   for (const row of rows) {
-    if (isDemoBranch(row.branch)) continue; // a demo has nothing to land; only demo-done ends it
+    if (isDemoBranch(row.branch)) continue;
     const status = await read.status(row.ticket_ref);
     const repo = await read.repoPath(row.repo);
     if (!commitsByRepo.has(repo)) {
@@ -3902,7 +3902,7 @@ export async function settleStuckSpinoffs(
       let baseSha = row.base_sha ?? null;
       const landedNow = done || byCommit.has(row.id);
       if (!landedNow) {
-        // A verdict recorded on the row (every repo but personal) is finished work, as a State: line in git is.
+
         const forkSha = await read.committed(row);
         if (!forkSha && !row.verdict) continue;
         baseSha ??= forkSha;
@@ -3916,8 +3916,8 @@ export async function settleStuckSpinoffs(
         if (done) await fail(row, demoEndError("closed"));
         continue;
       }
-      // A landed row is stamped as it is: the landing pass ends it merged this same reconcile. A verdict row is
-      // stamped only with its thread; a throw (T3 cannot say) leaves it for the next pass.
+
+
       let thread = row.t3_thread_id ? { threadId: row.t3_thread_id, runId: row.t3_run_id ?? null } : null;
       if (!landedNow && !thread) {
         thread = await read.thread(row);
@@ -4009,7 +4009,7 @@ export async function settleEndedBuilders(
   const out: { retired: Array<{ ticket: string; error: string }>; db_failures: DbHalfFailure[] } = { retired: [], db_failures: [] };
   for (const row of rows) {
     if (row.status !== "launched" || row.launcher !== T3_LAUNCHER || !row.t3_thread_id) continue;
-    if (isDemoRow(row)) continue; // a demo stays building until demo-done, whatever its thread does
+    if (isDemoRow(row)) continue;
     try {
       if (row.verdict || (await read.committed(row))) continue;
       const why = await read.ended(row);
@@ -4118,7 +4118,7 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
         .where(and(eq(s.t.spinoff.t3_thread_id, entry.threadId), eq(s.t.spinoff.status, "launched")))
         .limit(1);
       if (!candidate) continue;
-      // A concurrent reconcile may have replaced the thread while we acquired the row claim.
+
       const resource = spinoffClaimKey(candidate.id);
       if (!(await acquireLease(s, resource, holder, CLAIM_TTL_S)).ok) continue;
       held = resource;
@@ -4162,41 +4162,41 @@ export async function reconcileSpinoffs(
   readOriginCommits: (repo: string) => Commit[] = originMainCommits,
 ): Promise<ReconcileResult> {
   await stampEmptyOpencodeSessions(db, steps);
-  // 1120: mirror every LIVE t3 row's run state onto its agent row FIRST, so a run that ended is reflected
-  // before this pass decides anything from git. It never touches a spinoff QUEUE status (T3 has no
-  // "waiting to be launched for a ticket") and reports rather than throws: T3 being down is not a reason
-  // to fail the queue, and a row whose thread is unreadable keeps its last honest agent value.
+
+
+
+
   const mirror = await reconcileT3Runs(db);
   for (const s of mirror.skipped) warn(`  ⚠ ${s.ticket}: ${s.reason}`);
   await relaunchCreditFailures(db, mirror.mirrored);
   const merged: string[] = [];
   const blocked: LeaseBlocked[] = [];
   const dbFailures: DbHalfFailure[] = [];
-  // OS-203: queued and stuck-launching rows whose ticket closed, BEFORE the landable read, so a stuck row
-  // stamped here is landed by the pass below.
+
+
   const s = asStore(db);
   const waiting = (await s.q.select().from(s.t.spinoff).where(inArray(s.t.spinoff.status, ["pending", "launching"]))) as SpinoffRow[];
   const stuck = await settleStuckSpinoffs(waiting, { ...localStuckReads(db, readOriginCommits), groupReads: steps.groupReads }, steps.stamp);
   dbFailures.push(...stuck.db_failures);
   const rows = await landableSpinoffs(db);
   const landed = await landedTicketRefs(db, rows, readOriginCommits);
-  const landing = new Set<number>(); // OS-226: rows the land pass acted on are not judged for an ended builder
+  const landing = new Set<number>();
   for (const row of rows) {
-    if (isDemoRow(row)) continue; // a demo is pinned at a commit main already has; only demo-done ends it
-    const repo = await rowRepoPathFor(db, row.repo); // a slug row (217) names its checkout on this machine
+    if (isDemoRow(row)) continue;
+    const repo = await rowRepoPathFor(db, row.repo);
     const branchDone = isMerged(repo, row.branch) && countUnique(repo, row.base_sha, row.branch) > 0;
-    // A LANDING commit on origin/main, or a done ticket, counts even when local main has
-    // not moved (ob 932); a chart/docs note naming the ticket, or a commit older than the
-    // row's base_sha, does not (ob 1201). A handed-off row lands on the branch being merged or on its
-    // ticket being DONE (1596: `ob close` is the land decision, and a squash never makes the branch an
-    // ancestor of main); a commit naming the ticket does not retire it, the architect squashes before it closes.
+
+
+
+
+
     const originDone =
       row.status === READY_FOR_GATE ? (await getItem(db, row.ticket_ref))?.status === "done" : landed.has(row.id);
     if (!branchDone && !originDone) continue;
     landing.add(row.id);
-    // OB-1826: a closed spike's ticket reads `done`, which is a landing for any other row. A spike has nothing
-    // to land, so a reconcile that runs between the close and its stamp retires it as the spike end the close
-    // would have, never as `merged`.
+
+
+
     const itemId = row.item_id ?? (await ticketItemIdFor(db, row.ticket_ref));
     const tags = itemId ? await getTags(db, itemId) : [];
     if (itemId && isSpikeTagged(tags)) {
@@ -4205,28 +4205,28 @@ export async function reconcileSpinoffs(
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: spikeEndError("closed") });
           await finishRowAgent(db, row);
         } catch (e) {
-          if (!(e instanceof SpinoffTransitionRefused)) throw e; // the close ended it first (OB-1920)
+          if (!(e instanceof SpinoffTransitionRefused)) throw e;
         }
       }
       continue;
     }
-    // Marking a row landed (and deregistering its agent) is a finalisation, so it must not happen under
-    // a THIRD party's lease (#97), e.g. an architect mid-review of this very ticket. The row's OWN agent is not
-    // foreign: reconcile is that agent's completion, and it releases the agent's leases below. Neither is
-    // `under`, the holder the caller named (#136): the architect holding `ticket:<n>` for its gate IS the
-    // reviewer, so its own hold must not block the landing it is performing.
+
+
+
+
+
     const self = [leaseHolderId(), builderIdOf(row), under];
     const hold = await foreignHold(db, spinoffLeaseKeys(row), self);
     if (hold) {
       blocked.push({ ticket: row.ticket_ref, resource: hold.resource, holder: hold.holder });
       continue;
     }
-    // The token reader is the ENGINE's, from the engine the row was STAMPED with (0023): a claude launch
-    // keeps its totals in ~/.claude/projects jsonl, an opencode launch in its own session table, and
-    // neither is readable by the other's reader. A NULL `engine` (a pre-0023 row) reads as claude, which
-    // is truthful because nothing before this migration could have launched opencode.
-    const usage = (readTokens ?? tokensForRow(row))(row.worktree); // recover this agent's totals from ITS transcript source
-    const prUrl = mergedPrUrlFor(repo, row.branch); // OS-163: the merged PR, for the timeline's Merged line
+
+
+
+
+    const usage = (readTokens ?? tokensForRow(row))(row.worktree);
+    const prUrl = mergedPrUrlFor(repo, row.branch);
     const landError = await steps.land({ id: row.id, tokens: usage, pr_url: prUrl });
     if (landError) {
       dbFailures.push({
@@ -4242,7 +4242,7 @@ export async function reconcileSpinoffs(
     }
     merged.push(row.ticket_ref);
   }
-  // OS-226: a building row whose builder thread ended without a handoff is abandoned, so "building" counts live builders.
+
   const ended = await settleEndedBuilders(
     rows.filter((r) => !landing.has(r.id)),
     endedBuilderReads(
@@ -4284,13 +4284,13 @@ export async function landClosedItemSpinoffs(
     const item = await getItem(db, itemId);
     if (!item) return { landed, ended, error: null };
     const { rows } = await spinoffRowsServingItem(db, await landableSpinoffs(db), item);
-    // OB-1826: a spike has no merge to land. Its close retires the row as an ordinary `failed` one whose error
-    // carries the `spike:` marker, so `landed` never claims a merge that did not happen and `spinoff mix`
-    // never counts it as one.
+
+
+
     const spike = isSpikeTagged(await getTags(db, item.id));
     for (const row of rows) {
       const actor = decision.actor ?? "close";
-      // OB-1920: a row a racing reconcile already retired is refused by the table; skip it, the rest still land.
+
       try {
         if (spike) {
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: spikeEndError(decision.note), decision: { ...decision, actor } });
@@ -4313,15 +4313,15 @@ export async function landClosedItemSpinoffs(
   }
 }
 
-// --- ready-for-gate (ob 391) ------------------------------------------------
-// An interactive spinoff is declared done by the HUMAN, never self-declared. `ob agent done` deletes
-// the row (and used to drop the architect's ticket lease: 341 keeps an inherited hold); `spinoff watch` only fired on a MERGE. The
-// durable signal is a new spinoff status, not a second meaning of `agent done` and not `spinoff stamp`
-// (that verb is the drain's launched|failed write, 191). Status is free text, so no migration; the
-// unique index only covers pending|launching. Watch emits it the same way it emits a merge
-// (`reported_at` still gates exactly-once). Reconcile still lands the row once the branch IS on main.
-// Architect leases stay put through the gate (341). Builder ticket:/worktree: holds are released (426)
-// so the architect can acquire them: the 418 miss: `/ob-spinoff-done` (now `/ob-spinoff-handoff`) left ticket:418 held by 418.
+
+
+
+
+
+
+
+
+
 
 /** Statuses a human may hand off (stored `launched`), or that already are handed off (`ready-for-gate`). */
 export function isReadyableStatus(status: string): boolean {
@@ -4451,7 +4451,7 @@ export function ownLegFirst<R extends { worktree: string; branch: string }>(rows
   try {
     cwdReal = realpathSync(cwd);
   } catch {
-    // cwd may not exist in tests
+
   }
   const byWt = rows.find((r) => pathsEqual(r.worktree, cwd, cwdReal));
   if (byWt) return byWt;
@@ -4497,7 +4497,7 @@ export function pickSpinoffForReady(
   try {
     cwdReal = realpathSync(cwd);
   } catch {
-    // cwd may not exist in tests; match the raw path below
+
   }
   const byWt = readyable.find((r) => pathsEqual(r.worktree, cwd, cwdReal));
   if (byWt) return byWt;
@@ -4536,13 +4536,13 @@ function currentBranch(cwd: string): string | null {
   return r.ok && b && b !== "HEAD" ? b : null;
 }
 
-// Store.txn joins nested SQLite calls. Queue independent requests sharing one handle
-// so neither can join the other's transaction. Separate handles use BEGIN IMMEDIATE.
+
+
 const reviewWrites = new WeakMap<Database, Promise<void>>();
 
 async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: DecisionOpts) {
   const write = () => s.txn("review spike answer", async (tx) => {
-    // Take a PostgreSQL write lock before reading the owner tags.
+
     if (tx.kind === "postgres") {
       const lock = tx.q.select({ id: tx.t.item.id }).from(tx.t.item).where(eq(tx.t.item.id, itemId));
       await (lock as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
@@ -4553,7 +4553,7 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
     if (!item || item.status === "done" || current?.status !== "launched" || !isSpikeTagged(tags)) {
       throw new AppError(`spike ${row.ticket_ref} is no longer building`);
     }
-    // A different project's display name can match this id. Resolve only by primary key.
+
     const project = tx.t.project;
     const [owner] = item.project_id
       ? await tx.q.select({ team: project.team_name }).from(project).where(eq(project.id, item.project_id))
@@ -4566,9 +4566,9 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
       .where(and(eq(e.item_id, itemId), eq(e.type, "spike_answer"), eq(e.cause, cause)))
       .orderBy(desc(e.id)).limit(1);
     if (previous && !tags.includes(FOR_OWNER_TAG)) throw new AppError(`spike ${row.ticket_ref} review already ended`);
-    // Each handoff keeps its report, even when delivery reuses a pending review.
+
     await recordDecision(tx, itemId, "building", "building", { ...decision, spinoffRow: row.id });
-    // A waiting answer predating revision keys keeps its original sentinel route.
+
     if (tags.includes(NEEDS_OWNER_TAG)) {
       if (!previous) return undefined;
       const original = JSON.parse(previous.payload ?? "{}").team;
@@ -4584,7 +4584,7 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
   });
   if (!s.sqlite) return write();
   const pending = (reviewWrites.get(s.sqlite) ?? Promise.resolve()).then(() => {
-    // Never publish an id that an unrelated transaction on this handle can roll back.
+
     if (s.sqlite?.inTransaction) throw new AppError("another write is in progress; retry the spike handoff");
     return write();
   });
@@ -4618,18 +4618,18 @@ export async function markSpinoffReady(
   if (rebind !== null) assertHandoffBranchName(row, rebind);
   const s = asStore(db);
   if (rebind !== null) await assertBranchFree(s, row, rebind);
-  // A handed-off row whose handoff names a new branch is a fresh handoff: its next PR goes to the gate.
+
   const already = row.status === READY_FOR_GATE && rebind === null;
   let updated = row;
-  // OB-1826: a spike answers on its parent and ends at `ob close`, so it is never handed off for a gate: the
-  // row stays `launched` and `ob spinoff gateable` cannot list it. The host decides from the item's own tags,
-  // so a client that did not check cannot stamp one by mistake.
+
+
+
   const itemId = already ? null : row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
   const spike = itemId !== null && isSpikeTagged(await getTags(s, itemId));
   let answer: ReadySpinoffResult["answer"];
   if (spike) {
-    // OS-180: a spike's claims reach the architect only after a skeptical claims review; checked here, on the
-    // host, so the API's handoff holds to it too.
+
+
     const claims = spikeClaimsReviewMissing(decision.note);
     if (claims) throw new AppError(`spike ${row.ticket_ref}: ${claims}`);
     answer = await reviewSpike(s, row, itemId, decision);
@@ -4643,15 +4643,15 @@ export async function markSpinoffReady(
       });
     }
   } else if (!already) {
-    // The stored verdict, not the caller's copy: a handoff reads CI between finding the row and this stamp.
+
     assertOwnerYes(row, rowStateText((await getSpinoffRow(s, row.id)) ?? row), ownerYes !== null);
     if (row.status === READY_FOR_GATE) {
-      // A fresh handoff on a new branch clears the phase: the new PR waits for the sentinel like any handoff.
+
       updated = await rebindHandoffBranch(s, row, rebind!);
     } else {
-      // The handoff leaves the row with no phase: it waits for the sentinel, which stamps `gating` when it starts the
-      // gate (`ob spinoff phase <ref> gating`). A needs-human build got here on the owner's yes (checked
-      // above), so the row waits for the sentinel too, never back on the owner's merge call.
+
+
+
       updated = await moveSpinoff(s, row.id, "handoff", rebind ? { branch: rebind, agent_id: builderIdOf(row) } : {}, ["launched"]);
     }
     const handoff = pr_urls?.length ? { ...decision, extra: { ...decision.extra, pr_urls } } : decision;
@@ -4665,7 +4665,7 @@ export async function markSpinoffReady(
         note: `branch ${row.branch} → ${rebind}: this handoff gates the PR on ${rebind}`,
       });
     }
-    if (row.status === "launched") await noteLegHandoff(s, row); // a trial leg's wall time ends at its handoff
+    if (row.status === "launched") await noteLegHandoff(s, row);
     const agentId = builderIdOf(row);
     const existing = await getAgent(s, agentId);
     if (existing) {
@@ -4678,11 +4678,11 @@ export async function markSpinoffReady(
       });
     }
   }
-  // The builder's holds are named after the branch it built on, so a rebind releases them by the row as it was.
+
   const released = await releaseBuilderReadyLeases(s, rebind ? { ...updated, branch: row.branch } : updated);
-  // 1552: the builder's rating of its own tier goes on the SAME decisions trail `--note` writes, as its own
-  // row whose note is the tier-fit line. Recorded on a repeat too: each handoff rates its own attempt, and
-  // a repeat's rating is exactly the data the tier statistics must not lose.
+
+
+
   const tierFitRecorded = tierFit ? tierFitLine(tierFit.fit, row.tier, row.model, tierFit.why) : null;
   if (tierFitRecorded) {
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(spike ? row.status : READY_FOR_GATE), {
@@ -4806,12 +4806,12 @@ export async function markSpinoffSentBack(db: Database | Store, row: SpinoffRow,
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not handed-off (cannot send back)`);
   }
   const s = asStore(db);
-  await retakeFlakeSlot(s, row, "send back", host); // OB-2230: the handoff freed it, and the fix is building again
+  await retakeFlakeSlot(s, row, "send back", host);
   await retakeRepoSlot(s, row, "send back", onRepoSlotHeld);
-  // OS-211 (OS-93): the verdict judged the work the gate sent back, so the next handoff must read a new one.
+
   const moved = await moveSpinoff(s, row.id, "sendback", CLEARED_VERDICT, [READY_FOR_GATE]);
   await recordRowDecision(s, row, spinoffStatusWord(READY_FOR_GATE), spinoffStatusWord("launched"), decision, "sendback");
-  await noteLegSendback(s, row); // OB-1991: a trial leg sent back did not pass the gate first time
+  await noteLegSendback(s, row);
   const existing = await getAgent(s, builderIdOf(row));
   if (existing) {
     await registerAgent(s, {
@@ -4839,7 +4839,7 @@ export async function markSpinoffResumed(db: Database | Store, row: SpinoffRow, 
   }
   if (!decision.note?.trim()) throw new AppError("spinoff resume needs --note '<the work that continues>': the ticket's trail records it");
   const s = asStore(db);
-  await retakeFlakeSlot(s, row, "resume", host); // OB-2230: the handoff freed it, and the work is building again
+  await retakeFlakeSlot(s, row, "resume", host);
   await retakeRepoSlot(s, row, "resume", onRepoSlotHeld);
   const moved = await moveSpinoff(s, row.id, "resume", CLEARED_VERDICT, [READY_FOR_GATE]);
   await recordRowDecision(s, row, spinoffStatusWord(READY_FOR_GATE), spinoffStatusWord("launched"), decision, "resume");
@@ -4887,7 +4887,7 @@ async function retakeRepoSlot(s: Store, row: SpinoffRow, what: string, onHeld: (
   const key = await repoSlotKeyFor(s, row);
   if (!key) return;
   const [existing] = await s.q.select().from(s.t.scopeClaim).where(eq(s.t.scopeClaim.row_id, row.id));
-  if (existing?.snapshot && row.status === READY_FOR_GATE) return; // handoff never released this reservation
+  if (existing?.snapshot && row.status === READY_FOR_GATE) return;
   const took = await acquireLeases(s, [key], builderIdOf(row), AGENT_LEASE_TTL_S);
   if (took.ok) return;
   onHeld(`  ⚠ ${what} #${row.id} goes on without the repo slot: ${await describeRepoSlotHold(s, key, took.hold.holder)}`);
@@ -4904,9 +4904,9 @@ export async function markSpinoffReopened(db: Database | Store, row: SpinoffRow,
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not landed (nothing to reopen)`);
   }
   const s = asStore(db);
-  await retakeFlakeSlot(s, row, "reopen", host); // OB-2230: the land freed it, and the fix is building again
+  await retakeFlakeSlot(s, row, "reopen", host);
   await retakeRepoSlot(s, row, "reopen", onRepoSlotHeld);
-  // OS-211 (OS-93): the landed row's verdict judged work that never merged; the next handoff reads a new one.
+
   const moved = await moveSpinoff(s, row.id, "reopen", CLEARED_VERDICT, ["merged"]);
   await recordRowDecision(s, row, spinoffStatusWord("merged"), spinoffStatusWord("launched"), decision, "reopen");
   return moved;
@@ -4933,14 +4933,14 @@ export async function restoreSentBackRow(
     await s.q
       .update(s.t.spinoff)
       .set(put)
-      // The WHERE re-checks the read: a verdict recorded since then is newer and stays.
+
       .where(and(eq(s.t.spinoff.id, id), eq(s.t.spinoff.status, "launched"), isNull(s.t.spinoff.verdict)));
     stored = (await getSpinoffRow(s, id)) ?? stored;
   }
-  // The row was handed off before the send-back, so a needs-human build already had its yes.
+
   const ready = await markSpinoffReady(s, stored, decision, null, null, "restored");
-  // The handoff leaves no phase; a row the sentinel was gating or the owner was deciding goes back to that phase. A row
-  // handed off again meanwhile (already) keeps the newer handoff's phase.
+
+
   const phase = verdict?.phase;
   if (ready.already || ready.spike || (phase !== "gating" && phase !== "owner_merge_call")) return ready;
   return { ...ready, row: (await setSpinoffPhase(s, id, phase, { actor: decision.actor ?? null })).row };
@@ -5049,7 +5049,7 @@ async function releaseBuilderReadyLeases(db: Database | Store, row: SpinoffRow):
   for (const holder of holders) {
     for (const resource of await listLeasesByHolder(db, holder)) {
       const cls = leaseKeyClass(resource);
-      if (cls !== "ticket" && cls !== "worktree" && cls !== "flake" && cls !== "repo") continue; // OB-2230: the flake slot and the repo slot go with the handoff
+      if (cls !== "ticket" && cls !== "worktree" && cls !== "flake" && cls !== "repo") continue;
       if (await releaseLease(db, resource, holder)) released.push(resource);
     }
   }
@@ -5084,8 +5084,8 @@ export async function recordSpinoffVerdict(
     throw new AppError(`${row.ticket_ref} is a personal build: its verdict is the State: line in the commit, not 'ob spinoff state'`);
   }
   if (row.status === "merged") throw new AppError(`${row.ticket_ref} (#${row.id}) is already landed: its verdict is not recorded again`);
-  // OS-211: a verdict judges a build, so only a row with a builder (launching, building, handed-off) takes one, and
-  // the write holds to the status read: a row that moved meanwhile (landed, failed) is refused, never stamped.
+
+
   if (row.status !== "launching" && row.status !== "launched" && row.status !== READY_FOR_GATE) {
     throw new AppError(`${row.ticket_ref} (#${row.id}) is ${spinoffStatusWord(row.status)}: a verdict is recorded only on a row a builder is on`);
   }
@@ -5101,8 +5101,8 @@ export async function recordSpinoffVerdict(
     const now = (await getSpinoffRow(s, row.id))?.status;
     throw new AppError(`${row.ticket_ref} (#${row.id}) moved to ${now ? spinoffStatusWord(now) : "nothing"} while the verdict was being recorded; nothing changed, re-run`);
   }
-  // OS-183: on a handed-off row, a needs-human verdict waits on the owner's merge call, and any other verdict
-  // recorded after one goes back to gating.
+
+
   if (row.status === READY_FOR_GATE) {
     const current = (await getSpinoffRow(s, row.id))?.phase ?? null;
     if (verdict === "needs-human") await setSpinoffPhase(s, row.id, "owner_merge_call");
@@ -5148,10 +5148,10 @@ export function cleanRepoLeakLines(
   const leaksIn = (text: string) => (verdictOnly ? verdictLines(text) : obLeaks(text, keys));
   const lines: string[] = [];
   const pr = readPrText(row.worktree, row.branch);
-  // The PR read above carries its base too, so the base costs no second gh call.
+
   const base = baseRefFor(row.worktree, row.branch, { pr: pr === null ? null : "error" in pr ? pr : pr.base });
-  // OS-211 (OS-40): a run with no commit past main and no PR (a scan, a measurement) never publishes its branch:
-  // there is nothing to push or merge, so its name (`fl-10`, the lowercase ref) is not a leak.
+
+
   const branchUnread = verdictOnly || (pr === null && commitsPastMainFor(row.worktree, row.branch) === 0);
   if (!branchUnread) {
     const words = row.branch.split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -5234,9 +5234,9 @@ export function renderRecordedVerdict(row: SpinoffRow): string[] {
  */
 export function readCommitState(worktree: string, branch: string): string | null {
   const ranged = sh(["git", "-C", worktree, "log", "--format=%B", `${baseRefFor(worktree, branch).ref}..${branch}`]);
-  // OB-2228: a range that was read and is empty means the branch has no commit past main. Its HEAD is a main
-  // commit, so reading HEAD would borrow main's own State line and call a no-change branch landable. Only a
-  // range git could not read (no main ref) falls back to HEAD.
+
+
+
   const text = (ranged.ok ? ranged.out : sh(["git", "-C", worktree, "log", "-1", "--format=%B"]).out) ?? "";
   const verdict = new RegExp(`^State:\\s+(?:${STATE_VERDICT_TOKENS.join("|")})(?![\\w-]).*$`, "m");
   const at = text.search(verdict);
@@ -5364,7 +5364,7 @@ export function commitsAheadFor(worktree: string, branch: string, baseSha: strin
  * chart-only commit) reports null, which the note prints as unreported.
  */
 export function landCommitFor(repo: string, ticketRef: string): string | null {
-  // (1760) the land is on origin/main; a checkout that lands from its own worktree never moves local `main`.
+
   const r = sh([
     "git",
     "-C",
@@ -5391,15 +5391,15 @@ export function landCommitFor(repo: string, ticketRef: string): string | null {
  */
 export function rowRelandReason(repo: string, row: Pick<SpinoffRow, "ticket_ref" | "base_sha" | "branch">): string | null {
   const ref = mainRefFor(repo);
-  // Exactly the commits since base, uncapped: an old land past gitLog's window is still a land (a review
-  // round on this ticket). With no base recorded, the capped log and every commit in it, as reconcile reads it.
+
+
   const log = row.base_sha ? gitLog(repo, `${row.base_sha}..${ref}`, 2_000_000_000) : gitLog(repo, ref);
   if (!log.ok) throw new AppError(`cannot read ${ref} in ${repo} to check whether ${row.ticket_ref} landed: ${log.err}`);
   const hit = landingCommitFor(row.ticket_ref, { commits: log.value, baseSha: null });
   if (hit) return `merged as ${hit.sha.slice(0, 8)} on main`;
   if (gitMergedChecker()(repo, row.branch)) {
     if (gitUniqueCommitCount()(repo, row.base_sha, row.branch) > 0) return `its branch ${row.branch} is merged into main with commits of its own`;
-    // an old row with no base and no reflog: whether the merged branch did any work cannot be told, so no
+
     if (!row.base_sha && !branchForkPoint(repo, row.branch)) return `its branch ${row.branch} is merged into main and the row records no base_sha to tell whether that was its own work`;
   }
   return null;
@@ -5562,7 +5562,7 @@ export function formatReadyReport(row: SpinoffRow, state: string | null, already
 }
 
 export function readyResultJson(
-  // The local result, or the wire response (1552's `tierFit` is absent from a host that predates it).
+
   result: { row: SpinoffRow; already: boolean; leasesReleased: boolean; tierFit?: string | null | undefined },
   state: string | null,
 ): Record<string, unknown> {
@@ -5599,7 +5599,7 @@ async function announceReadyForRow(
   spike = false,
   spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
-  // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
+
   const route = spikeDoc?.answer ? spikeAnswerRoute(spikeDoc.answer.team) : await teamHandoffTarget({
     ticket: row.ticket_ref,
     projectOf: () => rowProjectOf(store, row),
@@ -5623,7 +5623,7 @@ async function announceReadyForRow(
     prUrl: spikeDoc?.prUrl ?? null,
     spikeOwnerReview: spikeDoc?.ownerReview ?? null,
     inbox: (msg) => sendRoleMessage(store, { ...msg, from: builderIdOf(row), kind: "handoff" }),
-    // OS-56: the stored handoff goes into the role's run, started if none is open. Imported here: role.ts imports this module.
+
     deliver: async (team, role, seam) => {
       const [{ deliverToRole }, { storeRoleBackend }, { storeInboxBackend }] = await Promise.all([
         import("../../../../apps/cli/src/role-deliver.ts"),
@@ -5668,20 +5668,20 @@ export async function recordReadyNoteOutcome(store: Database | Store, rowId: num
 }
 
 
-// --- watch: push delivery of spinoff completions (#36) ---------------------
-// The architect can't poll for spinoffs finishing. `ob spinoff watch` BLOCKS, watching the DB directory
-// (reusing realtime.ts's fs.watch + debounce): every DB change (an agent heartbeat, `ob agent done`,
-// any ob write) triggers a git-state reconcile, and each spinoff that NEWLY transitions to done is
-// printed once. `--once` exits 0 after the first such transition so an architect can run it as a one-shot
-// background task and be re-invoked. Reportedness is PERSISTED in the DB (#41): a completion is emitted
-// only while `spinoff.reported_at` is NULL, and stamping it happens right AFTER the print, never before
-// (74): a row stamped but not yet announced would be lost forever. That is what makes the
-// signal usable - an in-memory id set restarted empty in every process, so a fresh `watch` replayed the
-// entire historical `merged` backlog on its first tick and `--once` exited on that backlog instead of on
-// the completion the architect was waiting for. The DB is also the only gate that survives some OTHER
-// process (`spinoff reconcile` / `spinoff drain`, both of which call reconcileSpinoffs) transitioning a
-// row first. Migration 0019 backfills `reported_at` for rows already `merged`, so the backlog starts
-// pre-reported.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** A spinoff that just transitioned to done, for the watch report. */
 export interface DoneSpinoff {
@@ -5701,7 +5701,7 @@ export interface SpinoffWatchState {
 
 /** A concise one-line report for a newly-done spinoff: ticket · branch · outcome. Pure. */
 export function formatDoneSpinoff(d: DoneSpinoff): string {
-  // 1513: no "done" here — the outcome names the step (`handed off` / `landed on main`).
+
   return `✓ ${d.ticket_ref} · ${d.branch} · ${d.outcome}`;
 }
 
@@ -5728,8 +5728,8 @@ export async function watchReconcileTick(
   try {
     await reconcileSpinoffs(db, isMerged);
     for (const row of await unreportedDoneSpinoffs(db)) {
-      // No skip on state.reported (OB-1924): a row re-armed by a merge after its handoff, or a second
-      // handoff after a sendback, has the same id and must be reported again. reported_at NULL decides.
+
+
       const outcome = row.status === READY_FOR_GATE ? "handed off" : "landed on main";
       const done: DoneSpinoff = { id: row.id, ticket_ref: row.ticket_ref, branch: row.branch, outcome };
       try {
@@ -5738,11 +5738,11 @@ export async function watchReconcileTick(
         state.reported.add(row.id);
         newly.push(done);
       } catch {
-        continue; // unannounced: leave reported_at NULL so this completion is re-emitted, never lost
+        continue;
       }
     }
   } catch {
-    // a git/db hiccup must not kill the watcher, so skip the rest of this tick, try again on next change
+
   }
   return newly;
 }
@@ -5802,12 +5802,12 @@ export async function watchSpinoffs(
   await new Promise<void>((resolve) => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const watcher: FSWatcher = watch(dir, (_event, filename) => {
-      if (filename && !filename.startsWith(base)) return; // only the DB family (omnislash.sqlite/-wal/-shm)
+      if (filename && !filename.startsWith(base)) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        // The tick is async now, so its rejection has to be caught here rather than by the try/catch it
-        // used to sit inside: an unhandled rejection from a timer would take the watcher down, which is
-        // exactly what this whole function is written not to do.
+
+
+
         void watchReconcileTick(db, state, emit, isMerged)
           .then((done) => {
             if (opts.once && done.length) finish();
@@ -5822,7 +5822,7 @@ export async function watchSpinoffs(
       process.off("SIGTERM", finish);
       resolve();
     };
-    // graceful shutdown on signal so a foreground/background run exits cleanly (no TTY assumptions).
+
     process.once("SIGINT", finish);
     process.once("SIGTERM", finish);
   });
@@ -5850,22 +5850,22 @@ export async function recentlyDoneSpinoffs(db: Database | Store, limit = 5): Pro
     .limit(limit)) as SpinoffRow[];
 }
 
-// --- worktree cleanup (217, 138) -------------------------------------------
-// A HUMAN-RUN sweep of the worktrees + local branches the spinoff/agent fleet leaves behind once a
-// task is DONE (its PR merged). Git state is the source of truth (NOT the spinoff table): a worktree
-// whose branch is fully merged into `main` AND is clean is safe to remove; anything dirty or unmerged
-// is SKIPPED with a reason (we never delete unmerged/dirty work). A worktree a live process was
-// launched from is also SKIPPED, even with `--force` (ob 138): git-clean is not "nothing is using
-// this tree", and could-not-tell is skip rather than remove (#121). The main checkout is never
-// touched. Default is safe; `--force` is the explicit opt-in to also remove dirty/unmerged. No
-// daemon — a person runs it.
+
+
+
+
+
+
+
+
+
 
 export const MAIN_BRANCH = "main";
 
 export interface WorktreeInfo {
   path: string;
-  branch: string | null; // null = detached HEAD / bare (no local branch to delete)
-  isMain: boolean; // the primary repo checkout — never a cleanup candidate
+  branch: string | null;
+  isMain: boolean;
 }
 
 /** Parse `git worktree list --porcelain` into worktree records. The first block is the main checkout. Pure. */
@@ -5881,7 +5881,7 @@ export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
     for (const line of block.split("\n")) {
       if (line.startsWith("worktree ")) path = line.slice("worktree ".length).trim();
       else if (line.startsWith("branch ")) branch = line.slice("branch ".length).trim().replace(/^refs\/heads\//, "");
-      // "detached" / "bare" lines leave branch null
+
     }
     if (path) out.push({ path, branch, isMain: i === 0 });
   });
@@ -5891,9 +5891,9 @@ export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
 export interface CleanupCandidate {
   branch: string;
   path: string;
-  merged: boolean; // branch fully merged into main
-  dirty: boolean; // worktree has uncommitted changes
-  isMain: boolean; // the primary repo checkout
+  merged: boolean;
+  dirty: boolean;
+  isMain: boolean;
 }
 export interface CleanupDecision {
   action: "remove" | "skip";
@@ -5994,7 +5994,7 @@ export function findLiveRow(
 ): LiveSpinoffRow | null {
   const want = path ? canonicalPath(path) : null;
   for (const r of rows) {
-    if (!IN_FLIGHT.has(r.status)) continue; // live: queued, launching, building, handed-off
+    if (!IN_FLIGHT.has(r.status)) continue;
     const byBranch = branch != null && r.branch === branch;
     const byPath = want != null && !!r.worktree && canonicalPath(r.worktree) === want;
     if (byBranch || byPath) return { id: r.id, status: r.status, ref: r.ticket_ref };
@@ -6058,14 +6058,14 @@ export interface CleanupEntry {
   path?: string | undefined;
   action: "removed" | "skipped";
   reason?: string | undefined;
-  agent_done?: boolean | undefined; // an agent-registry row was (or would be) cleared for this branch
+  agent_done?: boolean | undefined;
 }
 export interface CleanupSummary {
   dry_run: boolean;
   force: boolean;
   removed: CleanupEntry[];
   skipped: CleanupEntry[];
-  db_failures: DbHalfFailure[]; // removed HERE, still registered THERE (191)
+  db_failures: DbHalfFailure[];
   /** OB-2141: why the merged-PR read failed, so squash merges went unrecognised. Absent when it was read. */
   github_error?: string;
 }
@@ -6114,7 +6114,7 @@ export type MergedPrReader = (repo: string) => MergedPrHeads;
  * GitHub remote, no `gh`, no network. Never a guess. `run` is the shell runner, run in `repo`.
  */
 export function githubMergedPrHeads(repo: string, run: Sh): MergedPrHeads {
-  // gh fills {owner}/{repo} from the checkout's remote, and says so on stderr when there is no GitHub one
+
   const r = run(
     [
       "gh",
@@ -6233,9 +6233,9 @@ export async function cleanupWorktrees(
     data?: CleanupData;
   },
 ): Promise<CleanupSummary> {
-  // (1760) "merged" is measured against origin/main (via mainRefFor): a checkout that lands from its own
-  // worktree never moves local `main`, so measuring against it reads a landed branch as unmerged. `main`
-  // stays the NAME that is never swept.
+
+
+
   const main = MAIN_BRANCH;
   const mergedInto = mainRefFor(opts.repo);
   const force = !!opts.force;
@@ -6269,20 +6269,20 @@ export async function cleanupWorktrees(
   const mergedRead = mergedBranches(opts.repo, mergedInto);
   const merged = mergedRead.merged;
   const wtBranches = new Set<string>();
-  // One process-table read for every worktree (ob 138 / #121): the table is a single fact, and
-  // unknown means SKIP rather than remove.
+
+
   const table = processRows();
 
   for (const wt of worktrees) {
     if (wt.branch) wtBranches.add(wt.branch);
-    if (wt.isMain) continue; // primary checkout — never a candidate, don't even list it
+    if (wt.isMain) continue;
     if (!wt.branch) {
       skipped.push({ kind: "worktree", branch: null, path: wt.path, action: "skipped", reason: "detached HEAD (no branch)" });
       continue;
     }
-    // The lease guard comes FIRST and outranks --force (#97): --force exists to override *git* state
-    // (dirty/unmerged), never to remove a worktree another LIVE session is building or gating. Breaking
-    // a stale-but-live-looking lease is the explicit `ob lease release <resource> --force`.
+
+
+
     const hold = await data.hold(wt.branch, wt.path);
     if (hold) {
       skipped.push({
@@ -6294,15 +6294,15 @@ export async function cleanupWorktrees(
       });
       continue;
     }
-    // OB-2159: a live spinoff row outranks --force too. A builder between turns, with a lapsed lease and
-    // no commits yet, passes every other guard (its branch at main's commit reads as merged).
+
+
     const live = await liveRowSkip(data, wt.branch, wt.path);
     if (live) {
       skipped.push({ kind: "worktree", branch: wt.branch, path: wt.path, action: "skipped", reason: live });
       continue;
     }
-    // A live process launched from inside the tree outranks --force the same way a lease does
-    // (ob 138): deleting the bundle out from under pid 5140 made its Info.plist unverifiable.
+
+
     const use = processUsingPath(table, wt.path);
     if (use.kind !== "clear") {
       skipped.push({
@@ -6317,10 +6317,10 @@ export async function cleanupWorktrees(
       });
       continue;
     }
-    // 1120: a `t3` row's thread outranks --force exactly the way the lease and in-use probes do. A live
-    // run means a builder is working in this checkout RIGHT NOW, and removing it is the one thing git
-    // state cannot tell you about. Only worktrees a t3 row owns are probed, so a fleet with no t3 rows
-    // pays one query and no network.
+
+
+
+
     const t3Hold = await data.t3Hold?.(wt.path);
     if (t3Hold) {
       skipped.push({ kind: "worktree", branch: wt.branch, path: wt.path, action: "skipped", reason: t3Hold });
@@ -6337,7 +6337,7 @@ export async function cleanupWorktrees(
     }
     const entry: CleanupEntry = { kind: "worktree", branch: wt.branch, path: wt.path, action: "removed" };
     if (dryRun) {
-      entry.agent_done = await data.agentExists(wt.branch); // preview whether a registry row would clear
+      entry.agent_done = await data.agentExists(wt.branch);
     } else {
       const rm = sh(["git", "-C", opts.repo, "worktree", "remove", ...(force ? ["--force"] : []), wt.path]);
       if (!rm.ok) {
@@ -6350,15 +6350,15 @@ export async function cleanupWorktrees(
         });
         continue;
       }
-      // -D: `-d` measures against HEAD, which in a checkout that lands from its own worktree is the stale
-      // local main (1760). This branch already passed the merged-into-origin/main check above (or --force).
+
+
       const del = sh(["git", "-C", opts.repo, "branch", "-D", wt.branch]);
       if (!del.ok) {
-        // The tree is gone, so don't leave its leases as litter (#97). Since 191 that goes through the
-        // same `agent done` step as the success path, which also clears the registry row: the two used to
-        // differ (leases only), and expressing "release this holder's leases but keep its row" as a
-        // sub-invocation would need a command that does not exist. Clearing it is honest anyway -- the
-        // worktree that agent was building in has just been deleted, so it is not running.
+
+
+
+
+
         entry.reason = `worktree removed; branch delete failed: ${del.err || "error"}`;
         await clearAgent(wt.branch);
       } else {
@@ -6368,11 +6368,11 @@ export async function cleanupWorktrees(
     removed.push(entry);
   }
 
-  // Dangling merged branches: a local branch with no worktree, merged into main (never `main` itself).
+
   for (const branch of allBranches(opts.repo)) {
     if (branch === main || wtBranches.has(branch)) continue;
-    // A dangling branch has no worktree path, so its guard rests on the `ticket:` keys the spinoff
-    // queue / agent registry map to it. Same rule: a live foreign holder is never deleted out from under.
+
+
     const hold = await data.hold(branch, "");
     if (hold) {
       skipped.push({
@@ -6383,7 +6383,7 @@ export async function cleanupWorktrees(
       });
       continue;
     }
-    const live = await liveRowSkip(data, branch, ""); // OB-2159, as for worktrees
+    const live = await liveRowSkip(data, branch, "");
     if (live) {
       skipped.push({ kind: "branch", branch, action: "skipped", reason: live });
       continue;
@@ -6397,12 +6397,12 @@ export async function cleanupWorktrees(
     if (dryRun) {
       entry.agent_done = await data.agentExists(branch);
     } else {
-      const del = sh(["git", "-C", opts.repo, "branch", "-D", branch]); // merged into origin/main, or --force (1760)
+      const del = sh(["git", "-C", opts.repo, "branch", "-D", branch]);
       if (!del.ok) {
         skipped.push({ kind: "branch", branch, action: "skipped", reason: `git branch delete failed: ${del.err || "error"}` });
         continue;
       }
-      entry.agent_done = await clearAgent(branch); // branch gone, so clear its registry row and leases (#97)
+      entry.agent_done = await clearAgent(branch);
     }
     removed.push(entry);
   }
@@ -6417,14 +6417,14 @@ export async function cleanupWorktrees(
   };
 }
 
-// --- --repo slug resolution (#61) -------------------------------------------
-// --repo used to be treated as a filesystem path, full stop - an org/name slug (e.g.
-// acmecorp/cue-frontend) would only fail much later, at launch, with a confusing "cannot change to …:
-// No such file or directory". resolveRepo validates + resolves --repo up front, in order: (1) an
-// existing local directory that is itself a git repo, used as-is; (2) a configured `repo_checkouts`
-// map (slug or its last path segment -> absolute path); (3) the last path segment in
-// a team folder (~/dev/<team>/<name>), then ~/dev/<name>, if that is a git repo (dev-folders.ts). If nothing resolves,
-// it throws a clear error naming everything it tried.
+
+
+
+
+
+
+
+
 
 function isGitRepoDir(p: string): boolean {
   if (!p) return false;
@@ -6502,12 +6502,12 @@ export async function rowRepoPathFor(db: Database | Store, repo: string): Promis
   }
 }
 
-// --- the ticket's own project names the repo (OB-2130) -----------------------
-//
-// With no `--repo`, a dispatch used to build in the cwd, so `ob spinoff SS-5` run from the OmniSlash checkout
-// made an OmniSlash row and an empty omnislash.ss-5 worktree. The ticket's project is the better answer: when it
-// names a checkout on this machine that is not the cwd's repo, the build goes there. `--repo` still wins, and
-// a project with no checkout here (or no project at all) leaves the cwd as it was.
+
+
+
+
+
+
 
 /** Where a ticket's project sends its build, and the one line that says so. */
 export interface TicketProjectRepo {
@@ -6536,7 +6536,7 @@ export function ticketProjectRepoWith(
   try {
     checkout = resolveRepoWith(checkouts, name, home);
   } catch {
-    return null; // no checkout for this project here: the cwd, as before
+    return null;
   }
   const want = canonicalDir(checkout);
   if (!want) return null;
@@ -6605,24 +6605,24 @@ export async function refuseOverUsageBeforeDispatch(db: Database | Store, comman
   if (ref) await refuseDispatchOverUsage({ ref, ...dispatchAsks(db, ref), overUsage, noPace });
 }
 
-// --- --repo is resolved on the CLIENT, before dispatch (217) -----------------
-//
-// `ob spinoff <ticket>` is a write, so once `remote_host` is set the whole invocation is dispatched to the
-// server (189) and every argument is interpreted THERE. A `--repo` naming a filesystem path is then
-// resolved against the server's filesystem, which holds /opt/omnislash and none of the owner's checkouts: it
-// either fails or matches something different. Refusing paths outright was weighed and rejected, because
-// pointing at a directory is the ergonomic actually used.
-//
-// So the path is turned into a SLUG here, on the machine that has the checkout, and only the slug crosses
-// the wire. A slug is machine-independent: `resolveRepo` maps it back to a checkout on whichever machine
-// asks, which is what the drain does when it later launches the row (`rowRepoPath`).
-//
-// It follows 235 rather than inventing a second notion of "which repo is this": the slug is the checkout's
-// basename, and a `wt` worktree (`<repo>.<branch>`) counts as its repo. The honesty checks are the point:
-//  - a path outside any checkout REFUSES rather than guessing a slug from a basename;
-//  - a slug that does not resolve BACK to the same checkout here REFUSES and names the slugs that would be
-//    accepted, because silently picking one would queue work against the wrong repo;
-//  - relative paths and symlinks are canonicalised first, the same way lease keys canonicalise a worktree.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The outcome of resolving one `--repo` value for dispatch: a slug to send, or why it refused. */
 export interface RepoSlugResolution {
@@ -6693,10 +6693,10 @@ export function repoDispatchSlugWith(
     };
   }
 
-  // A worktree is not its own repo, so the slug is the repo's, not the worktree's. `worktreeRepoOf` reads
-  // both shapes: a `wt` worktree is `<repo>.<branch>` beside its repo (235 reads it the same way), and a
-  // T3 composer worktree is a linked git worktree under ~/.t3/worktrees/<repo>/t3-<id> (1414), whose common
-  // dir names the repo. A repo whose own name contains a dot is still itself: no sibling checkout, no link.
+
+
+
+
   const mainOf = worktreeRepoOf(abs);
   const worktreeOf = mainOf ? canonicalDir(mainOf) : null;
   const fromName = basename(worktreeOf ?? abs);
@@ -6704,10 +6704,10 @@ export function repoDispatchSlugWith(
   const homeRefusal = teamHomeRefusal(target);
   if (homeRefusal) return { slug: null, error: homeRefusal };
 
-  // The slug has to resolve BACK to this same checkout, or it names a different repo on the machine that
-  // reads the row. The basename is tried first (it is the slug a reader expects to see on the row); a
-  // `repo_checkouts` key pointing at this checkout is tried next, since the configured map is as much a
-  // source of truth as the naming convention. Both are checked, neither is assumed.
+
+
+
+
   const configured = Object.entries(checkouts)
     .filter(([, path]) => canonicalDir(path) === target)
     .map(([key]) => key)
@@ -6798,7 +6798,7 @@ export function rewriteSpinoffRepoArgv(input: {
 
   const repoFlag = typeof flags.repo === "string" ? flags.repo : undefined;
   if (repoFlag === undefined) {
-    // OB-2130: the ticket's project names the repo; otherwise the cwd does.
+
     if (input.ticketRepo) {
       const fromProject = repoDispatchSlug(db, input.ticketRepo, cwd, home);
       if (fromProject.error || !fromProject.slug) return { argv, error: fromProject.error };
@@ -6840,25 +6840,25 @@ function teamHomeRefusal(path: string): string | null {
 /** The repo a dispatch builds in: `--repo`, else the ticket's project checkout, else the cwd. A team's home is refused. */
 async function dispatchRepo(db: Database | Store, repoFlag: string | undefined, fromProject: TicketProjectRepo | null): Promise<string> {
   const repo = repoFlag ? await repoForRow(db, repoFlag) : (fromProject?.repo ?? process.cwd());
-  // Over the wire `--repo` is a slug, not a path on this machine.
+
   const refusal = repoFlag && isHop() ? null : teamHomeRefusal(resolve(repo));
   if (refusal) throw new AppError(refusal);
   return repo;
 }
 
-// --- the launch half, given the config rather than the store (360) ----------
-//
-// `ob spinoff` was classified LOCAL-ONLY at the API cutover (353) because it touches the database, and
-// that classification was the bug: its two halves live in DIFFERENT places and neither of them is the API
-// host. The queue (rows, the ticket, the leases) is data and belongs behind an endpoint; the worktree and
-// the agent spawn belong to the machine in front of the human -- which is the laptop he carries to the
-// office, not the box in the cupboard.
-//
-// So the launch half is expressed once here as a function of RESOLVED CONFIG. The store-backed forms above
-// read those values through `settingFor`; an API client is handed the same values by `GET /spinoffs/config`
-// and calls the same functions. There is one decision procedure, reached two ways, which is the only shape
-// that cannot drift: `launcherNameFrom`, `resolveRepoWith` and `livenessFor` each stay a single
-// implementation.
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Everything the LAUNCH half needs from the database, resolved by whoever can reach it. */
 export interface SpinoffLaunchConfig {
@@ -6934,7 +6934,7 @@ export function rowsInTeam<T extends { repo: string }>(
         const dir = canonicalDir(resolveRepoWith(checkouts, n, home, teams));
         if (dir) dirs.add(dir);
       } catch {
-        // no checkout for this member here: its slug still matches
+
       }
     }
   }
@@ -6947,7 +6947,7 @@ export function rowsInTeam<T extends { repo: string }>(
       return false;
     }
   };
-  // Each repo once: thousands of rows share a few.
+
   const repos = new Map([...new Set(rows.map((r) => r.repo))].map((repo) => [repo, inTeam(repo)]));
   return rows.filter((row) => repos.get(row.repo));
 }
@@ -7016,9 +7016,9 @@ export function repoDispatchSlugIn(
   return repoDispatchSlugWith(cfg.repoCheckouts, input, cwd, home);
 }
 
-// --- the renderers, shared by the local command and the API client (360) ----
-// Both paths print the SAME text. Extracted rather than re-written on the client, because two renderers
-// for one command is how `ob spinoff list` at the office quietly stops matching `ob spinoff list` at home.
+
+
+
 
 /**
  * Does a row's `ticket_ref` name what the human typed? Exact, the `#<n>` issue spelling, or (1949) the same
@@ -7042,7 +7042,7 @@ export function pickSpinoffForShow(all: SpinoffRow[], ref: string, itemId?: stri
     const byId = all.find((r) => r.id === Number(key));
     if (byId) return byId;
   }
-  // 1949: then the row serving the item the ref names, which reaches a row parked under its bare id.
+
   const byTicket = all.find((r) => ticketRefIs(r.ticket_ref, key)) ?? (itemId ? all.find((r) => r.item_id === itemId) : undefined);
   if (byTicket) return byTicket;
   const byBranch = all.find((r) => r.branch === key);
@@ -7086,7 +7086,7 @@ export function renderSpinoffShow(row: SpinoffRow, json: boolean, state?: string
   if (json) return JSON.stringify(files ? { ...withStatusWord(row), files } : withStatusWord(row), null, 2);
   const lines = [
     `${row.id}  ${spinoffStatusWord(row.status)}  ${row.ticket_ref}`,
-    // OS-183: the role phase inside the status; `-` outside building and handed-off, and on a pre-0005 row.
+
     `  phase:     ${row.phase ?? "-"}`,
     `  repo:      ${row.repo}`,
     `  branch:    ${row.branch}`,
@@ -7094,13 +7094,13 @@ export function renderSpinoffShow(row: SpinoffRow, json: boolean, state?: string
     `  mode:      ${row.mode}`,
     `  launcher:  ${row.launcher ?? "-"}`,
     `  engine:    ${row.engine ?? "claude"}`,
-    // 1480: the tier it was RATED (null = queued before tiers: launches as the default) and the model the
-    // launch actually ran on, stamped — never re-derived from today's tier map.
-    // OS-177: the score; a row queued before OS-177 reads as its tier's value, and says so.
+
+
+
     `  rated:     ${showComplexity(row)}`,
-    // OS-132: a row that named --model says so; a pending one shows the model it will launch on.
+
     `  model:     ${row.model ? `${row.model}${ranModelAsk(row, row.model) ? " (--model)" : row.model_ask ? ` (asked --model ${row.model_ask}; adopted thread kept its own)` : ""}` : row.model_ask ? `${row.model_ask} (--model, not launched yet)` : "-"}`,
-    // OB-1815: the stamped effort text; a row with none (not launched, or queued before 0039) says `default`.
+
     `  effort:    ${row.effort ?? "default"}`,
     ...(row.output_style ? [`  style:     ${row.output_style}`] : []),
     `  agent:     ${row.agent_id ?? "-"}`,
@@ -7111,12 +7111,12 @@ export function renderSpinoffShow(row: SpinoffRow, json: boolean, state?: string
     `  session:   ${row.session_id ?? "-"}`,
   ];
   if (state) lines.push(...stateDisplayLines(state));
-  const noteError = noteErrorLine(row.note_error); // OB-2172
+  const noteError = noteErrorLine(row.note_error);
   if (noteError) lines.push(noteError);
-  if (files) lines.push(`  ${filesLine(files)}`); // OB-2131
-  // 1163: the ob ITEM this row serves, when it is not simply the ref it was dispatched with. A hand-charted
-  // ticket is dispatched by its wayfinder number while its ob mirror carries another id, so without this
-  // line the row's own output names a ticket that `ob show` answers for with a different ticket.
+  if (files) lines.push(`  ${filesLine(files)}`);
+
+
+
   if (row.item_id && row.item_id !== row.ticket_ref) lines.splice(1, 0, `  item:      ${row.item_id}`);
   if (row.t3_thread_id) {
     lines.push(`  t3 thread: ${row.t3_thread_id}`);
@@ -7131,7 +7131,7 @@ export function renderSpinoffShow(row: SpinoffRow, json: boolean, state?: string
 export function renderSpinoffList(
   rows: SpinoffRow[],
   json: boolean,
-  landed?: Set<number>, // ROW ids, from `landedTicketRefs` (1201)
+  landed?: Set<number>,
 ): string {
   if (json) {
     return JSON.stringify(
@@ -7143,8 +7143,8 @@ export function renderSpinoffList(
   if (rows.length === 0) return "no spinoffs";
   return rows
     .map((r) => {
-      // engine next to the launcher: WHERE the tab lives vs WHICH harness ran in it. A pre-0023 row reads
-      // as claude (NULL), which is truthful — nothing before it could have launched opencode.
+
+
       return `${r.id}\t${spinoffStatusWord(r.status)}\t${r.ticket_ref}\t${r.branch}\t${r.launcher ?? "-"}\t${r.engine ?? "claude"}\t${complexityOf(r.complexity, r.tier) ?? "-"}/10\t${r.model ?? "-"}\t${formatTokens(r.total_tokens)} tok${r.error ? `\t(${r.error})` : ""}`;
     })
     .join("\n");
@@ -7154,10 +7154,10 @@ export function renderSpinoffList(
 export function renderDrainLines(r: DrainResult, rec: ReconcileResult): string[] {
   const lines: string[] = [];
   if (rec.merged.length) lines.push(`reconciled ${rec.merged.length} landed: ${rec.merged.join(", ")}`);
-  // 1120: what the T3 mirror wrote onto agent rows (stderr-free, so a `--json` drain stays parseable).
+
   for (const m of rec.mirrored ?? []) lines.push(`  ⟳ ${m.ticket}: T3 run ${m.status} (thread ${m.threadId})`);
   for (const b of rec.blocked) lines.push(`  ⏸ ${b.ticket}: not landed, ${b.resource} held by ${b.holder}`);
-  for (const f of rec.retired ?? []) lines.push(`  ✗ ${f.ticket}: ${f.error}`); // OS-203
+  for (const f of rec.retired ?? []) lines.push(`  ✗ ${f.ticket}: ${f.error}`);
   for (const e of r.reclaimed) {
     lines.push(`  ↺ ${e.ticket}: reclaimed from an unfinished drain → ${spinoffStatusWord(e.status)} (attempt ${e.attempts})`);
   }
@@ -7207,7 +7207,7 @@ export function renderCleanupLines(res: CleanupSummary): string[] {
   return lines;
 }
 
-// --- command ---------------------------------------------------------------
+
 
 function flag(ctx: Ctx, key: string): string | undefined {
   const v = (ctx.flags as Record<string, unknown>)[key];
@@ -7250,9 +7250,9 @@ function reportDbFailures(ctx: Ctx, failures: DbHalfFailure[]): void {
   ctx.exit = 1;
 }
 
-// --- operating procedure (#3, was 157) -------------------------------------
-// The brief names the spinoff skill and makes reporting through `ob agent` non-optional.
-// Every repo uses ob-spinoff.
+
+
+
 
 export type ProcedurePrefix = "ob";
 
@@ -7303,9 +7303,9 @@ export function composeBrief(ticketRef: string, branch: string, repo?: string, c
  * the injectable github-issues seam so tests never hit the network.
  */
 export interface ResolvedIssueRef {
-  ticketRef: string; // `#<n>`
-  branch: string; // derived `<n>-<slug>` unless --branch overrides
-  head: string; // brief head composed from the issue title + body
+  ticketRef: string;
+  branch: string;
+  head: string;
   issue: FetchedIssue;
 }
 export async function resolveIssueRef(db: Database, ref: string): Promise<ResolvedIssueRef | null> {
@@ -7346,11 +7346,11 @@ export function spinoffCheckArgs(ctx: {
   args: string[];
   flags: { architect?: string; reviewer?: string; checker?: string; resolutions?: string; "questions-resolved"?: boolean };
 }): { ref: string; architect: unknown; checker: unknown; resolutions: unknown } {
-  // OB-2131: a bare yes lost which question was answered and how, so it is refused, not aliased.
+
   if (ctx.flags["questions-resolved"] !== undefined) throw new UsageError(QUESTIONS_RESOLVED_REPLACED);
   const ref = ctx.args[1];
   const { architect, reviewer, checker, resolutions } = ctx.flags;
-  // OS-243: `--checker` is the old name of `--reviewer`, kept for one release. The sheet is still stored as `checker`.
+
   if (reviewer !== undefined && checker !== undefined) throw new UsageError("spinoff check: pass --reviewer only (--checker is its old name)");
   if (checker !== undefined) warn("note: --checker is now --reviewer; the old name still works for one release");
   const sheet = reviewer ?? checker;
@@ -7397,26 +7397,26 @@ export function renderSpinoffPhase(row: SpinoffRow, from: string | null, mode: C
 export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   rejectAgentFlag(ctx.flags.agent);
   const sub = ctx.args[0];
-  // 337: every read and write below goes through the store, which is what puts `spinoff` on the
-  // POSTGRES_SERVABLE_COMMANDS list. `ctx.db` is used for exactly two things, both unported and both
-  // loud rather than silent under postgres: the GitHub fetch behind a `#<n>` ref, and `watch`'s
-  // file-watcher, which is refused by name below.
+
+
+
+
   const store = ctx.store ?? ctx.db;
 
   if (sub === "drain") {
-    // --holder names a hold that is ALREADY the caller's (#136), the same flag `agent register` takes
-    // (#75): the documented gate flow holds `ticket:<n>` and then dispatches a builder for that ticket, so
-    // without it the normal case reads as contention and the row it holds is the one it cannot drain.
+
+
+
     const under = flag(ctx, "holder") ?? "";
-    // OB-1796: decided FIRST, so a drain run from nowhere resolvable refuses before it changes anything.
+
     const scope = resolveDrainScope(await readSpinoffLaunchConfig(store), {
       all: ctx.flags.all === true,
       repo: flag(ctx, "repo"),
       cwd: process.cwd(),
     });
     const steps = spinoffSteps(ctx, under);
-    // Reconcile judges merges, not launches, so it stays global; only the LAUNCH is scoped.
-    const rec = await reconcileSpinoffs(store, undefined, undefined, undefined, under, steps); // retire merged spinoffs first
+
+    const rec = await reconcileSpinoffs(store, undefined, undefined, undefined, under, steps);
     const r = await drainSpinoffs(store, under, {}, steps, scope);
     const dbFailures = [...rec.db_failures, ...r.db_failures];
     if (ctx.mode === "json") {
@@ -7438,20 +7438,20 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     if (ctx.mode === "json") print(JSON.stringify(rec));
     else {
       print(rec.merged.length ? `marked landed: ${rec.merged.join(", ")}` : "no building spinoffs landed yet");
-      // 1120: the T3 mirror is a write, so it is reported here the same way the drain reports it.
+
       for (const m of rec.mirrored ?? []) print(`  ⟳ ${m.ticket}: T3 run ${m.status} (thread ${m.threadId})`);
       for (const b of rec.blocked) print(`  ⏸ ${b.ticket}: not landed, ${b.resource} held by ${b.holder}`);
-      for (const f of rec.retired ?? []) print(`  ✗ ${f.ticket}: ${f.error}`); // OS-203
+      for (const f of rec.retired ?? []) print(`  ✗ ${f.ticket}: ${f.error}`);
     }
     reportDbFailures(ctx, rec.db_failures);
     return;
   }
 
-  // --- the database half of the sweeps above, as commands (191) --------------
-  // These are the steps `spinoff drain|reconcile|cleanup` dispatch when a server is configured, and they
-  // are ordinary writes: REMOTE from the laptop, local on the server, never split themselves. They are
-  // also the recovery commands the partial-failure messages name, which is why they take flags rather
-  // than a blob: a human has to be able to retype one off the error.
+
+
+
+
+
 
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
@@ -7480,11 +7480,11 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       engine: flag(ctx, "engine") ?? null,
       t3_thread_id: flag(ctx, "t3-thread") ?? null,
       t3_run_id: flag(ctx, "t3-run") ?? null,
-      // The T3 the launching machine reached, sent by it: a split launch is stamped here, on the server. A stamp that
-      // came over the ssh hop without one records none, because this machine's T3 is not the one it launched on.
+
+
       t3_host: flag(ctx, "t3-host") ?? (flag(ctx, "t3-thread") && !isHop() ? t3BaseUrl() : null),
       model: flag(ctx, "model") ?? null,
-      effort: flag(ctx, "effort") ?? null, // the stamped text (`high`, `default (high)`), not a flag a human types
+      effort: flag(ctx, "effort") ?? null,
       error: flag(ctx, "error") ?? null,
       decision: decisionOptsOf(ctx),
     });
@@ -7495,7 +7495,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
 
   if (sub === "land") {
     const id = numberFlag(ctx, "id");
-    // OS-163: `--pr-url` when the caller read it (a reconcile on another machine); otherwise read here
+
     const prUrl = flag(ctx, "pr-url") ?? (await rowMergedPrUrl(store, id));
     await landSpinoff(
       store,
@@ -7524,74 +7524,74 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "handoff" || sub === "ready") {
-    // 1513: `handoff` is the word; `ready` stays as the alias in-flight builders and old scripts type.
-    // Human (or the live interactive session) declares this spinoff ready for the architect to gate
-    // (391/426). Writes the row; does not merge; releases the builder's ticket:/worktree: holds;
-    // does not release an architect-* hold and does not call agent done.
-    //
-    // 1133: it ALSO tells the pinned architect thread, so a finished builder reaches the architect without a
-    // human reading a sidebar. The note is composed from facts ob holds here and is a NOTIFICATION: the
-    // stamp below is the record, and a send that fails is a warning plus exit 1, never a rollback.
+
+
+
+
+
+
+
+
     const found = await findSpinoffForReady(store, {
       ref: ctx.args[1],
       cwd: process.cwd(),
-      // 1188: a ref that names a LANDED row is refused by name, with the sha — read from the repo, so it
-      // still answers when that row's worktree is gone.
+
+
       landedShaFor: (row) => landCommitFor(worktreeRepoOf(row.worktree) ?? row.worktree, row.ticket_ref),
     });
     if (isDemoRow(found)) throw new AppError(demoHandoffRefusal(found.ticket_ref));
-    // 1188: no stamp and no note without the checkout the decision is about. A row ALREADY ready-for-gate
-    // is the exception, because a repeat exists for its 426 cleanup (the stuck-lease class) and only the
-    // ANNOUNCE is unsafe with the checkout gone — so the dirty rule still refuses for it, a missing
-    // worktree does not, and the note becomes the named skip below.
-    // OS-110: a builder whose ticket:/worktree: lease lapsed and was taken by another session must not hand
-    // off its work; refused before anything is stamped or sent.
+
+
+
+
+
+
     await assertHandoffLeasesHeld(store, found);
     const repeat = found.status === READY_FOR_GATE;
     const gone = !existsSync(found.worktree);
     if (gone && !repeat) throw new AppError(missingWorktreeRefusal(found.worktree));
-    // OB-1826: a spike's worktree is dirty by design (it tries things), so the dirty rule does not apply; the
-    // rule that does is that it commits documentation only (OB-2227).
+
+
     const spike = isSpikeTagged(await spinoffTicketTagsFor(store, found.ticket_ref, found.item_id));
-    // A ticket shipped as several PRs: the branch this handoff gates (--branch, or the worktree's checkout), checked
-    // before the leak, CI and worktree checks read it, so they read the PR being handed off.
+
+
     const branch = spike ? null : handoffBranchFor(found, flag(ctx, "branch"));
     const target = branch ? { ...found, branch } : found;
     assertHandoffWorktree(target, spike);
-    // A needs-human build needs the owner's yes; a spike and a repeat that moves nothing do not ask for it.
+
     const ownerYes = ctx.flags["owner-yes"] === true;
     if (!spike && !(repeat && !branch)) assertOwnerYesForRow(target, ownerYes);
-    // OB-1992: a clean repo's branch, commits and PR carry nothing of ob; a hit is refused before the stamp.
+
     let report = handoffNoteWithReport(flag(ctx, "note"), flag(ctx, "report"));
-    // 1552: the builder rates its own tier. A bad value (or a why with no rating) is a usage error BEFORE
-    // anything is stamped, and before the slower CI read; omitting it is allowed and only costs a hint.
+
+
     const tierFit = tierFitOf(flag(ctx, "tier-fit"), flag(ctx, "tier-fit-why"));
-    // OB-2044: a builder hands off only once its PR's CI passes; refused before the stamp.
+
     let ci: HandoffCiResult = { kind: "not-read", line: null };
-    // OB-2227: a spike may now push a doc commit and open a PR, so its branch, commits and PR are checked too.
+
     if (!gone) {
       const leaks = cleanRepoLeakLines(target, await projectRefKeys(store));
       if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found, leaks));
     }
     if (!spike && !gone) {
-      // A repeat that is `--no-note` announces nothing and stamps no new handoff, so there is no readying to gate.
+
       if (!((repeat && !branch) && ctx.flags["no-note"] === true)) {
         ci = assertHandoffCiForRow(target, flag(ctx, "ci-unchecked"));
         report = noteWithCi(report, ci);
       }
     }
-    // Read the builder's own readying note BEFORE the stamp: the stamp rewrites that row's note to
-    // "handed-off: the sentinel gates it", and the gate the builder reported would be lost.
+
+
     const builderNote = gateNoteWithCi((await getAgent(store, builderIdOf(found)))?.note ?? null, ci);
     const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report, pr_urls: ci.pr_urls }, tierFit, branch, ownerYes ? "given" : null);
-    // OB-2227: a spike may carry a documentation commit and its PR; the note and the report name the PR.
-    // After the stamp the tags are read again: the stamp may have put the spike on the owner's review.
+
+
     const spikeDoc = result.spike
       ? { ...spikeDocFactsFor(result.row), answer: result.answer, ownerReview: await ownerReviewRef(store, result.row) }
       : null;
     const state = rowVerdictState(result.row);
-    // 1205: `--no-note` is the caller saying "stamp only", the architect stamping on the human's behalf is
-    // not the event the note exists to announce, and a note it sends goes to its own thread.
+
+
     const note = ctx.flags["no-note"] === true
       ? noNoteOutcome(result.row.ticket_ref)
       : gone
@@ -7602,7 +7602,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       print(JSON.stringify({ ...readyResultJson(result, state), spike: result.spike === true, ...(spikeDoc ? { pr_url: spikeDoc.prUrl } : {}), architect_note: note, pixelslash_review_owed: ci.owed ?? [] }, null, 2));
     } else {
       print(result.spike ? formatSpikeReport(result.row, spikeDoc ?? {}) : formatReadyReport(result.row, state, result.already));
-      // OB-2544: a pending PixelSlash review is not CI; the handoff goes through and names what the architect owes.
+
       for (const owed of ci.owed ?? []) print(`  ${owed}`);
       if (!tierFit) print(TIER_FIT_HINT);
       if (rendered.warning) warn(rendered.line);
@@ -7613,7 +7613,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "reopen") {
-    // OB-2180: a row reconcile landed by mistake goes back to building; refused when its work is on main.
+
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff reopen requires a <row|ticket>");
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
@@ -7628,7 +7628,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "resume") {
-    // OS-235: more work on a handed-off row (the owner merged part of the ticket): row -> building, out of the inbox.
+
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff resume requires a <row|ticket>");
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
@@ -7637,12 +7637,12 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "sendback") {
-    // OB-1805: the architect sends a handed-off PR back to its builder: row -> building, note -> the builder's
-    // thread, off `gateable` until the builder hands off again.
+
+
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff sendback requires a <ticket|id>");
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
-    // Past the critical-only usage line only a critical ticket goes back to its builder. Never pace-gated.
+
     refuseNoPaceOnSendBack(flag(ctx, "no-pace"));
     const sendbackItem = await rowItemId(store, row);
     const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: () => itemIsCritical(store, sendbackItem), overUsage: flag(ctx, "over-usage"), verb: "sent back" });
@@ -7653,8 +7653,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
         await markSpinoffSentBack(store, row, decision, undefined, launchHostOf(ctx));
       },
       restore: async () => {
-        // OB-1920: re-read the stored row after the flip rather than fabricating `status: "launched"`.
-        // OS-211: the flip cleared the verdict; the undo puts back the one the row carried before it.
+
+
         await restoreSentBackRow(store, row.id, { ...decisionOptsOf(ctx), note: "send-back undone: the builder thread could not be told" }, row);
       },
       send: async (threadId, message, clientRequestId) => {
@@ -7670,13 +7670,13 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "watch") {
-    // 337: `watch` is the one spinoff subcommand that is SQLITE-ONLY BY CONSTRUCTION -- its trigger is
-    // fs.watch on the database FILE, and a Postgres store has no file to watch. Under postgres it would
-    // block forever and report nothing, which is the silent failure this whole port is ordered against,
-    // so it refuses by name instead. Everything else `spinoff` does is served from either engine.
+
+
+
+
     if (ctx.store?.kind === "postgres") throw new AppError(WATCH_UNDER_POSTGRES_MSG);
-    // Block, watching the DB dir; reconcile (git-state) on each change and print each newly-done
-    // spinoff. --once exits 0 after the first transition so an architect can run it as a one-shot bg task.
+
+
     await watchSpinoffs(ctx.db, ctx.dbPath, { once: ctx.flags.once === true, json: ctx.mode === "json" });
     return;
   }
@@ -7684,7 +7684,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   if (sub === "sweep") {
     const { emitWorktreeSweep, sweepArgs, sweepWorktrees } = await import("../worktree-sweep.ts");
     const args = sweepArgs(ctx);
-    // OB_REMOTE=0 opens this file on a remote_host client, where it is not the tracker and its rows are stale.
+
     if (await settingFor(store, "remote_host")) throw new AppError("spinoff sweep does not run with remote_host set: this database is not the tracker. Unset remote_host and use OMNISLASH_API");
     const source = {
       label: "the local store",
@@ -7719,22 +7719,22 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "brief") {
-    // Preview the queued text plus the scope that claim would add now.
-    // Since 1162 that message is COMPOSED FROM THE TICKET (title + what to build + acceptance + do not),
-    // read off the checkout this repo names, so the dry run shows what the thread will open on.
+
+
+
     const rawRef = ctx.args[1];
     if (!rawRef) throw new UsageError("spinoff brief requires a <ticket-ref>");
-    await refuseAmbiguousDispatchRef(store, rawRef); // OB-1751
-    const resolved = await resolveIssueRefFor(store, ctx.db, rawRef); // `#<n>` → fetch the GitHub issue
+    await refuseAmbiguousDispatchRef(store, rawRef);
+    const resolved = await resolveIssueRefFor(store, ctx.db, rawRef);
     const typedRef = resolved?.ticketRef ?? rawRef;
-    const ticketRef = await dispatchRefFor(store, typedRef); // 1949: the item's `<KEY>-<seq>`
+    const ticketRef = await dispatchRefFor(store, typedRef);
     const repoFlag = flag(ctx, "repo");
-    // The repo's checkout is where the ticket file is read from.
-    // OB-2130: resolved as the dispatch resolves it, so the brief checked is the brief the builder gets.
+
+
     const fromProject = repoFlag ? null : await ticketProjectRepoFor(store, ticketRef);
     const repo = await dispatchRepo(store, repoFlag, fromProject);
     if (fromProject) warn(fromProject.notice);
-    const branch = flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef)); // OB-1992: a clean repo never takes the issue-number branch
+    const branch = flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef));
     let custom = flag(ctx, "brief");
     if (custom === "-") custom = await readStdin();
     const base = await spinoffAskFor(store, repo, typedRef, { brief: custom, issueHead: resolved?.head, project: repoFlag ?? undefined });
@@ -7745,7 +7745,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "overlap") {
-    // OS-47: the dispatch's overlap lines for <ticket>, without the launch. Always exits 0.
+
     const ref = await dispatchRefFor(store, ctx.args[1] ?? "");
     if (!ref) throw new UsageError("spinoff overlap requires a <ticket-ref>");
     const repoFlag = flag(ctx, "repo");
@@ -7759,7 +7759,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "conflicts") {
-    // OS-48: test-merge the running rows' pushed branches in this machine's checkouts. Records nothing; always exits 0.
+
     const repoFlag = flag(ctx, "repo");
     const seams = overlapSeams(store);
     const only = repoFlag ? await rowRepoPathFor(store, await repoForRow(store, repoFlag)) : undefined;
@@ -7770,7 +7770,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "check") {
-    // OB-1825: record the measure-twice verdict the dispatch gate reads. ob never runs the checker.
+
     const { ref, architect, checker, resolutions } = spinoffCheckArgs(ctx);
     const res = await recordSpinoffCheck(store, ref, { architect, checker, resolutions }, { actor: flag(ctx, "holder") });
     reportSpinoffCheck(ctx, res);
@@ -7778,7 +7778,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "state") {
-    // OB-1992: a clean repo's verdict, recorded on the row because its commits carry nothing of ob.
+
     const ref = ctx.args[1];
     const word = ctx.args[2];
     if (!ref || !word) throw new UsageError(SPINOFF_STATE_USAGE);
@@ -7791,7 +7791,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "phase") {
-    // OS-183: set the role phase inside the row's status by hand, through the phase machine.
+
     const ref = ctx.args[1];
     const word = ctx.args[2];
     if (!ref || !word) throw new UsageError(SPINOFF_PHASE_USAGE);
@@ -7808,7 +7808,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
     if (ctx.mode === "quiet") print(String(row.id));
     else {
-      const files = showFilesFor(row, await plannedFilesFor(store, row.ticket_ref, row.item_id ?? null)); // OB-2131
+      const files = showFilesFor(row, await plannedFilesFor(store, row.ticket_ref, row.item_id ?? null));
       print(renderSpinoffShow(row, ctx.mode === "json", ctx.mode === "json" ? undefined : showStateFor(row), files));
       if (ctx.mode !== "json" && isDemoRow(row)) for (const line of demoShowLines(row, await leaseStatus(store))) print(line);
     }
@@ -7824,18 +7824,18 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
 
   if (sub === "gateable") {
     const rows = await localTeamRows(store, flag(ctx, "team"), await listSpinoffs(store, READY_FOR_GATE));
-    // OB-2131: the files: line. Read before the render, which is synchronous.
+
     const planned = new Map<number, string[] | null>();
     for (const row of rows) planned.set(row.id, await plannedFilesFor(store, row.ticket_ref, row.item_id ?? null));
     const reader = await gateableReader(rows, async () => ({
       projects: await listProjects(store), checkouts: parseJsonMap(await settingFor(store, "repo_checkouts")),
     }));
-    print(reportGateable(rows, reader, ctx.mode, await openPairs(store), (row) => planned.get(row.id) ?? null)); // OB-1991: a pair is one entry
+    print(reportGateable(rows, reader, ctx.mode, await openPairs(store), (row) => planned.get(row.id) ?? null));
     return;
   }
 
   if (sub === "demo-done") {
-    // End a demo on this machine: stop its processes, remove its copy, stamp the row, close the ticket.
+
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff demo-done requires a <ticket>");
     const itemId = await ticketItemIdFor(store, ref);
@@ -7845,7 +7845,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const { processTable } = await import("../worktree-sweep.ts");
     const { closeLocally } = await import("../../../../apps/cli/src/commands/state.ts");
     const note = flag(ctx, "note");
-    let closeJson: string | null = null; // --json prints one document: the close's own line is folded into it
+    let closeJson: string | null = null;
     const res = await demoDone(
       row,
       builderIdOf(row),
@@ -7860,7 +7860,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
           try {
             return { done: (await finishAgent(store, agentId)).done, error: null };
           } catch (e) {
-            return { done: false, error: (e as Error).message }; // reported with its retry, as on the API path
+            return { done: false, error: (e as Error).message };
           }
         },
         releaseLeases: (holders) => releaseDemoLeases(storeDemoPortsIo(store), holders),
@@ -7868,7 +7868,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
         close: async (text) => {
           const closeCtx = { ...ctx, flags: { ...ctx.flags, "owner-yes": true, note: text } } as unknown as Parameters<typeof closeLocally>[0];
           await closeLocally(closeCtx, row.item_id ?? itemId ?? row.ticket_ref, ctx.mode === "json" ? (s) => (closeJson = s) : undefined);
-          if (closeCtx.exit) ctx.exit = closeCtx.exit; // a GitHub mirror drift exits 1, as ob close does
+          if (closeCtx.exit) ctx.exit = closeCtx.exit;
         },
       },
       { note },
@@ -7878,7 +7878,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "abandon") {
-    // 1697: retire a launched-but-unbuilt spinoff WITHOUT `ob close` (which would stamp it landed).
+
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff abandon requires a <row-id|ticket>");
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
@@ -7888,7 +7888,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       stopThread: (threadId) => stopThreadOverT3(threadId),
       stamp,
       finishAgent: async (agentId) => {
-        const fin = await finishAgent(store, agentId); // 341: the agent's OWN leases; an architect's hold stays
+        const fin = await finishAgent(store, agentId);
         return { done: fin.done, released: fin.released, error: null };
       },
     };
@@ -7905,7 +7905,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "trial") {
-    // OB-1991: the model trial. The store work runs here; the measures are read here too (this is the machine).
+
     const t3 = await t3Seam().catch(() => null);
     await runTrialCli(ctx as unknown as Parameters<typeof runTrialCli>[0], {
       op: (req) => runTrialOp(store, req, trialStoreDeps(store)),
@@ -7918,7 +7918,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "tokens") {
-    // OB-1993: recover the token count of landed rows that recorded none, read on this machine.
+
     if (ctx.args[1] !== "backfill") throw new UsageError("spinoff tokens requires 'backfill' (ob spinoff tokens backfill [--since <date>] [--dry-run])");
     const entries = await backfillSpinoffTokens(
       await listSpinoffs(store, "merged"),
@@ -7948,9 +7948,9 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     return;
   }
 
-  // enqueue: ob spinoff <ticket-ref | #issue> [--repo <path-or-slug>] [--branch <b>] [--worktree <path>] [--brief -]
-  // `queue` is the same enqueue WITHOUT the launch (1589): the DB half a split client sends its server, and
-  // the way to park a row for a later `spinoff drain`.
+
+
+
   if (!sub || (sub === "queue" && !ctx.args[1])) {
     throw new UsageError(
       "spinoff requires a <ticket-ref> (or 'queue'/'drain'/'list'/'show'/'mix'/'style-report'/'gateable'/'phase'/'abandon'/'demo-done'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'check'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
@@ -7959,20 +7959,20 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   const queueOnly = sub === "queue";
   const rawRef = queueOnly ? ctx.args[1]! : sub;
   refuseSubcommandRef(rawRef);
-  await refuseAmbiguousDispatchRef(store, rawRef); // OB-1751: before the split client sends it, and before anything is queued
+  await refuseAmbiguousDispatchRef(store, rawRef);
   const launcherFlag = flag(ctx, "launcher");
   if (launcherFlag !== undefined && !isLauncherName(launcherFlag)) {
     throw new UsageError(launcherRejection("spinoff --launcher", launcherFlag));
   }
-  const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier")); // OS-177: refused before anything is read or written
-  const effort = effortFlag(flag(ctx, "effort")); // OB-1815: the same, at the flag
-  const model = modelFlag(flag(ctx, "model")); // OS-132: this row's model over the band's, the profile untouched
+  const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier"));
+  const effort = effortFlag(flag(ctx, "effort"));
+  const model = modelFlag(flag(ctx, "model"));
   let custom = flag(ctx, "brief");
   if (custom === "-") custom = await readStdin();
   const under = flag(ctx, "holder") ?? "";
   const noCheck = flag(ctx, "no-check");
-  const noFlakeSlot = flag(ctx, "no-flake-slot"); // OB-2230
-  const allowPaused = flag(ctx, "allow-paused"); // OS-134
+  const noFlakeSlot = flag(ctx, "no-flake-slot");
+  const allowPaused = flag(ctx, "allow-paused");
   const parallel = flag(ctx, "parallel");
 
   if (!queueOnly && ctx.remote) {
@@ -7980,28 +7980,28 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     return;
   }
 
-  const resolved = await resolveIssueRefFor(store, ctx.db, rawRef); // `#<n>` → fetch the GitHub issue on wayfinder_repo
+  const resolved = await resolveIssueRefFor(store, ctx.db, rawRef);
   const typedRef = resolved?.ticketRef ?? rawRef;
-  // 1949: the row, branch, worktree and `ticket:` lease are named by the item's `<KEY>-<seq>`. The brief
-  // still reads the TYPED ref, so a hand-charted `wayfinder/tickets/<n>-….md` keeps being the work order.
+
+
   const ticketRef = await dispatchRefFor(store, typedRef);
   const repoFlag = flag(ctx, "repo");
-  // OB-2130: with no --repo, the ticket's own project names the repo before the cwd does.
+
   const fromProject = repoFlag ? null : await ticketProjectRepoFor(store, ticketRef);
   const repo = await dispatchRepo(store, repoFlag, fromProject);
   if (fromProject) warn(fromProject.notice);
-  // A checkout T3 has no project for would fail at launch, after the row and the worktree exist: refuse now.
-  // `queue` skips it: that is the server's DB half, and T3 is on the caller's machine, which ran the check.
+
+
   if (!queueOnly) await refuseUnregisteredT3Project(await t3Seam(), await rowRepoPathFor(store, repo));
-  // A demo (a ticket tagged demo) runs on demo/<ref> at a pinned commit: --sha, else origin/main after a fetch.
+
   const shaFlag = flag(ctx, "sha");
   const demo = await ticketIsDemo(store, ticketRef);
   if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
   if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
   const branch = demo
     ? demoBranchFor(ticketRef)
-    : (flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef))); // OB-1992: a clean repo never takes the issue-number branch
-  const worktree = flag(ctx, "worktree"); // explicit checkout override (#61), takes precedence over the derived path
+    : (flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef)));
+  const worktree = flag(ctx, "worktree");
   const beforeFlag = flag(ctx, "before");
   if (beforeFlag !== undefined && !demo) throw new UsageError(`--before adds a demo's before copy; ${ticketRef} is not tagged demo`);
   let baseSha: string | undefined;
@@ -8014,49 +8014,49 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     demoBeforeSha = pinDemoBefore(sh, { ref: ticketRef, repoPath, branch, worktree: path, before: beforeFlag, after: baseSha, live });
     refuseLongDemoPaths(demoCopies({ ticket_ref: ticketRef, worktree: path, demo_before_sha: demoBeforeSha }).map((c) => c.path), demoEnvFor(await settingFor(store, "demo_env_by_repo"), repo).maxPathBytes);
   }
-  // 1589: a foreign ticket:/worktree: hold refuses BEFORE the row exists, so a refusal leaves nothing pending
-  // for a later drain to launch behind the holder's back. `--holder` names a hold that is the caller's own.
-  // `queue` refuses too: it is the split client's DB half, and only here, on the server, are the leases real.
+
+
+
   await refuseForeignHold(store, ticketRef, branch, worktree ?? worktreePath(repo, worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })), under);
-  // OB-2230: one flake fix on the whole machine. A held `flake:slot` refuses here, before the row exists.
+
   const flake = await refuseHeldFlakeSlot(store, ticketRef, [leaseHolderId(), branch, refKey(ticketRef), under], noFlakeSlot, launchHostOf(ctx));
-  // One regular builder per repo: a project slot another builder holds refuses here, before the row exists, unless
-  // --parallel. Run once for a trial pair: leg a holds the slot for both legs.
+
+
   const repoSlot = await refuseHeldRepoSlot(store, ticketRef, [leaseHolderId(), branch, refKey(ticketRef), under], parallel);
-  // OS-134: a paused or archived project's ticket refuses here, before the row exists, unless --allow-paused.
+
   const paused = await refusePausedProject(store, ticketRef, allowPaused);
-  // OS-108: past the critical-only usage line only a critical ticket is dispatched, refused here before the row exists.
-  // Below it, while usage is ahead of the week, only high and above (effective priority) are dispatched.
+
+
   const { overUsage, noPace } = await refuseDispatchOverUsage({ ref: ticketRef, ...dispatchAsks(store, ticketRef), overUsage: flag(ctx, "over-usage"), noPace: flag(ctx, "no-pace") });
   if (flake && !queueOnly && !flakeBoxPresent()) warn(noFlakeBoxWarning(ticketRef));
-  // OB-1815: a level the tier's model cannot take is refused here, before the row exists, for the same reason.
-  // `queue` skips it: that is the server's DB half and T3 is on the caller's machine, which ran the check.
-  // OS-132: a --model T3 cannot serve (unknown, its provider not advertised or unusable) is refused here the same way.
+
+
+
   if (effort !== undefined || model !== undefined) {
     const effortTier = complexity ?? DEFAULT_COMPLEXITY;
-    // OB-2107: the Opus-high check needs no T3, so `queue` runs it too (the split client forwards --opus-high).
+
     if (queueOnly) {
       const bands = await tierModelsOrRefuse(store);
       refuseOpusHigh(model ? withModelAt(bands, effortTier, model) : bands, effortTier, effort, flag(ctx, "opus-high"));
     } else await refuseUnusableEffortFor(store, repo, effortTier, effort, flag(ctx, "opus-high"), model);
   }
-  // The thread's FIRST item is the work order itself (1162): the ticket's title + what to build +
-  // acceptance + do not, read off `repo`'s checkout, then the directive to run the spinoff skill. Still
-  // the ASK, not a procedure (563); the human steers the session and declares it done. A `#<n>` ref keeps
-  // the issue's own head (221), and a caller's `--brief` still wins outright.
+
+
+
+
   const brief = await spinoffAskFor(store, repo, typedRef, { brief: custom, issueHead: resolved?.head, project: repoFlag ?? undefined, flakeBox: queueOnly ? null : undefined });
 
-  // OB-1825: last, so a dispatch another check refuses leaves no stray `--no-check` on the trail.
+
   const uncheckedWarning = await refuseUncheckedDispatch(store, ticketRef, { noCheck, actor: flag(ctx, "holder") });
   if (uncheckedWarning) warn(`  ⚠ ${uncheckedWarning}`);
-  if (!queueOnly) await warnDispatchOverlap(store, { ref: ticketRef, repo }, { ...overlapSeams(store), noCheck, actor: flag(ctx, "holder") }); // OS-47: warns, never refuses
+  if (!queueOnly) await warnDispatchOverlap(store, { ref: ticketRef, repo }, { ...overlapSeams(store), noCheck, actor: flag(ctx, "holder") });
   if (overUsage) await recordOverUsage(store, ticketRef, overUsage, { actor: flag(ctx, "holder") });
   if (noPace) await recordNoPace(store, ticketRef, noPace, { actor: flag(ctx, "holder") });
 
-  // OB-1991: while a model trial is active, a dispatch at its tier runs twice, same brief, one row per leg.
-  // `queue` is the split client's DB half and stays single; so does `--no-trial`.
-  // OB-2230: a flake ticket runs no trial either: two legs would be two flake fixes on one machine.
-  // OS-132: nor does a --model dispatch: the model was named, so there is nothing to trial.
+
+
+
+
   if (!queueOnly && ctx.flags["no-trial"] !== true && !flake && !demo && model === undefined) {
     const paired = await dispatchTrialPair({
       plan: async () => refuseOpusHighTrial(await trialPlanFor(store, complexity ?? DEFAULT_COMPLEXITY), complexity ?? DEFAULT_COMPLEXITY, flag(ctx, "opus-high")),
@@ -8081,13 +8081,13 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
           trialLeg: leg,
           trialModel: spec.model,
           dispatcherThreadId: process.env.T3CODE_THREAD_ID,
-          decision: dispatchDecisionOf(ctx), // OB-2107: carries the --opus-high quote
+          decision: dispatchDecisionOf(ctx),
         });
-        if (paused && allowPaused) await recordAllowPaused(store, queued.row, paused, allowPaused, under || null); // OS-134: before the launch reads it
-        if (leg === "a" && repoSlot && parallel) await recordParallel(store, queued.row, parallel, under || null); // before the claim reads it
+        if (paused && allowPaused) await recordAllowPaused(store, queued.row, paused, allowPaused, under || null);
+        if (leg === "a" && repoSlot && parallel) await recordParallel(store, queued.row, parallel, under || null);
         if (queued.deduped) {
-          // The ticket already had a live row: a queued one is launched as the single build it was queued as; a
-          // launching, building or handed-off one is left as it is (nothing new is launched).
+
+
           const was = queued.row.status;
           await launchAndReport(ctx, store, queued.row, true, complexity !== undefined, under, spinoffSteps(ctx, under));
           const outcome = was === "pending" ? "launched as a single build" : "nothing new was launched";
@@ -8121,20 +8121,20 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     effort,
     model,
     dispatcherThreadId: process.env.T3CODE_THREAD_ID,
-    decision: dispatchDecisionOf(ctx), // OB-2107: carries the --opus-high quote
+    decision: dispatchDecisionOf(ctx),
     baseSha,
     demoBeforeSha,
   });
-  // 1226: a ref two sequences both claim — the mirror whose ticket path names it, and the item whose id it
-  // is — was bound to the PATH. Say so, here, where the human who typed it can act: decided by the enqueue,
-  // which is the one place this resolution already happened, and silent in every other case.
+
+
+
   const collides = collidingRefWarning(row.ticket_ref, row.item_id, collision);
   if (collides) warn(collides);
-  // OB-2230: the override is bound to THIS row on the trail, so the claim (here, a drain, or the server) reads it.
+
   if (flake && noFlakeSlot) await recordNoFlakeSlot(store, row, noFlakeSlot, under || null);
-  // OS-134: the same for --allow-paused, so a drain of this row (or the launch below) lets it through.
+
   if (paused && allowPaused) await recordAllowPaused(store, row, paused, allowPaused, under || null);
-  // The same for --parallel: bound to this row, so its claim takes no repo slot.
+
   if (repoSlot && parallel) await recordParallel(store, row, parallel, under || null);
   if (queueOnly) {
     if (ctx.mode === "json")
@@ -8171,7 +8171,7 @@ function dispatchDecisionOf(ctx: Ctx): DecisionOpts {
  * caller's own hold.
  */
 async function refuseForeignHold(db: Database | Store, ticketRef: string, branch: string, worktree: string, under: string): Promise<void> {
-  // The same "who counts as us" a drain's per-row check uses: this process, the builder's own branch, --holder.
+
   const hold = await foreignHold(db, spinoffLeaseKeys({ ticket_ref: ticketRef, worktree }), [leaseHolderId(), branch, refKey(ticketRef), under]);
   if (!hold) return;
   throw new AppError(
@@ -8191,27 +8191,27 @@ async function enqueueAndLaunchSplit(
   rawRef: string,
   opts: { launcher?: string | undefined; complexity?: number | undefined; effort?: SpinoffEffort | undefined; model?: string | undefined; brief?: string | undefined; under: string },
 ): Promise<void> {
-  // The builder launches here, so the server checks this machine's flake hold, not its own.
+
   const argv = ["spinoff", "queue", rawRef, "--host", thisHost()];
   const repoFlag = flag(ctx, "repo");
-  // OB-2130: the ticket's project names the repo before the cwd does; checked against T3 here, where T3 is.
+
   const fromProject = repoFlag ? null : await ticketProjectRepoFor(ctx.db, rawRef);
   if (fromProject) warn(fromProject.notice);
   const repo = await dispatchRepo(ctx.db, repoFlag, fromProject);
-  // A checkout T3 has no project for would fail at launch, after the server made the row: refuse here, where T3 is.
+
   await refuseUnregisteredT3Project(await t3Seam(), repo);
-  // The usage cache is on THIS machine, so the critical-only and pace lines are checked here; --over-usage
-  // and --no-pace cross the wire so the server's `queue` records them on the trail.
+
+
   await refuseDispatchOverUsage({ ref: rawRef, ...dispatchAsks(ctx.db, rawRef), overUsage: flag(ctx, "over-usage"), noPace: flag(ctx, "no-pace") });
-  // OB-2230: the builder launches HERE, so the box is checked here; the server's `queue` takes and refuses the slot.
+
   if (!flakeBoxPresent() && (await ticketIsFlake(ctx.db, rawRef))) warn(noFlakeBoxWarning(rawRef));
-  // OB-1815: T3 is on THIS machine, so the check of --effort (and OS-132's --model) runs here, before anything crosses the wire.
+
   if (opts.effort !== undefined || opts.model !== undefined) {
     const named = opts.complexity ?? DEFAULT_COMPLEXITY;
     await refuseUnusableEffortFor(ctx.db, repo, named, opts.effort, flag(ctx, "opus-high"), opts.model);
   }
   if (repoFlag !== undefined) argv.push("--repo", repoFlag);
-  // A demo's commit is resolved HERE, where the checkout is, and crosses as a full sha the server takes as given.
+
   const shaFlag = flag(ctx, "sha");
   const demoTicket = await ticketIsDemo(ctx.db, rawRef);
   if (shaFlag !== undefined && !demoTicket) throw new UsageError(`--sha pins a demo; ${rawRef} is not tagged demo`);
@@ -8228,7 +8228,7 @@ async function enqueueAndLaunchSplit(
   } else if (flag(ctx, "before") !== undefined) {
     throw new UsageError(`--before adds a demo's before copy; ${rawRef} is not tagged demo`);
   }
-  // OB-2107: --opus-high crosses too: the server's `queue` re-checks it and puts the quote on the trail note.
+
   for (const name of ["branch", "worktree", "holder", "note", "no-check", "no-flake-slot", "opus-high", "over-usage", "no-pace", "allow-paused", "parallel"] as const) {
     const value = flag(ctx, name);
     if (value !== undefined) argv.push(`--${name}`, value);
@@ -8236,19 +8236,19 @@ async function enqueueAndLaunchSplit(
   if (opts.launcher !== undefined) argv.push("--launcher", opts.launcher);
   if (opts.complexity !== undefined) argv.push("--complexity", String(opts.complexity));
   if (opts.effort !== undefined) argv.push("--effort", opts.effort);
-  if (opts.model !== undefined) argv.push("--model", opts.model); // OS-132
+  if (opts.model !== undefined) argv.push("--model", opts.model);
   if (opts.brief !== undefined) argv.push("--brief", opts.brief);
-  // --repo crosses the wire as a SLUG (217), resolved here against this machine's checkouts.
+
   const rewrite = rewriteSpinoffRepoArgv({ argv, command: "spinoff", args: ["queue", rawRef], flags: ctx.flags as unknown as Record<string, unknown>, db: ctx.db, ticketRepo: fromProject?.repo });
   if (rewrite.error) throw new AppError(rewrite.error);
-  // The foreign-hold refusal runs inside the server's `spinoff queue` (it carries --holder): the leases live
-  // there, and this machine's replica may not have a hold yet.
+
+
   const queueArgv = [...rewrite.argv, "--json"];
   const outcome = remote.write(queueArgv);
   if (!outcome.ok) throw new AppError(outcome.message ?? `'ob ${queueArgv.join(" ")}' failed on the server`);
   const parsed = parseStepAnswer<{ row: SpinoffRow; deduped: boolean }>(queueArgv, outcome.stdout);
   if (!parsed.value?.row) throw new AppError(parsed.error ?? `'ob ${queueArgv.join(" ")}' answered no row`);
-  // OS-47: read off this machine's replica and checkout; the trail is the server's, so the split client only prints.
+
   await warnDispatchOverlap(ctx.db, { ref: parsed.value.row.ticket_ref, repo }, { ...overlapSeams(ctx.db), noCheck: flag(ctx, "no-check"), record: async () => {} });
   await launchAndReport(ctx, ctx.db, parsed.value.row, parsed.value.deduped === true, opts.complexity !== undefined, opts.under, spinoffSteps(ctx, opts.under));
 }
@@ -8267,7 +8267,7 @@ async function launchAndReport(
   under: string,
   steps: SpinoffSteps,
 ): Promise<boolean> {
-  // OS-134: this dispatch's --allow-paused was checked (non-blank) and recorded before the launch; so was its --parallel.
+
   const released = { paused: (flag(ctx, "allow-paused") ?? "").trim() !== "", parallel: (flag(ctx, "parallel") ?? "").trim() !== "" };
   const r: RowLaunch = queued.status === "pending" ? await launchQueuedRow(db, queued, under, steps, originMainCommits, released) : { kind: "raced" };
   if (r.dbFailure) reportDbFailures(ctx, [r.dbFailure]);

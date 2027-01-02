@@ -1,7 +1,7 @@
-// OS-216: effective priority follows dependencies. Jacobus, 2026-11-25: "raise effective priority automatically
-// down the dependency chain; stored priority unchanged." When A blocks B (B depends on A) and B is open, A's
-// effective priority is at least B's, and so on down the chain: a low ticket that blocks a high one shows high.
-// Only the effective priority moves; the stored `priority` column is never written here.
+
+
+
+
 import type { Database } from "bun:sqlite";
 import type { Store } from "./db/store.ts";
 import { blocksLinks, priorityRows } from "./items.ts";

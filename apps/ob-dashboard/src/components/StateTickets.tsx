@@ -2,10 +2,10 @@ import { Card, Caption, Disclosure, ListRow, Pill, Stack } from "@slashsuite/ui-
 import type { StateMachineState } from "@slashsuite/ui-react";
 import type { MachineRow } from "../lib/machine.ts";
 
-// OS-241: every ticket on the Machine page, listed by the state it sits in. One disclosure per state that holds any,
-// in the machine's own order, its count on the summary; open, it lists every ticket by ref and title, and a ticket
-// opens in the item drawer. The page opens a state's list when its box in the graph (/machine) or its title in the
-// swimlanes (/overview) is clicked. Pure: the open states are the page's.
+
+
+
+
 
 /** The id the page scrolls to when a box is clicked: one per state. */
 export const stateListId = (state: string) => `state-tickets-${state}`;
@@ -45,7 +45,7 @@ export function StateTickets({
   const inState = new Map<string, MachineRow[]>();
   for (const t of tickets) inState.set(t.state, [...(inState.get(t.state) ?? []), t]);
   const held = states.filter((s) => inState.has(s.id));
-  // A ticket whose state the machine does not know still shows, as the diagram's "Not in any state" box does.
+
   const known = new Set(states.map((s) => s.id));
   const stray = tickets.filter((t) => !known.has(t.state));
   const groups = [

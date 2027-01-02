@@ -2,8 +2,8 @@ import type { Preview } from "@storybook/react-vite";
 import { useLayoutEffect } from "react";
 import "../src/styles.css";
 
-// Dark is the app's only look: Catppuccin Mocha under `.dark` on <html>, which the root document sets
-// (src/routes/__root.tsx). Light is kept for checking a component on the light tokens, not as an app look.
+
+
 const preview: Preview = {
   initialGlobals: { theme: "dark" },
   globalTypes: {

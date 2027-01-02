@@ -1,6 +1,6 @@
-// OS-217: the CLI docs are split across README.md, docs/guide.md, docs/commands.md and CHANGELOG.md. Tests
-// that check a command or behaviour is documented read them as one text, so a passage can move between the
-// files without breaking a test.
+
+
+
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

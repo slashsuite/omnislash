@@ -17,7 +17,7 @@ async function world() {
     createItem(store, { type, title, projectId, priority: 2 });
   const read = async (id: string, directory?: string) => (await enrichTicket(store, await itemDetail(store, id), directory)).context!;
   const link = store.t.itemLink;
-  // There is no public inverse of addLink. Remove just this fixture edge.
+
   const remove = (from: string, to: string) => store.q.delete(link).where(and(eq(link.fromItem, from),
     eq(link.toItem, to), eq(link.relType, "roadmap_member")));
   return { store, make, read, remove };

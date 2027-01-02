@@ -1,9 +1,9 @@
-// The gate's step logs: each step's whole output, kept under `<git common dir>/ob-gate/logs/<run>/`, so a flaky
-// test's name is still there when the caller kept only the tail.
-//
-// A step writes into one pipe that this process copies to stderr and to the log. The step does not get the log
-// file itself, because `> /dev/stderr` in a step would reopen that file and truncate it. Nothing in here may
-// change a verdict: every failure is one warning, and the step goes on.
+
+
+
+
+
+
 
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeSync } from "node:fs";
@@ -23,7 +23,7 @@ function writeAll(fd: number, data: Uint8Array): void {
     try {
       at += writeSync(fd, data, at, data.length - at);
     } catch (err) {
-      // a non-blocking stderr whose reader is behind: wait for it, as the step itself would
+
       if (codeOf(err) !== "EAGAIN") throw err;
       Bun.sleepSync(5);
     }
@@ -35,7 +35,7 @@ export function stderrLine(line: string): void {
   try {
     writeAll(2, Buffer.from(`${line}\n`));
   } catch {
-    // nobody reads stderr any more; the gate still has a verdict to reach
+
   }
 }
 
@@ -63,7 +63,7 @@ export function openRunLogs(logs: string, run: string, warn: Warn): string | nul
 export function pruneRunLogs(logs: string): void {
   const runs = readdirSync(logs).flatMap((name) => {
     const path = join(logs, name);
-    const stat = statSync(path, { throwIfNoEntry: false }); // another gate may be pruning too
+    const stat = statSync(path, { throwIfNoEntry: false });
     return stat ? [{ path, at: stat.mtimeMs }] : [];
   });
   runs.sort((a, b) => b.at - a.at);
@@ -126,8 +126,8 @@ export async function runLogged(path: string | null, spawn: (fd: number) => { ex
       closeSync(write);
     }
     if (!(await copy(read, log, proc.exited, warn))) {
-      // A background child still holds the pipe. `cat` reads it from here on, so the child's next write does not
-      // kill it; when the log cannot be written the output is dropped instead.
+
+
       try {
         Bun.spawn(["sh", "-c", "cat || exec cat >/dev/null"], { cwd: "/", stdin: spare, stdout: log, stderr: "ignore", detached: true }).unref();
       } catch (err) {
@@ -144,7 +144,7 @@ export async function runLogged(path: string | null, spawn: (fd: number) => { ex
 async function copy(read: number, log: number, exited: Promise<number>, warn: Warn): Promise<boolean> {
   let exitedAt: number | null = null;
   void exited.then(() => (exitedAt = performance.now()));
-  // a whole pipe's worth, so the first read after the exit takes all that the step itself left in it
+
   const buf = Buffer.alloc(64 * 1024);
   const sinks = [
     { fd: log, what: "cannot write the step log" },
@@ -171,7 +171,7 @@ async function copy(read: number, log: number, exited: Promise<number>, warn: Wa
       }
     }
     if (over) return false;
-    // always yield, or a child that never stops writing would hide the step's exit
+
     await (n > 0 ? new Promise((r) => setImmediate(r)) : Bun.sleep(10));
   }
 }

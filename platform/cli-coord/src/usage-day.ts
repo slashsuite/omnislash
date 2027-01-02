@@ -10,7 +10,7 @@ function bounds(day: string) {
   if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day) {
     throw new Error("Invalid usage day");
   }
-  // Johannesburg stays two hours ahead of UTC throughout the supported century.
+
   const startMs = midnight - 2 * 60 * 60 * 1000;
   return { startMs, endMs: startMs + 86_400_000 };
 }
@@ -28,7 +28,7 @@ function summarize(rows: readonly Row[]) {
     return { known, unknownRequests };
   }
 
-  // Sum the priced categories only. Reasoning is already included in output.
+
   let trillionths = 0n;
   for (const { price } of rows) {
     const [whole, fraction = ""] = price.knownSubtotalUsd.split(".");

@@ -11,7 +11,7 @@ export function digest(value: unknown) {
   return sha(dump(value));
 }
 
-// Retain the JSON number category even when the binary float is integral.
+
 class FloatValue {
   constructor(readonly value: number) {}
 }
@@ -67,7 +67,7 @@ export function dump(value: unknown): string {
   );
 }
 
-// Decode strings with the runtime, but see every key and number before coercion.
+
 export function parse(source: string): unknown {
   let pos = 0;
   function take(re: RegExp) {

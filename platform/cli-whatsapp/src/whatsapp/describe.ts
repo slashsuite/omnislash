@@ -7,28 +7,28 @@ import { fetchWhatsappMedia, isImageMedia, mediaRow, type FetchMediaOpts } from 
 import { resolveBin } from "./transcribe.ts";
 import { settingFor } from "../../../../apps/cli/src/settings.ts";
 
-// ── WhatsApp image description (198b / 378) ─────────────────────────────────────────────────────────
-// Vision-describe an image message via a LOCAL multimodal model so the suggested-reply prompt can "see"
-// photos in the thread (a captionless image was previously dropped entirely). ON-DEMAND + CACHED: the
-// derived one-line description is stored in whatsapp_message.media_desc and reused, so each image is
-// described once — mirroring the 158/162 transcript pattern. GRACEFUL: a missing binary, a
-// bridge/bytes failure, or an empty result returns ok:false — NEVER a throw — so the suggestion path
-// degrades the image to a `[image]` placeholder and never blocks. Only a real message that isn't an
-// image (or is unknown) throws.
-//
-// DEFAULT ENGINE IS mlx-vlm (378, decision #31): `mlx_vlm.generate` with a Qwen2.5-VL model, fully on
-// this machine. PRIVACY: nothing leaves the machine AT ALL — the old claude default sent the image
-// bytes to Anthropic ("beyond the pinned model call"); mlx-vlm never does, and IMAGE BYTES ARE NEVER
-// PERSISTED anywhere new in either case — only the derived `media_desc` text is cached.
-// `vision_engine=claude` explicitly opts BACK into the old claude runner (proven, tested infra), which
-// is the only non-local path and is not a default.
-//
-// mlx-vlm mechanism (378, verified against the mlx-vlm docs): the CLI is `mlx_vlm.generate` — that is
-// the console-script name `pip install -U mlx-vlm` installs (pyproject.toml [project.scripts]; the
-// mlx-lm CLI `mlx_lm.generate` has NO --image flag and is not usable for vision). The image is passed
-// with `--image <path>` (the claude `@<path>` mechanism was claude-CLI-specific and is gone), the
-// hardened DESCRIBE_PROMPT with `--prompt`, and `--max-tokens` bounds the generation. The FIRST run
-// downloads the model from HuggingFace (GBs), so the timeout diagnostic names that when it kills a run.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The mlx-vlm runner (378) — the console script `pip install -U mlx-vlm` installs (verified:
  *  Blaizzy/mlx-vlm pyproject.toml `[project.scripts]`). `mlx_lm.generate` is the mlx-lm CLI and has no
@@ -111,9 +111,9 @@ export function stripGenerateBanner(raw: string): string {
     .map((l) => l.trimEnd())
     .filter((l) => {
       const t = l.trim();
-      if (!t) return false; // blank lines are separator chrome
-      if (/^=+$/.test(t)) return false; // ==== rule banners
-      if (t.startsWith("[WARNING]")) return false; // wired-limit warning prints to stdout
+      if (!t) return false;
+      if (/^=+$/.test(t)) return false;
+      if (t.startsWith("[WARNING]")) return false;
       return !KNOWN_PREFIXES.some((p) => t.startsWith(p));
     })
     .join("\n")
@@ -166,8 +166,8 @@ async function mlxVlmEngine(store: Store, spawn: SpawnProc): Promise<VisionEngin
           "image description unavailable — mlx-vlm not found (install: pip install -U mlx-vlm, or set config vision_bin_path)",
       };
     }
-    // Model-absent is deliberately NOT part of this cheap pre-flight (it would need an HF-cache probe);
-    // the run itself is the honest signal, and its failure reason names the model + remedy.
+
+
     return { ok: true };
   };
 
@@ -177,10 +177,10 @@ async function mlxVlmEngine(store: Store, spawn: SpawnProc): Promise<VisionEngin
       const pre = available();
       if (!pre.ok) return pre;
       try {
-        // The exact invocation (378, verified against the mlx-vlm README's CLI section + the
-        // dispatch.py arg parser): `mlx_vlm.generate --model <model> --prompt <prompt> --image <path>
-        // --max-tokens <N>`. `-q/--quantize` is a CONVERT flag, not a generate one, and
-        // `-qa` is only for nvfp4/mxfp8 models, so neither appears here.
+
+
+
+
         const proc = spawn(
           [
             bin,
@@ -198,8 +198,8 @@ async function mlxVlmEngine(store: Store, spawn: SpawnProc): Promise<VisionEngin
         const out = (await new Response(proc.stdout).text()).trim();
         await proc.exited;
         if (proc.exitCode === null) {
-          // Killed by a signal — Bun.spawn's `timeout` kills with SIGKILL. The FIRST run downloads
-          // GBs from HuggingFace and can exceed any cap, so the reason names the model + remedy.
+
+
           const sig = proc.signalCode ? String(proc.signalCode) : "a kill signal";
           return {
             ok: false,
@@ -211,8 +211,8 @@ async function mlxVlmEngine(store: Store, spawn: SpawnProc): Promise<VisionEngin
         }
         if (proc.exitCode !== 0) {
           const err = (await new Response(proc.stderr).text()).trim();
-          // A missing/un-downloaded model surfaces here (HF fetch or safetensors load failure) — name
-          // the model and the remedy rather than dumping a raw stack.
+
+
           return {
             ok: false,
             reason:
@@ -313,7 +313,7 @@ export async function describeWhatsappImage(
   if (!row) throw new AppError(`no WhatsApp message ${id} in chat ${chatJid}`);
   if (!isImageMedia(row.media_type)) throw new AppError(`WhatsApp message ${id} is not an image`);
 
-  // Already described → return it (no bridge call, no vision run).
+
   const existingRows = (await store.q
     .select({ media_desc: store.t.whatsappMessage.media_desc })
     .from(store.t.whatsappMessage)
@@ -323,7 +323,7 @@ export async function describeWhatsappImage(
 
   const vision = engine ?? (await defaultVisionEngine(store));
   const pre = vision.available();
-  if (!pre.ok) return pre; // graceful: engine absent — don't download, don't store, don't throw
+  if (!pre.ok) return pre;
 
   const media = await fetchWhatsappMedia(store, { chatJid, id, ...mediaOpts });
   const result = await vision.describe(media.path, media.contentType);

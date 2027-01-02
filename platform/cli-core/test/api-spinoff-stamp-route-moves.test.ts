@@ -1,5 +1,5 @@
-// A launch that moved along its model route hands the moves to the stamp; the API writes each one onto the ticket's
-// trail, under the caller the server names: the admin's own actor, or a scoped token's user whatever it claims.
+
+
 import { describe, expect, test } from "bun:test";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";

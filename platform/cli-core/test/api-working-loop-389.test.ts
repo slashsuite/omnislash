@@ -1,7 +1,7 @@
-// ob 389 — spinoff working-loop holes over the API: link, add --issue, issue landed/drift/reconcile.
-//
-// CLIENT half: stubbed transport, no network, no token file, no database (api-client-353's seam).
-// SERVER half: real Postgres via the 325 harness; GitHub client stubbed (no live network).
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -155,7 +155,7 @@ describe("API client: issue landed / drift / reconcile (389)", () => {
     expect(r.out).toContain("ALREADY ON MAIN");
     expect(s.calls.map((c) => `${c.method} ${c.url.slice((BASE + OB_API_PREFIX).length).split("?")[0]}`)).toEqual([
       "GET /issues/pairing",
-      "GET /items/OB-389", // OB-1700: does the ticket shown as OB-389 name another item?
+      "GET /items/OB-389",
     ]);
     expect(r.err).not.toContain("run it on the API host");
     expect(r.out).not.toContain("a bare number is the internal item id");
@@ -246,7 +246,7 @@ describe("API client: cheap extras (389)", () => {
   });
 });
 
-// --- server half --------------------------------------------------------------------------------------
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 

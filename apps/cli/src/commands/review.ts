@@ -19,17 +19,17 @@ import {
   type ReviewReaders,
 } from "../review-readers.ts";
 
-// -----------------------------------------------------------------------------
-// `ob review readers` (OB-2173): which skeptical-review readers run, on which model, per complexity range (OS-175;
-// per tier before). Since OS-145 the value is the active models profile's `review` in `model_routes` (the old
-// `review_readers` setting is read only as its default; `ob models reader` writes the same value). The same
-// code runs locally (the store) and in API mode (the API client), through a ConfigIO.
-//
-// The run-time lookup (OS-175): a builder's skeptical review runs the legs `ob review readers --complexity <n> -q`
-// prints for its row's score (ob-spinoff, ob-skeptical-review); `--tier <t>` is the old spelling, read as the
-// tier's score (simple 2, medium 5, complex 8). Nothing else picks legs per row: review-leg.ts only takes each
-// leg's model from the same setting.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
 
 const USAGE =
   "review run <ticket> [--complexity <1-10>] [--answers <file>] [--json] | review readers [--complexity <1-10>] [--json|-q] | review readers set <leg> --model <id> | review readers rm <leg> | review readers range <from-to> <leg>... | review readers fallback <leg> <other-leg|none> (`--tier` and `tier <tier>` are the old spellings)";
@@ -39,7 +39,7 @@ function table(v: ReviewReaders, stored: boolean): string {
   const ranges = v.tiers.map(rangeText);
   const w = Math.max(6, ...legs.map((l) => l.length));
   const mw = Math.max(5, ...legs.map((l) => v.readers[l]!.model.length));
-  // A column is at least as wide as "on", so a one-score range ("4") keeps the columns after it in line.
+
   const cw = ranges.map((r) => Math.max(2, r.length));
   const fw = Math.max(8, ...legs.map((l) => (v.readers[l]!.fallback ?? "-").length));
   const head = `${"reader".padEnd(w)}  ${"model".padEnd(mw)}  ${"fallback".padEnd(fw)}  ${ranges.map((r, i) => r.padEnd(cw[i]!)).join("  ")}`.trimEnd();
@@ -70,13 +70,13 @@ function scoreOf(flags: Flags): number | null {
 
 /** The whole `ob review` command over any ConfigIO. Exported for the API-mode handler and tests. */
 export async function runReview(args: string[], flags: Flags, mode: Mode, io: ConfigIO): Promise<void> {
-  // OS-210: `review run <ticket>` drives the review itself (gate, round 1, escalation); see review-run.ts.
+
   if (args[0] === "run") return cmdReviewRun(args, flags, mode, io);
   if (args[0] !== "readers") throw new UsageError(`usage: ob ${USAGE}`);
   const sub = args[1];
   try {
     if (sub === undefined) {
-      // OS-145: the active models profile's readers (`model_routes`), the local file's legs laid over them.
+
       const { stored, value, profile } = await loadReview(io);
       const c = scoreOf(flags);
       if (c !== null) {
@@ -87,13 +87,13 @@ export async function runReview(args: string[], flags: Flags, mode: Mode, io: Co
         else print(list.map((r) => `${r.leg} ${r.model}`).join("\n"));
         return;
       }
-      // `profile` is the active models profile: review-leg.ts records a reader's credit hit against it (OS-299).
+
       if (mode === "json") print(JSON.stringify({ stored, profile, ...value }, null, 2));
       else if (mode === "quiet") print(Object.keys(value.readers).join("\n"));
       else print(table(value, stored));
       return;
     }
-    // Writes land on the active profile's `review` in `model_routes` (OS-145), never on `review_readers`.
+
     const write = async (change: (v: ReviewReaders) => ReviewReaders): Promise<ReviewReaders> => {
       const { next, inputs } = await editModelRoutes(io, (inputs) => {
         const profile = writeProfile(inputs);
@@ -110,7 +110,7 @@ export async function runReview(args: string[], flags: Flags, mode: Mode, io: Co
       return;
     }
     if (sub === "fallback") {
-      // The reader that stands in for <leg> when it is unavailable (OS-206); `none` clears it.
+
       const leg = args[2];
       const other = args[3];
       if (!leg || !other) throw new UsageError("review readers fallback requires <leg> <other-leg|none>");
@@ -127,7 +127,7 @@ export async function runReview(args: string[], flags: Flags, mode: Mode, io: Co
       return;
     }
     if (sub === "range" || sub === "tier") {
-      // `tier <tier>` is the old spelling of its band's range (simple 1-3, medium 4-6, complex 7-10), kept for one release.
+
       const range = sub === "tier" ? TIER_BANDS[tierOf(args[2], "review readers tier <tier>")] : parseReviewRange(args[2] ?? "");
       if (!range) throw new UsageError(`review readers range <from-to> must be a range inside 1-10 such as 4-6${args[2] ? `, not '${args[2]}'` : ""}`);
       const legs = args.slice(3);

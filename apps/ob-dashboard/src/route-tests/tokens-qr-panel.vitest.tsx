@@ -1,7 +1,7 @@
-// Route component tests (happy-dom). Named *.vitest.tsx so the repo-root `bun test` never matches them; `vitest run` includes them (vite.config.ts).
+
 // @vitest-environment happy-dom
-// OB-1942: the pairing panel's poll stops while the tab is hidden, a slow read cannot overwrite the newer
-// one that replaced it, and the Start outcome line goes away when the panel moves on.
+
+
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,10 +18,10 @@ vi.mock("../server/tokens.ts", () => ({
 import { Route } from "../routes/tokens.tsx";
 import type { WhatsappQrView } from "../lib/whatsappQr.ts";
 
-// `Tokens` is not exported (an extra export stops the router code-splitting the route), so it is reached
-// through the route and preloaded once. Module scope, not a `beforeAll` (OB-2066): the first load of the
-// split chunk is a cold Vite transform of this route file plus its module evaluation, which scales with
-// machine load and outran vitest's 10 s ceiling on hooks at load 93. A test module's own import has none.
+
+
+
+
 const Tokens = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
 await Tokens.preload?.();
 
@@ -97,7 +97,7 @@ describe("the poll while the tab is hidden (OB-1942)", () => {
     await tick(30_000);
     expect(getWhatsappQr).not.toHaveBeenCalled();
 
-    // Coming back is not one interval away: the code on screen was read before the tab went away.
+
     await act(async () => visibility("visible"));
     await settle();
     expect(getWhatsappQr).toHaveBeenCalledTimes(1);
@@ -114,14 +114,14 @@ describe("an out-of-order poll response (OB-1942)", () => {
     show(view("live"));
     await settle();
 
-    await tick(5_000); // poll 1 goes out
-    await tick(5_000); // poll 2 goes out before 1 has resolved
+    await tick(5_000);
+    await tick(5_000);
     expect(getWhatsappQr).toHaveBeenCalledTimes(2);
 
     await act(async () => second.resolve(view("expired")));
     expect(screen.getByText(new RegExp(EXPIRED))).toBeTruthy();
 
-    // The older read lands late: it must be dropped, not painted over the newer state.
+
     await act(async () => first.resolve(view("paired")));
     expect(screen.getByText(new RegExp(EXPIRED))).toBeTruthy();
     expect(screen.queryByText(new RegExp(PAIRED))).toBeNull();
@@ -159,7 +159,7 @@ describe("the Start outcome line (OB-1942)", () => {
     expect(screen.getByText("Started the WhatsApp bridge.")).toBeTruthy();
 
     getWhatsappQr.mockResolvedValue(view("live"));
-    await tick(20_000); // the idle cadence: a QR appeared
+    await tick(20_000);
     expect(screen.getByText(new RegExp(LIVE))).toBeTruthy();
     expect(screen.queryByText("Started the WhatsApp bridge.")).toBeNull();
   });

@@ -46,8 +46,8 @@ export async function checklist(store: Store, rel: Release, lock = false) {
   const { initiative, release } = key(rel);
   const t = store.t.popiaItem;
   const query = store.q.select().from(t).where(and(eq(t.initiative, initiative), eq(t.release, release))).orderBy(t.pop_id);
-  // Serialize exact-set marks with signatures, including rows whose marks stay unchanged.
-  // SQLite write transactions already begin immediate.
+
+
   const rows = lock && store.kind === "postgres"
     ? await (query as unknown as { for(mode: "update"): Promise<Item[]> }).for("update")
     : await query;

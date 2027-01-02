@@ -54,7 +54,7 @@ async function context(s: Store, directory: StaffDirectory, personId: number, ta
   else if (!pm && !officer) readOnly = "Only the assigned PM, IO or deputy IO can edit these items.";
   else if (await hasOpenHold(s, "intake:" + releaseId)) readOnly = "Resolve the open Intake hold first.";
   const rows = await checklist(s, target, lock);
-  // Reopening retains the old record. Marks can change before the PM records again.
+
   const latest = new Map<string, { action: string; revision: number }>();
   if ([...rows.values()].some(item => item.reopened_reason)) {
     const history = await q.select({ id: h.pop_id, action: h.action, payload: h.payload }).from(h)

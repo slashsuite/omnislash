@@ -1,19 +1,19 @@
-// ob 324 (Postgres migration, phase 4) — the invariants the ported consumers rest on.
-//
-// Phase 4 writes every consumer ONCE and runs it against either engine, which only works because two
-// things hold. Both are cheap to assert and expensive to discover in production, so they are asserted
-// here rather than trusted:
-//
-//   1. The Postgres schema exposes the SAME table names and the SAME column keys as the SQLite schema
-//      (ob 321's promise). The store types `q` and `t` against the SQLite modules and hands the pg-core
-//      objects over at runtime, so the day the two barrels drift is the day a query silently addresses a
-//      column that is not there. This test is what makes that a failing test instead.
-//   2. No ported consumer calls `.all()` / `.get()` / `.run()`. Those are the SQLite dialect's synchronous
-//      terminators; pg-core has no such methods, so one of them reaching Postgres is a TypeError at
-//      request time. They typecheck fine (the types are the SQLite ones), so only a scan catches them.
-//
-// Plus the value-shape helpers, which are where the two engines disagree about what a row contains.
-// No live database and no network: this reads source files and pure functions.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -57,16 +57,16 @@ describe("the two schemas agree (ob 321's promise, which ob 324's single code pa
 	const pg = tableColumns(pgSchema as Record<string, unknown>, (v) => is(v, PgTable));
 
 	it("exports the same table names, apart from the sqlite-only FTS artifacts", () => {
-		// The 5 fts5 virtual tables and their shadow tables have no Postgres analogue at all (ob 321's
-		// header records the decision); search is ob 322's tsvector work, not a table with the same name.
+
+
 		const liteNames = [...lite.keys()].filter((n) => !/fts/i.test(n)).sort();
 		expect([...pg.keys()].sort()).toEqual(liteNames);
 	});
 
 	it("gives every shared table every column key the sqlite schema has", () => {
-		// The invariant ob 324 needs is a SUPERSET, not an exact match: consumer code is typed against the
-		// SQLite modules, so it can only ever name a column SQLite has, and a Postgres-only column is
-		// unreachable from it. What would break a consumer is a column SQLite has and Postgres does not.
+
+
+
 		const missing: string[] = [];
 		for (const [name, columns] of pg) {
 			const liteColumns = lite.get(name);
@@ -81,8 +81,8 @@ describe("the two schemas agree (ob 321's promise, which ob 324's single code pa
 	});
 
 	it("adds nothing on the postgres side but ob 322's search vectors", () => {
-		// A pg-only column is harmless to a consumer but it is still drift, so the extras are enumerated
-		// rather than waved through: today the only legitimate one is the tsvector that replaced fts5.
+
+
 		const extras: string[] = [];
 		for (const [name, columns] of pg) {
 			const liteColumns = lite.get(name) ?? [];
@@ -98,7 +98,7 @@ describe("no ported consumer uses a sqlite-only terminator", () => {
 	for (const rel of PORTED) {
 		it(`${rel} awaits its builders`, () => {
 			const src = readFileSync(join(REPO, rel), "utf8");
-			// Strip comments so the prose explaining the rule does not trip the rule.
+
 			const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 			const hits = [...code.matchAll(/\.(all|get|run)\(\s*\)/g)].map((m) => m[0]);
 			expect(hits).toEqual([]);
@@ -107,12 +107,12 @@ describe("no ported consumer uses a sqlite-only terminator", () => {
 });
 
 describe("the engine is chosen by configuration, and defaults to POSTGRES (337j)", () => {
-	// The default flipped after the cutover. It is asserted rather than assumed because the whole point of
-	// the change is that a process with NOTHING set reaches Postgres: an unset variable used to mean the
-	// SQLite file, which is now a frozen copy that answers confidently and wrongly.
+
+
+
 	it("treats unset and empty as postgres, because a fresh shell must not land on the frozen sqlite file", () => {
-		// `undefined` means "read the environment" (the sqlite the suite's preload pins), so the unset case
-		// is the one below; these two are the empty-string forms, which bypass it.
+
+
 		expect(resolveStoreKind("")).toBe("postgres");
 		expect(resolveStoreKind("   ")).toBe("postgres");
 	});
@@ -174,8 +174,8 @@ describe("the value shapes the two engines disagree about", () => {
 	});
 
 	it("coerces an aggregate, because postgres returns sum() and count() as strings", () => {
-		// The failure this prevents: "1000" + "2500" is "10002500", which is a balance that is wrong by
-		// four orders of magnitude and raises no error anywhere.
+
+
 		expect(readNumber(3500)).toBe(3500);
 		expect(readNumber("3500")).toBe(3500);
 		expect(readNumber(null)).toBe(0);

@@ -139,7 +139,7 @@ export function planAdd(store: Store, input: Input) {
     const project = await getProject(s, required(input.project, "--project"));
     if (!project) throw new UsageError(`unknown project '${String(input.project)}'`);
     const { planningDetail: d, item: i } = s.t;
-    // No initiative row exists to lock on the first add. SQLite already serializes writers.
+
     if (s.kind === "postgres") {
       await s.q.select({ lock: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))` })
         .from(s.t.project).where(eq(s.t.project.id, project.id));
@@ -159,7 +159,7 @@ export function planAdd(store: Store, input: Input) {
   });
 }
 
-// Writes must use the same identifier as the moving-project guard.
+
 async function writablePlan(s: Store, id: string, action: string, expect: unknown) {
   if (id.includes(":")) throw new UsageError("use an item id or ref for planning writes");
   const row = await planRead(s, id);
@@ -168,13 +168,13 @@ async function writablePlan(s: Store, id: string, action: string, expect: unknow
     throw new UsageError("invalid --expect: use a whole revision from 1");
   }
   const d = s.t.planningDetail;
-  // A scope move can enter a release whose review currently has no rows to lock.
+
   if (s.kind === "postgres" && row.kind === "scope") {
     await s.q.select({ lock: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${row.initiative}))` })
       .from(d).where(eq(d.item_id, row.id));
   }
   const revision = Number(expect);
-  // Never apply a future expectation to status read before a concurrent commit.
+
   const [saved] = revision === row.revision ? await s.q.update(d)
     .set({ revision: sql`${d.revision} + 1` })
     .where(and(eq(d.item_id, row.id), eq(d.revision, revision))).returning({ revision: d.revision }) : [];

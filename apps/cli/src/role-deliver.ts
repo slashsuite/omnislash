@@ -1,14 +1,14 @@
-// Delivery into a role's run (OS-56): what `ob send` and a builder's handoff do once the message is stored.
-//
-// The role's unread messages go into its open run on this machine's T3 (queued, so a busy thread finishes its turn
-// first). With no open run, `ob role start`'s path opens one whose start brief lists every unread message. A run open on
-// another machine's T3 is left alone: the messages stay unread for that run, or the next one, to read.
-//
-// All of it runs under the role's hold (role-hold.ts), so no run is ended between the read of the open run and the mark.
-// A hold that stays taken leaves the messages stored and unread for the next delivery.
-//
-// The store half (rows, runs) goes through the backends, so the same procedure serves the store and the API client;
-// T3 is always the caller's own.
+
+
+
+
+
+
+
+
+
+
+
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,7 @@ export async function deliverToRole(
   if (!(await unread())) return { kind: "idle" };
   const got = await withRoleHold(backend, team, role, wait, async (hold) => ((await unread()) ? deliverHeld(backend, inbox, seam, team, role, hold) : ({ kind: "idle" } as const)));
   if (got.taken) return got.value;
-  // The holder may have been another delivery, which took these messages too.
+
   return (await unread()) ? { kind: "held" } : { kind: "idle" };
 }
 
@@ -81,7 +81,7 @@ async function deliverHeld(
   hold: RoleHold,
 ): Promise<DeliverOutcome> {
   const local = t3BaseUrl();
-  // Imported here, not at the top: the handoff (t3/dispatch.ts) imports this module, and commands/role.ts imports dispatch.
+
   const { startRoleRun } = await import("./commands/role.ts");
   if (role === "architect") {
     const { pendingHandoff } = await import("./role-handoff.ts");
@@ -92,23 +92,23 @@ async function deliverHeld(
   const place = open ? runPlace(open, host, local) : "here";
   if (open && place === "elsewhere") return { kind: "other-host", run: open, host: runLocation(open, host) };
 
-  // A team that runs only on other machines gets nothing here: the allowed machine's next delivery takes the messages.
+
   const view = await backend.team.show(team);
   if (view && !teamAllowsMachine(view.machines, host)) return { kind: "other-machine", team, host, machines: view.machines };
 
-  // A run with no machine recorded whose thread this T3 does not know may be live on another machine: leave it be.
+
   if (open?.thread_id && place === "unknown") {
     const { readTeamThread } = await import("./t3/dispatch.ts");
     if ((await readTeamThread(await seam(), open.thread_id)).kind === "refused") return { kind: "other-host", run: open, host: "a machine not recorded" };
   }
 
-  // Reuses the open run while its thread is live, else ends it as gone and opens one (whose brief marks its inbox read).
+
   const s = await seam();
   let started: Awaited<ReturnType<typeof startRoleRun>>;
   try {
     started = await startRoleRun(backend, team, role, s, hold);
   } catch (err) {
-    // A first miss keeps the run: the messages wait for the next tick, and no second run is opened early.
+
     if (err instanceof MissingThreadError) return { kind: "missing", run: err.run, since: err.since };
     throw err;
   }
@@ -122,9 +122,9 @@ export async function drainRoleInbox(
   const reader = roleRunHolder(started.run.id);
   const briefIds = started.inbox_ids;
   const queued: number[] = [];
-  // Two looks: the second takes a message whose own delivery is waiting for this hold.
+
   for (let look = 0; look < 2; look++) {
-    // Anything still unread and not in the brief: every message for a reused run, and only a late arrival for a new one.
+
     const pending = (await inbox.list(team, role, false)).filter((m) => !briefIds.includes(m.id) && !queued.includes(m.id));
     if (pending.length === 0) break;
     const took: number[] = [];
@@ -139,7 +139,7 @@ export async function drainRoleInbox(
       }
       took.push(m.id);
     }
-    // What T3 took is marked read before a send error is raised, so a retry sends only the rest.
+
     if (took.length > 0) await inbox.read(team, role, took, reader);
     if (sendError !== null) throw sendError;
     queued.push(...took);

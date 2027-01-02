@@ -1,5 +1,5 @@
-// Migration 0023 adds nullable output_style on spinoff and archive_spinoff on both SQLite and Postgres.
-// Rows written before 0023 read null in output_style.
+
+
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { applyMigrations, openDb, readMigrations } from "../../../apps/cli/src/db.ts";

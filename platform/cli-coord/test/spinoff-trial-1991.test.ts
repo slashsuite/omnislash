@@ -1,6 +1,6 @@
-// OB-1991: the model trial. The next N medium dispatches run twice (leg a, leg b), a blind review picks the
-// winner, and only the winner lands. In-process against fresh SQLite databases, a fake T3 seam and a faked
-// shell: no network, no live store, no live opencode or Claude data (fixtures under the test scratch).
+
+
+
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -112,7 +112,7 @@ async function pairedTicket(target = 20, extra: string[] = [], handedOff = true)
   const d = await dispatch(dbPath, id, fakeRepoDir());
   expect(d.code).toBe(0);
   if (handedOff) {
-    // both legs handed off, so the pair can be judged
+
     const opened = await pairRow(dbPath);
     const db = openDb(dbPath);
     try {
@@ -124,7 +124,7 @@ async function pairedTicket(target = 20, extra: string[] = [], handedOff = true)
   const pair = await pairRow(dbPath);
   const labelA = pair.label_a as "X" | "Y";
   const labelB = labelA === "X" ? "Y" : "X";
-  // trial commands name the pair by its ticket ref (OB-n), not the internal item id
+
   return { dbPath, id: pair.ticket_ref, itemId: id, pair, labelA, labelB, d };
 }
 
@@ -149,16 +149,16 @@ describe("Done when 1: a paired dispatch makes two rows (OB-1991)", () => {
     expect(a.agent_id).toBe(`build-${id}`);
     expect(b.agent_id).toBe(`build-${id}-b`);
     expect([a.trial_leg, b.trial_leg]).toEqual(["a", "b"]);
-    // the same brief, on both rows and in both launch messages
+
     expect(a.brief).toBe(b.brief);
     expect(d.launches.length).toBe(2);
     expect(d.launches[0]!.message).toBe(d.launches[1]!.message);
-    // model and effort stamped per leg; leg b launched on opencode at variant high
+
     expect(a.model).toBe(A);
     expect(b.model).toBe("opencode:opencode-go/deepseek-v4.1-flash");
     expect(b.effort).toBe("high");
     expect(d.launches[1]!.modelSelection).toEqual({ instanceId: "opencode", model: "opencode-go/deepseek-v4.1-flash", options: { variant: "high" } });
-    // distinct ticket: leases
+
     const leases = (await runCli(dbPath, ["lease", "status"])).out;
     const ref = a.ticket_ref;
     expect(leases).toMatch(new RegExp(`ticket:${ref}\\s`, "i"));
@@ -261,7 +261,7 @@ describe("Done when 4: the verdict (OB-1991)", () => {
 
   test("the higher label wins, the loser is retired as lost trial pair 1", async () => {
     const { dbPath, id, labelA } = await pairedTicket();
-    const s = scoresFor(labelA, "4", "8"); // leg b scores higher
+    const s = scoresFor(labelA, "4", "8");
     const r = await runCli(dbPath, ["spinoff", "trial", "record", id, "--x", s.x, "--y", s.y]);
     expect(r.code).toBe(0);
     expect(r.out).toContain(`${labelA === "X" ? "Y" : "X"} wins`);
@@ -325,7 +325,7 @@ describe("Done when 5: capacity, a failed launch, forfeit (OB-1991)", () => {
     const rows = await rowsOf(dbPath);
     expect(rows.find((r) => r.trial_leg === "a")!.status).toBe("building");
     expect(rows.find((r) => r.trial_leg === "b")!.status).toBe("failed");
-    // a void pair does not count toward the target
+
     expect((await runCli(dbPath, ["spinoff", "trial", "status"])).out).toContain("0/20");
   });
 
@@ -464,7 +464,7 @@ describe("Done when 8: the report (OB-1991)", () => {
     expect(text).toContain("feedback 2/5: too chatty");
     expect(text).toContain("fix to the winner: missed an edge");
     expect(text).toContain("opencode reported $0.01");
-    // no thread runs, no steers, no gate check read: not recorded, never 0
+
     expect(text).toContain("active not recorded");
     expect(text).toContain("steers not recorded");
     expect(text).toContain("gate first time not recorded");
@@ -585,7 +585,7 @@ describe("Done when 8b: tokens follow the model's provider (OB-1991)", () => {
     const d = scratch();
     claudeTranscript(d, a.worktree);
     opencodeDb(join(d, "oc.db"), ["session_v2"], b.worktree);
-    // leg a's row is a T3 row stamped engine opencode on a claudeAgent: model
+
     const db = openDb(dbPath);
     db.query("UPDATE spinoff SET engine = 'opencode' WHERE id = ?").run(a.id);
     const blind = await blindPair(db, id);

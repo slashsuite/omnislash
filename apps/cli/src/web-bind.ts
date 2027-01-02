@@ -2,11 +2,11 @@ import type { Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
 import { settingFor } from "./settings.ts";
 
-// ob 192: where `ob web` listens. The dashboard moves to the Proxmox box (ob 181) so it is always on
-// and reachable from the phone, which needs a bind address; on a laptop nothing should change and
-// nothing should be exposed by accident, so the default is LOOPBACK and every wider bind is explicit.
-// Bun.serve with no `hostname` listens on ALL interfaces, so passing this value everywhere is what
-// makes the default narrow rather than merely documented.
+
+
+
+
+
 
 export const WEB_BIND_DEFAULT = "127.0.0.1";
 export const WEB_BIND_ENV = "OMNISLASH_WEB_BIND";

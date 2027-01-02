@@ -1,12 +1,12 @@
-// OB-1926: the API kick and the deploy record must not claim an outcome that is not true.
-//
-// - Two concurrent kicks used to both read `inactive` and both answer `kicked`; the kick is now serialised in-process.
-// - An is-active that timed out (or printed nothing a unit state could be) used to be read as "not running" and
-//   proceed; it is now a refusal that records `refused` and starts nothing.
-// - recordDeploy never lets an older `at` overwrite a newer row, so a script `ok` decided before a kick's `refused`
-//   cannot land on top of it.
-//
-// Hermetic: systemctl is a fake, the store is a temp sqlite file or the local pg test harness. No systemd, no network.
+
+
+
+
+
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,8 +60,8 @@ const post = (body: unknown) =>
 
 describe("POST /deploys/run (OB-1926)", () => {
 	test("two concurrent kicks produce one start; the second sees the first as running", async () => {
-		// systemd's view: inactive until a start lands, activating after. The is-active answer takes a tick, so
-		// without serialisation both checks would read `inactive` before either start.
+
+
 		let state = "inactive";
 		const fake = async (argv: readonly string[]): Promise<DeployCommandResult> => {
 			await Bun.sleep(10);
@@ -111,16 +111,16 @@ describe("recordDeploy: an older write never overwrites a newer row (OB-1926)", 
 
 	async function exercise(store: Store) {
 		await recordDeploy(store, row("2026-01-02T10:00:05.000Z", "refused", "old"));
-		// The script's ok, decided at :00 (before the restart), lands after the kick's refused at :05: ignored.
+
 		await recordDeploy(store, row("2026-01-02T10:00:00.000Z", "ok", "new"));
 		expect((await listDeploys(store))[0]).toMatchObject({ result: "refused", sha: "old", at: "2026-01-02T10:00:05.000Z" });
-		// Equal applies.
+
 		await recordDeploy(store, row("2026-01-02T10:00:05.000Z", "ok", "new"));
 		expect((await listDeploys(store))[0]).toMatchObject({ result: "ok", sha: "new" });
-		// Newer applies.
+
 		await recordDeploy(store, row("2026-01-02T10:00:09.000Z", "refused", "newer"));
 		expect((await listDeploys(store))[0]).toMatchObject({ result: "refused", sha: "newer", at: "2026-01-02T10:00:09.000Z" });
-		// No `at` means now, which is newer than anything above.
+
 		await recordDeploy(store, { target: "live", host: "api-host", unit: "omnislash-web.service", sha: "now", result: "ok" });
 		expect((await listDeploys(store))[0]).toMatchObject({ result: "ok", sha: "now" });
 		expect(await listDeploys(store)).toHaveLength(1);

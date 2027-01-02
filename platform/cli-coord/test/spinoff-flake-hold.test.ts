@@ -1,6 +1,6 @@
-// A machine hold for flake work: while a machine is held, a flake dispatch, a claim, a retake and a flake:slot take
-// on it refuse, naming the rule, and every flake launch prompt names the hold. In-process against fresh SQLite
-// databases, a fake T3 and a faked shell: no network and no live store. The machine names are made up.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,8 +60,8 @@ async function ticket(db: Parameters<typeof createItem>[0], priority: number): P
 
 const hold = (db: Parameters<typeof setFlakeHold>[0]) => setFlakeHold(db, { machine: HELD, aliases: [ALIAS], reason: RULE, by: "owner@desk" });
 
-// ---------------------------------------------------------------------------------------------------------
-// The CLI dispatch, through the real `ob spinoff <ref>` handler.
+
+
 
 async function withDb<T>(dbPath: string, fn: (db: Db) => Promise<T>): Promise<T> {
   const db = openDb(dbPath);
@@ -187,8 +187,8 @@ describe("a flake dispatch on a held machine refuses", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// The store paths: enqueue over the API, the claim, the retakes and the lease.
+
+
 
 function storeFixture(host = "free-box"): { db: Db; repo: string } {
   seams(host);
@@ -229,7 +229,7 @@ describe("the API's enqueue checks the host the client sent", () => {
     await expect(apiEnqueue(store, { ...req, host: ALIAS, no_flake_slot: "his call" })).rejects.toThrow(REFUSAL);
     expect(await listSpinoffs(db)).toHaveLength(0);
 
-    // this process runs as the held machine, but the client says it launches on another: the row queues
+
     const out = await apiEnqueue(store, { ...req, host: "free-box" });
     expect(out.row.brief).toContain(SENTENCE);
   });
@@ -370,7 +370,7 @@ describe("a flake:slot lease take by a holder on a held machine refuses", () => 
 
     await liftFlakeHold(db, HELD);
     expect((await acquireLeases(db, [FLAKE_SLOT_KEY], "ob-app-12", 60)).ok).toBe(true);
-    expect((await acquireLease(db, "flake:slot", `3@${HELD}.local`, 60)).ok).toBe(false); // held by ob-app-12, not refused by the hold
+    expect((await acquireLease(db, "flake:slot", `3@${HELD}.local`, 60)).ok).toBe(false);
   });
 
   test("ob lease acquire flake:slot names the rule", async () => {
@@ -397,8 +397,8 @@ describe("the launch prompt names every live hold", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// Over the API: every token reads the holds; only the admin token holds and lifts.
+
+
 
 describe("flake holds over the API", () => {
   const BASE = "https://ob.example.test";

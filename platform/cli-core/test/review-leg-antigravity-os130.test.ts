@@ -77,7 +77,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     const settingsIdx = cmd.argv.indexOf("--settings");
     expect(settingsIdx).toBeGreaterThan(0);
     const parsed = JSON.parse(cmd.argv[settingsIdx + 1]!) as ReturnType<typeof antigravitySettings>;
-    // OS-210: Default mode, so a command no allow rule matches is denied in a headless run (Auto mode ran them).
+
     expect(parsed.agentMode).toBe("");
     expect(parsed.permissions.allow).toEqual(["read_file(*)", ...READ_COMMANDS.map((c) => `command(regex:${agyCommandPattern(c)})`)]);
     expect(parsed.permissions.deny).toContain("write_file(*)");
@@ -112,7 +112,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
         expect(spawn.briefDir).toBeDefined();
         expect(spawn.briefDir!.startsWith(customTmp)).toBe(true);
 
-        // No --add-dir: with one, agy's terminal leaves the checkout (OS-210); read_file(*) reads the brief.
+
         expect(spawn.cmd).not.toContain("--add-dir");
 
         const promptIdx = spawn.cmd.indexOf("-p");
@@ -121,7 +121,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
         const briefFile = join(spawn.briefDir!, "brief.md");
         expect(prompt).toContain(briefFile);
         expect(Buffer.byteLength(prompt)).toBeLessThan(1024);
-        // Neon reached for `git log --oneline` on the OS-261 brief, which the --o ban refuses (OS-286).
+
         expect(prompt).toContain("--pretty=oneline");
         expect(new RegExp(agyCommandPattern("git log")).test("git log -n 5 --pretty=oneline --abbrev-commit")).toBe(true);
         expect(new RegExp(agyCommandPattern("git log")).test("git log -n 5 --oneline")).toBe(false);
@@ -138,7 +138,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
   });
 
   test("default review readers run opus alone with no fallback (OS-256); deepseek and luna are refused when named (OS-206, OS-238)", async () => {
-    // OS-299: the one default reader runs on the fixed DEFAULT_TIER_MODELS.complex, never a profile's builder.complex route; ob keeps no review model table.
+
     const defaults = defaultReviewReaders();
     expect(defaults.readers).toEqual({ opus: { model: "claude-opus-5-5" } });
     expect(defaults.tiers.map((r) => r.legs)).toEqual([["opus"], ["opus"], ["opus"]]);
@@ -149,13 +149,13 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     expect(loaded.stored).toBe(false);
     expect(Object.keys(loaded.value.readers)).toEqual(["opus"]);
 
-    // deepseek and luna are retired: naming either as a leg, or a model id that names one, is refused with a clear message.
+
     expect(() => legCommand("deepseek")).toThrow(/retired \(OS-206\)/);
     expect(() => legCommand("luna")).toThrow(/retired \(OS-206\)/);
     expect(() => legCommand("antigravity:gpt-6-luna")).toThrow(/retired/);
     expect(() => legCommand("antigravity:deepseek-v4.1-flash")).toThrow(/retired/);
 
-    // End-to-end `ob review readers` CLI with review_readers unset.
+
     await withScratch((dir) => {
       const dbPath = join(dir, "ob.sqlite");
       const env = {
@@ -180,17 +180,17 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
   });
 
   test("OS-295: a bare id any route prints runs as its own model; a reader name runs on its route's model, else it errors naming the route", () => {
-    // `ob models get job.ux-hill-climb-first` prints a bare id: it runs on claude, on that model, with no reader named.
+
     expect(resolveLeg("claude-opus-5-5")).toEqual({ kind: "claude", model: "claude-opus-5-5" });
     expect(legCommand("claude-opus-5-5").argv.slice(0, 4)).toEqual(["claude", "-p", "--model", "claude-opus-5-5"]);
     expect(resolveLeg("antigravity:gemini-4-neon")).toEqual({ kind: "antigravity", model: "gemini-4-neon" });
     expect(legCommand("antigravity:gemini-4-neon").argv.slice(0, 3)).toEqual(["agy", "--model", "gemini-4-neon"]);
     expect(resolveLeg("claudeAgent:claude-sonnet-5-5")).toEqual({ kind: "claude", model: "claude-sonnet-5-5" });
-    // The leg runs on whatever the reader's route says, not on a name it knows.
+
     const moved = parseReviewReaders(JSON.stringify({ readers: { opus: { model: "antigravity:gemini-5" } }, tiers: [{ from: 1, to: 10, legs: ["opus"] }] }));
     expect(resolveLeg("opus", moved)).toEqual({ kind: "antigravity", model: "gemini-5" });
     expect(resolveLeg("sonnet", moved)).toEqual({ kind: "antigravity", model: "gemini-5" });
-    // No model nickname is a default: with no readers, `opus` and `neon` are unknown, and the error names the route.
+
     expect(resolveLeg("opus")).toBeUndefined();
     expect(() => legCommand("opus")).toThrow(/`ob review readers` names no readers, so there is no reader 'opus'/);
     expect(() => legCommand("glm", READERS)).toThrow(/`ob review readers` has no reader 'glm' \(its readers: neon, opus\)/);
@@ -198,18 +198,18 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
   });
 
   test("OS-295: a leg moves along its route's fallback chain only, deduped by (kind, model), stopping at a loop", () => {
-    // By default no reader has a fallback: opus gets one attempt and nothing stands in for it (OS-256).
+
     expect(legAttempts("opus", READERS)).toEqual(["opus"]);
     expect(legAttempts("claude-opus-5-5", READERS)).toEqual(["claude-opus-5-5"]);
     const chain = parseReviewReaders(
       JSON.stringify({
         readers: {
           a: { model: "antigravity:shared", fallback: "b" },
-          // Same kind + same model as a: skipped
+
           b: { model: "antigravity:shared", fallback: "c" },
-          // Same bare name on another kind: kept
+
           c: { model: "shared", fallback: "d" },
-          // Loops back to a: the walk stops
+
           d: { model: "antigravity:other", fallback: "a" },
         },
         tiers: [{ from: 1, to: 10, legs: ["a"] }],
@@ -217,7 +217,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     );
     expect(legAttempts("a", chain)).toEqual(["a", "c", "d"]);
     expect(legAttempts("d", chain)).toEqual(["d", "a", "c"]);
-    // `ob review run` (OB_REVIEW_NO_FALLBACK=1): one attempt, no reader stands in (OS-247).
+
     expect(legAttempts("a", chain, true)).toEqual(["a"]);
   });
 
@@ -237,7 +237,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     const kimi = parseReviewReaders(JSON.stringify({ readers: { kimi: { model: "opencode:opencode-go/kimi" } }, tiers: [{ from: 1, to: 10, legs: ["kimi"] }] }));
     expect(() => legCommand("kimi", kimi)).toThrow(/^reader 'kimi' in `ob review readers`: model 'opencode:opencode-go\/kimi' runs on OpenCode/);
     expect(() => legCommand("claudeAgent:opencode-go/glm-5")).toThrow("runs on OpenCode");
-    // An OpenCode fallback is skipped; the reader that names it still runs. (opus may fall back only to Claude.)
+
     const withKimi = parseReviewReaders(
       JSON.stringify({
         readers: { opus: { model: "claude-opus-5-5" }, neon: { model: "antigravity:gemini-4-neon", fallback: "kimi" }, kimi: { model: "opencode:opencode-go/kimi" } },
@@ -246,7 +246,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     );
     expect(legAttempts("neon", withKimi)).toEqual(["neon"]);
 
-    // The script itself: a fake claude on PATH records any call; the leg fails by name before it.
+
     await withScratch((dir) => {
       const binDir = join(dir, "bin");
       const called = join(dir, "claude-called");
@@ -269,17 +269,17 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
   });
 
   test("creditErrorOf recognises agy quota, rate limit, RESOURCE_EXHAUSTED, 429 and non-SUCCESS JSON without loosening non-agy rate limit", () => {
-    // Non-zero exit: stderr and stdout tail
+
     expect(creditErrorOf({ agy: { exitCode: 1, stderr: "Error: RESOURCE_EXHAUSTED: quota exceeded" } })).toMatchObject({ by: "code", match: "resource_exhausted" });
     expect(creditErrorOf({ agy: { exitCode: 1, stderr: "HTTP 429 Too Many Requests" } })).toMatchObject({ by: "text", match: "429" });
     expect(creditErrorOf({ agy: { exitCode: 1, stderr: "request failed: rate limit reached" } })).toMatchObject({ by: "text" });
     expect(creditErrorOf({ agy: { exitCode: 1, stderr: "", stdout: `${"a".repeat(2000)}\nQuota exhausted for model` } })).toMatchObject({ by: "text" });
-    // Earlier than last 600 bytes of stdout is ignored
+
     expect(creditErrorOf({ agy: { exitCode: 1, stderr: "", stdout: `quota exceeded${"a".repeat(700)}` } })).toBeNull();
-    // Unrelated error
+
     expect(creditErrorOf({ agy: { exitCode: 1, stderr: "socket hang up" } })).toBeNull();
 
-    // Non-SUCCESS JSON (even on exit 0)
+
     expect(
       creditErrorOf({
         agy: {
@@ -296,19 +296,19 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
         },
       }),
     ).toMatchObject({ by: "text" });
-    // A payload with no status is a failed attempt (finishAntigravityRun fails it), so its error text is a credit error
+
     expect(creditErrorOf({ agy: { exitCode: 0, stdout: JSON.stringify({ error: "RESOURCE_EXHAUSTED: quota hit" }) } })).toMatchObject({
       by: "code",
       match: "resource_exhausted",
     });
-    // A non-SUCCESS payload whose only quota or 429 text is its partial review (response) is not a credit error
+
     expect(
       creditErrorOf({
         agy: { exitCode: 0, stdout: JSON.stringify({ status: "FAILED", response: "wrong foo.ts:429, quota handling" }) },
       }),
     ).toBeNull();
 
-    // Successful agy review quoting quota / 429 / RESOURCE_EXHAUSTED in its findings is NEVER a credit error
+
     expect(
       creditErrorOf({
         agy: {
@@ -321,11 +321,11 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
       }),
     ).toBeNull();
 
-    // Non-agy rate limit stays non-credit (OB-1970 invariant)
+
     expect(creditErrorOf({ code: "rate_limit_error", message: "rate limit exceeded, retry in 30s" })).toBeNull();
-    // RESOURCE_EXHAUSTED is an agy-only code: a Gemini 429 on any other provider is not a credit error
+
     expect(creditErrorOf({ code: "RESOURCE_EXHAUSTED", message: "429 Too Many Requests" })).toBeNull();
-    // A non-zero agy exit whose JSON payload is a review quoting "429" or "quota" is not a credit error
+
     expect(
       creditErrorOf({
         agy: { exitCode: 1, stderr: "", stdout: JSON.stringify({ status: "SUCCESS", response: "wrong foo.ts:429 quota handling" }) },
@@ -383,7 +383,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
   test("a refused command (SUCCESS, empty response, denied_actions) is a failed leg that keeps its tokens (OS-210)", () => {
     const written: string[] = [];
     const logs: string[] = [];
-    // The payload agy returned live when the reader tried `ls; touch x` under the read-only settings.
+
     const out = JSON.stringify({
       conversation_id: "303133a3",
       status: "SUCCESS",
@@ -397,7 +397,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     expect(r.code).toBe(1);
     expect(r.out).toBe("");
     expect(written).toEqual([]);
-    // Every field agy gave for each denied action is on the failed line (OS-286), not just the count.
+
     expect(r.err.split("\n")[0]).toBe('agy refused 1 action(s) outside the read-only allow list and returned no findings (conversation 303133a3): {"action":"command","display_name":"Bash"}');
     expect(failedLegLine("neon", r.code, r.err)).toContain('{"action":"command","display_name":"Bash"}');
     expect(r.tokens).toEqual({ input: 11134, output: 813, reasoning: 691 });
@@ -575,7 +575,7 @@ bun -e '
         exit_code: 0,
         tokens: { input: 600, output: 40, reasoning: 12 },
       });
-      // OS-299: a leg run by hand records its credit hit on the readers' profile again, for `ob models list`.
+
       expect(Object.keys(recentCreditHits(new Date(), { OB_MODELS_FILE: modelsPath }))).toEqual(["work"]);
     });
   });
@@ -598,14 +598,14 @@ bun -e '
       return { res, hits };
     };
 
-    // The reader's hit on its profile is proven end to end above (the quota chain); these are the cases that record none.
-    // A bare model id is no reader of the profile, so its credit error is no hit on it.
+
+
     expect((await go(["claude-sonnet-5-5", "neon"], "work")).hits).toEqual([]);
 
-    // With no profile named there is nothing to record against.
+
     expect((await go(["opus", "neon"], null)).hits).toEqual([]);
 
-    // A hit that cannot be written is one stderr line; the leg goes on to its fallback.
+
     const lines: string[] = [];
     const res = await runAcrossFallbacks("opus", ["opus", "neon"], run, (l) => lines.push(l), {}, {
       record: () => {},

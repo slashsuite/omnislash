@@ -12,17 +12,17 @@ const LINEAR_STATUSES = [
   "blocked",
 ];
 
-// side/home/admin/learning-kind tickets (the ob-native wayfinder loop) get a `ready`/`merged`
-// review-gate on top of the basic set so chart→start→ready→merged→close works natively (154/G2).
-// Additive only — no existing status is removed, and the DB stores status as free TEXT (no enum/CHECK),
-// so this is a pure app-vocab change (097 schema fingerprint unaffected).
+
+
+
+
 const BASIC_STATUSES = ["open", "in_progress", "ready", "merged", "blocked", "done"];
 
 const ROADMAP_STATUSES = ["active", "archived"];
 const DECISION_STATUSES = ["draft", "accepted", "superseded"];
 const LEARNING_STATUSES = ["todo", "in_progress", "done"];
-// OB-2004: a reference document is not work, so it has one status. The moves between statuses are the
-// lifecycle machines in platform/state-machine/src/item.ts (OS-172).
+
+
 const REFERENCE_STATUSES = ["active"];
 const PLANNING_STATUSES = ["open", "closed"];
 
@@ -54,8 +54,8 @@ export function closedStatuses(type: string): readonly string[] {
     case "decision":
       return ["accepted", "superseded"];
     default:
-      // A reference (OB-2004) is never closed on purpose: a project that holds one is not removable
-      // without --force, so a document is not deleted by removing its project.
+
+
       return ["done"];
   }
 }

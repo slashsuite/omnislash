@@ -1,28 +1,28 @@
-// ob 337 pass 5: `ob spinoff` itself on BOTH engines.
-//
-// pg-coord-337 proved the spinoff QUEUE (enqueue/claim/stamp/land/reclaim). This is the other half, and
-// it is the half that kept `spinoff` off the servable list for two passes: everything the command reads
-// that is NOT a queue row. The launcher routing, the `--repo` slug lookup, the
-// ticket's tags were all reads through settings.ts's synchronous sqlite-only
-// `setting()`, so a drain under Postgres would have taken its queue from one engine and its decisions
-// from the other -- which is not a wrong number on a screen, it is an agent launched in the wrong place.
-//
-// Each of those reads now has an async `...For` form beside the synchronous one, and the pair shares ONE
-// pure decision function. That sharing is the claim this file tests: the same settings, written through
-// each engine, must produce the same launcher and the same tags -- and then the same
-// DRAIN, run end to end with the shell and T3 seams injected so no real git and no real agent is
-// touched.
-//
-// The four documented differences all have somewhere to bite:
-//   - count()/sum() arrive from Postgres as STRINGS. Drain `active` is a number either way, so its TYPE
-//     is asserted.
-//   - json columns are text. `spinoff_launcher_by_repo` and `repo_checkouts` are
-//     JSON stored in a plain config TEXT column on both engines, so they are parsed by ob rather than by
-//     a driver -- asserted by round-tripping all three through the parse.
-//   - ORDER BY puts NULLs FIRST on Postgres, LAST on SQLite. The drain walks pending rows `asc(id)` and
-//     lists them `desc(id)`, both on the PK (NOT NULL), so both orders are compared rather than assumed.
-//
-// It uses the ob 325 harness: a real local cluster over a unix socket, no network and no live database.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -93,41 +93,41 @@ interface Machine {
 async function exercise(store: Store, machine: Machine, captured: Captured): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
 
-  // --- the settings the whole path turns on, written through THIS engine ---------------------------
+
   await setConfig(store, "spinoff_launcher", "t3");
   await setConfig(store, "spinoff_launcher_by_repo", JSON.stringify({ acme: "t3", broken: "nonsense" }));
   await setConfig(store, "repo_checkouts", JSON.stringify({ "owner/acme": machine.repo }));
 
-  // --- launcher routing (spinoff_launcher + spinoff_launcher_by_repo) ------------------------------
+
   out.launcherGlobal = await selectLauncherNameFor(store);
-  out.launcherByRepo = await selectLauncherNameFor(store, machine.repo); // basename `acme`
+  out.launcherByRepo = await selectLauncherNameFor(store, machine.repo);
   out.launcherByRepoSlug = await selectLauncherNameFor(store, "owner/acme");
-  out.launcherUnknownEntry = await selectLauncherNameFor(store, "/dev/broken"); // warns, falls back
+  out.launcherUnknownEntry = await selectLauncherNameFor(store, "/dev/broken");
   out.launcherRowWins = await rowLauncherNameFor(store, { repo: machine.repo, launcher: "t3" });
   out.launcherRowGarbageFallsBack = await rowLauncherNameFor(store, { repo: machine.repo, launcher: "warp" });
 
-  // --- the `--repo` slug lookup (repo_checkouts), also JSON-in-text --------------------------------
+
   out.resolveBySlug = await resolveRepoFor(store, "owner/acme");
   out.resolveByPath = await resolveRepoFor(store, machine.repo);
   out.rowRepoAbsolute = await rowRepoPathFor(store, machine.repo);
   out.rowRepoSlug = await rowRepoPathFor(store, "owner/acme");
-  // Tolerant by design: an unresolvable slug comes back untouched so git fails naming it, rather than
-  // one bad row aborting a whole reconcile sweep.
+
+
   out.rowRepoUnresolvable = await rowRepoPathFor(store, "no-such-repo-anywhere");
 
-  // --- the ticket's tags, which ride on a launch --------------------------------------------------
+
   const plainItem = await createItem(store, { title: "port the spinoff command", type: "task" });
   await addTags(store, plainItem, ["postgres", "cutover"]);
   const taggedItem = await createItem(store, { title: "another piece of work", type: "task" });
   await addTags(store, taggedItem, ["dashboard", "cutover"]);
-  out.itemIds = [plainItem, taggedItem]; // the id generator must agree too
+  out.itemIds = [plainItem, taggedItem];
   out.tagsPlain = await spinoffTicketTagsFor(store, plainItem);
   out.tagsTargeting = await spinoffTicketTagsFor(store, taggedItem);
-  out.tagsUnknownRef = await spinoffTicketTagsFor(store, "no-such-item"); // never throws: [] instead
+  out.tagsUnknownRef = await spinoffTicketTagsFor(store, "no-such-item");
 
-  // --- THE DRAIN, end to end -----------------------------------------------------------------------
-  // Two pending rows in ONE repo: both launch (ob 767: agent count is not a limiter). Both are
-  // `t3` by their own recorded launcher (#135).
+
+
+
   const first = await enqueueSpinoff(store, {
     ticketRef: "337",
     repo: machine.repo,
@@ -147,7 +147,7 @@ async function exercise(store: Store, machine: Machine, captured: Captured): Pro
     launcher: "t3",
   });
   out.queuedIds = [first.row.id, second.row.id];
-  // asc(id) for the drain's FIFO walk and desc(id) for the list, both on the PK: compared, not assumed.
+
   out.pendingOrder = (await listSpinoffs(store, "pending")).map((r) => r.ticket_ref);
 
   const drained = await drainSpinoffs(store);
@@ -166,19 +166,19 @@ async function exercise(store: Store, machine: Machine, captured: Captured): Pro
   out.spawned = launchedInto(captured, ["the first pending row", "the second pending row"]);
   out.rowsAfterDrain = (await listSpinoffs(store)).map((r) => [r.ticket_ref, r.status, r.launcher, r.base_sha]);
 
-  // A second drain launches nothing: the queue is empty, not because a cap held a row back.
+
   const again = await drainSpinoffs(store);
   out.secondDrain = { launched: again.launched, remaining_pending: again.remaining_pending, active: again.active };
   out.spawnedAll = launchedInto(captured, []).map((l) => l.worktree);
 
-  // A team role row (architect-*) is excluded from `active`, on either engine.
+
   await registerAgent(store, { id: "architect-acme", status: "planning", ttlS: 900 });
   const fourth = await drainSpinoffs(store);
   out.architectNotCounted = fourth.active;
 
-  // --- OS-177: the complexity column, written and read back through THIS engine ----------------------
-  // A named score is stored as the integer; a row with no score records the default 5; a row from before
-  // the column (complexity NULL, tier set) reads as its tier's alias value.
+
+
+
   const scored = await enqueueSpinoff(store, {
     ticketRef: "339",
     repo: machine.repo,
@@ -213,15 +213,15 @@ describe("ob spinoff agrees across the two engines (337 pass 5)", () => {
         mkdirSync(path, { recursive: true });
         worktrees[branch] = path;
       }
-      // The bundle is NOT on disk and NOT in the fake process table: that is the #118 "nothing is up"
-      // state retained for the launcher-not-ready seam, which no longer defers (ob 1109).
+
+
       const machine: Machine = { repo, worktrees };
 
       const captured: Captured = { t3: installFakeT3([repo]) };
       restores.push(captured.t3.restore);
       const resetT3 = (): void => {
         captured.t3.launches.length = 0;
-        captured.t3.threads.length = 0; // a thread left over from the other engine would be ADOPTED, not launched
+        captured.t3.threads.length = 0;
       };
       restores.push(
         __setSh((cmd) => {
@@ -247,27 +247,27 @@ describe("ob spinoff agrees across the two engines (337 pass 5)", () => {
         resetT3();
         const fromSqlite = await exercise(sqlite, machine, captured);
 
-        // Key by key, so a failure names the value that moved rather than "two big objects differ".
+
         for (const key of Object.keys(fromSqlite)) {
           expect({ [key]: fromPg[key] }).toEqual({ [key]: fromSqlite[key] });
         }
 
-        // Absolute anchors, so a bug that broke BOTH engines identically still fails here.
+
         expect(fromSqlite.launcherGlobal).toBe("t3");
-        expect(fromSqlite.launcherByRepo).toBe("t3"); // the per-repo entry wins (#83)
-        expect(fromSqlite.launcherByRepoSlug).toBe("t3"); // matched on the last path segment
-        expect(fromSqlite.launcherUnknownEntry).toBe("t3"); // unknown entry -> warn + global
-        expect(fromSqlite.launcherRowWins).toBe("t3"); // the row outranks config (#135)
-        expect(fromSqlite.launcherRowGarbageFallsBack).toBe("t3"); // retired/unknown -> fall back
+        expect(fromSqlite.launcherByRepo).toBe("t3");
+        expect(fromSqlite.launcherByRepoSlug).toBe("t3");
+        expect(fromSqlite.launcherUnknownEntry).toBe("t3");
+        expect(fromSqlite.launcherRowWins).toBe("t3");
+        expect(fromSqlite.launcherRowGarbageFallsBack).toBe("t3");
         expect(fromSqlite.resolveBySlug).toBe(repo);
         expect(fromSqlite.rowRepoSlug).toBe(repo);
         expect(fromSqlite.rowRepoUnresolvable).toBe("no-such-repo-anywhere");
-        expect(fromSqlite.tagsPlain).toEqual(["cutover", "postgres"]); // asc(tag.name), both engines
+        expect(fromSqlite.tagsPlain).toEqual(["cutover", "postgres"]);
         expect(fromSqlite.tagsTargeting).toEqual(["cutover", "dashboard"]);
         expect(fromSqlite.tagsUnknownRef).toEqual([]);
-        expect(fromSqlite.pendingOrder).toEqual(["338", "337"]); // desc(id) on the PK
+        expect(fromSqlite.pendingOrder).toEqual(["338", "337"]);
         expect(fromSqlite.drained).toEqual({
-          launched: ["337", "338"], // asc(id): FIFO, both launch (ob 767)
+          launched: ["337", "338"],
           failed: [],
           blocked: [],
           not_ready: [],
@@ -287,8 +287,8 @@ describe("ob spinoff agrees across the two engines (337 pass 5)", () => {
           ["337", "launched", "t3", "base0000"],
         ]);
         expect(fromSqlite.secondDrain).toEqual({ launched: [], remaining_pending: 0, active: 2 });
-        expect(fromSqlite.architectNotCounted).toBe(2); // architect-* excluded from active
-        // OS-177: an integer on both engines; the NULL row (338, rewritten as a pre-column row) shows its alias
+        expect(fromSqlite.architectNotCounted).toBe(2);
+
         expect(fromSqlite.complexityType).toBe("number");
         expect(fromSqlite.complexityStored).toEqual([
           ["337", 5, "medium"],

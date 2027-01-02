@@ -1,7 +1,7 @@
-// OB-2044: a builder hands off only once its PR's CI passes. Every test runs on an injected `sh` seam with a
-// fake `gh`: no network, no GitHub, no live DB. The guard itself is driven with fixtures for each rollup shape;
-// the local command (`ob spinoff handoff` through runCli) is driven end to end. The API client path is driven
-// in platform/cli-core/test/api-spinoff-360.test.ts, where its stubbed transport lives.
+
+
+
+
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -70,7 +70,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
   test("a green PR passes and names the checks and the head sha", () => {
     const g = guard({ ok: true, prs: [pr([green("gate"), green("ui-review")])] });
     expect(g.run()).toEqual({ pr_urls: [pr([]).url], kind: "checked", line: "ci: gate pass, ui-review pass on aaaaaaa" });
-    // The PR is looked up by the branch's OPEN PR (a closed or merged one never counts).
+
     expect(g.calls[0]).toEqual(["gh", "pr", "list", "--head", "ob-2044", "--state", "open", "--json", "number,url,headRefOid,baseRefName,mergeable,statusCheckRollup"]);
   });
 
@@ -91,7 +91,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
     for (const conclusion of ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]) {
       const g = guard({ ok: true, prs: [pr([green("ui-review"), run("gate", "COMPLETED", conclusion, "https://github.com/o/r/actions/runs/9")])] });
       expect(() => g.run()).toThrow(/CI is failing on PR #431 \(aaaaaaa\)\. Nothing was handed off:\n {2}gate: .+ https:\/\/github\.com\/o\/r\/actions\/runs\/9/);
-      // Only the failing check is named, never the one that passed.
+
       expect(() => g.run()).toThrow(/^(?![\s\S]*ui-review)/);
     }
   });
@@ -153,7 +153,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
     expect(() => g.run()).toThrow("PR #431 head is bbbbbbb, your HEAD is aaaaaaa: the two differ: push (or pull, if the PR is ahead)");
   });
 
-  // OS-211: with no open PR, the commits past main decide (a scan hands off; a build opens its PR first).
+
   test("no open PR and no commit past main hands off with nothing to merge", () => {
     expect(guard({ ok: true, prs: [] }).run()).toEqual({ kind: "no-commits", line: NO_COMMITS_LINE });
   });
@@ -268,7 +268,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
   });
 });
 
-// --- the local command, end to end ----------------------------------------------------------------------------
+
 
 /** A launched omnislash row on a tracker item, in a real worktree directory (with a pull_request workflow). */
 async function seedHandoff(dbPath: string): Promise<{ itemId: string; wt: string }> {
@@ -318,7 +318,7 @@ describe("a PixelSlash review is not CI (OB-2544)", () => {
       "PixelSlash review owed: PixelSlash http://pixelslash.lan/builds/1",
     ]);
     expect(r.line).toBe("ci: gate pass on aaaaaaa; PixelSlash review owed: PixelSlash / hackcove-ui-actions http://pixelslash.lan/builds/1; PixelSlash review owed: PixelSlash http://pixelslash.lan/builds/1");
-    // The owed line never reads as the note's review line.
+
     expect(reviewLineFrom(r.line)).toBeNull();
   });
 
@@ -394,7 +394,7 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
     const t = await trail(dbPath, itemId);
     expect(t).toContain("landed the guard");
     expect(t).toContain("ci: gate pass, ui-review pass on aaaaaaa");
-    // OS-173: the handoff's trail entry names the machine event it took.
+
     const moved = (await decisionsForItem(openDb(dbPath), itemId)).find((d) => d.to === "handed-off");
     expect(moved?.event).toBe("handoff");
     expect(renderDecision(moved!)).toContain("(handoff, row ");
@@ -453,7 +453,7 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
     expect(r.err).toContain("tier-fit");
   });
 
-  // OS-211: a build cannot hand off without its PR; a run with no commit past main has nothing to merge.
+
   test("a branch with commits and no PR is refused and stays building", async () => {
     const dbPath = freshDbPath();
     const { itemId } = await seedHandoff(dbPath);
@@ -533,12 +533,12 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
     let ghCalled = false;
     restores.push(
       __setSh((cmd) => {
-        // The PR text read (`gh pr view`) is the verdict-line check, not CI.
+
         if (cmd[0] === "gh" && cmd[2] !== "view") ghCalled = true;
         return { ok: true, err: "", out: cmd.join(" ").includes("rev-list") ? "0\n" : "" };
       }),
     );
-    // OS-180: with the claims-review line, so the handoff gets past that refusal and could have read CI.
+
     expect((await runCli(dbPath, ["spinoff", "handoff", itemId, "--no-note", "--note", "claims-review: 0 cut, 0 open (opus: 0, neon: 0)"])).code).toBe(0);
     expect(ghCalled).toBe(false);
   });

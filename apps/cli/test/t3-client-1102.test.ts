@@ -20,9 +20,9 @@ import {
 } from "../src/t3/client.ts";
 import { renderT3Doctor, type T3DoctorReport } from "../src/commands/t3.ts";
 
-// ob 1102 — the ob→T3 transport seam. These tests are the offline half: every
-// network call is a stubbed `fetchImpl`, so the suite needs no T3 server and no
-// credential on the machine. The live proof is apps/cli/src/t3/probe.ts.
+
+
+
 
 const dirs: string[] = [];
 function tmpEnv(): NodeJS.ProcessEnv {
@@ -92,7 +92,7 @@ describe("credential file (1102)", () => {
     const env = tmpEnv();
     expect(readCredential(env)).toBeNull();
     writeCredential(cred(), env);
-    // Corrupt it in place.
+
     writeFileSync(credentialPath(env), JSON.stringify({ version: 1 }), { mode: 0o600 });
     expect(() => readCredential(env)).toThrow(T3Error);
   });
@@ -174,7 +174,7 @@ describe("T3Client error surfacing (1102)", () => {
 
   test("an explicit `credential: null` is an unauthenticated client, not a file read", async () => {
     const env = tmpEnv();
-    // A malformed file on disk must not be touched by a reachability probe.
+
     writeFileSync(credentialPath(env), "not json", { mode: 0o600 });
     const client = new T3Client({ baseUrl: base, env, credential: null });
     expect(client.credential).toBeNull();
@@ -235,7 +235,7 @@ describe("T3Client error surfacing (1102)", () => {
   });
 
   test("OS-203: a call T3 never answers raises 'timeout' naming the tool and the wait, not 'unreachable'", async () => {
-    // A fetch that never settles on its own, only on the client's abort: T3 took the connection and went quiet.
+
     const fetchImpl: FetchLike = async (_input, init) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       if (body.method === "initialize") return initOk();

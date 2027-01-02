@@ -56,21 +56,21 @@ export function fakeCleanRepoDir(name = "widgets"): string {
   return dir;
 }
 
-// ── Tests that touch the world: subprocesses and shared machine state (#155) ─────────────────────────
-//
-// bun's default per-test budget is 5000ms, which is generous for an in-process test and far too tight for
-// one that spawns. Five tests failed under parallel-builder load in a single night for that reason alone
-// (#148, #152, #155), and this repo is worked with several builders at once, so a quiet machine is the
-// exception rather than the rule. The convention these helpers exist to support:
-//
-//   1. A test that SPAWNS declares it, with `}, spawnBudget(n));` naming how many processes it starts.
-//      The cost is then visible in the test rather than discovered as a timeout under load.
-//   2. A test that only needs the code path, not the process, injects the seam instead of spawning, and
-//      pins that it spawns nothing with `countSpawns`.
-//   3. A test that waits on another process's side effect polls with `until` rather than sleeping, and
-//      treats a transient failure as not-yet-true.
-//   4. A test that reaches a LAUNCHER seams the spawn with `__setAgentSpawn`, and one
-//      that asserts the per-variant DEFAULTS reads them through `withDefaultInbox` (#157).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Wall-clock a spawn is worth on a busy machine. Measured: bun cold start reached ~4s at load avg 30. */
 const PER_SPAWN_MS = 5_000;
@@ -158,8 +158,8 @@ export interface CliResult {
   err: string;
 }
 
-// Bun can start the next test while a timed-out command is still unwinding.
-// Route writes by async context and restore shared globals only after the last call.
+
+
 type Capture = { dbPath: string; out: string; err: string };
 const captures = new AsyncLocalStorage<Capture>();
 const active = new Set<Capture>();
@@ -170,7 +170,7 @@ function installCapture() {
   const write = process.stderr.write;
   const db = process.env.OMNISLASH_DB;
   const frontier = process.env.OMNISLASH_DISABLE_FRONTIER;
-  // Keep status offline even when the suite runs from a checkout with wayfinder/.
+
   process.env.OMNISLASH_DISABLE_FRONTIER = "1";
   console.log = (...args: unknown[]) => {
     const capture = captures.getStore();

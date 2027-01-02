@@ -14,7 +14,7 @@ test("an abandoned CLI call finishes inside the next call without taking over it
     } },
   });
   await started.promise;
-  // The first caller stopped waiting. Finish it while the next capture is installed.
+
   const second = await runCli(freshDbPath(), ["show", "APP-13"], {
     api: { ...api, transport: async () => {
       release.resolve();

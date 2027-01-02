@@ -3,8 +3,8 @@ import { defaultParseSearch, useMatches } from "@tanstack/react-router";
 type Match = { routeId: string; params: Record<string, unknown> };
 const releaseRoute = "/projects/releases/$initiative/$release";
 
-// TanStack has already decoded route params. Never decode a second time or
-// infer a workspace from a preference, a query parameter or an incident token.
+
+
 export function workspaceScope(matches: readonly Match[], pathname: string) {
   const release = matches.find(match => match.routeId === releaseRoute);
   if (release) {

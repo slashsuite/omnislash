@@ -1,6 +1,6 @@
-// OB-1920: spinoff row writers check the status they move FROM. One transition table; every writer goes
-// through `moveSpinoff`, so a failed row cannot land and a landed one cannot come back.
-// No live network and no live DB: a temp sqlite database, a fake git, and a temp directory as the worktree.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +88,7 @@ describe("stamp checks the from-state (OB-1920)", () => {
     expect(statusOf(db, id)).toBe("launched");
     await stampSpinoff(db, { id, outcome: "launched", session_id: "ses-1" });
     const row = await getSpinoffRow(db, id);
-    // OB-1921: neither stamp counts an attempt; the claim does, and this row was seeded past it.
+
     expect(row).toMatchObject({ status: "launched", session_id: "ses-1", launch_attempts: 0 });
   });
 
@@ -105,7 +105,7 @@ describe("send-back restore works on the stored row (OB-1920)", () => {
     const { db, id } = await seed("ready-for-gate");
     const before = (await getSpinoffRow(db, id))!;
     await markSpinoffSentBack(db, before, { note: "fix the test" });
-    // Something wrote the row between the flip and the restore: the restore must carry it, not overwrite it.
+
     db.query("UPDATE spinoff SET model = 'opus-later' WHERE id = ?").run(id);
     const res = await restoreSentBackRow(db, id, { note: "send-back undone" });
     expect(res.row).toMatchObject({ id, status: "ready-for-gate", model: "opus-later" });
@@ -169,7 +169,7 @@ describe("abandon keeps every from-state it accepts (OB-1920)", () => {
   test("a refused abandon stamp surfaces as the abandon's refusal", async () => {
     const { db, id } = await seed("launched");
     const row = (await getSpinoffRow(db, id))!;
-    db.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(id); // landed after abandon read it
+    db.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(id);
     const deps: AbandonDeps = {
       commitsAhead: () => 0,
       stopThread: async () => ({ interrupted: false, settled: true, error: null }),

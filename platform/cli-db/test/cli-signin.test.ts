@@ -534,7 +534,7 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     expect(current).toMatchObject(JSON.parse(JSON.stringify(dashboard.view)));
     for (const id of checks) expect(dashboard.view.checks.find(c => c.id === id)).toMatchObject({ pass: true, gaps: [] });
     expect((await run("project", "scoping", releaseId)).out).toContain("Two days");
-    // Age the baseline to exercise confirmation of both expired copies.
+
     const sr = t.staffRecord;
     const sample = (await q.select().from(sr).where(eq(sr.release_id, releaseId))).find(row => row.rule === "SR-1")!;
     const evidence = JSON.parse(sample.evidence);

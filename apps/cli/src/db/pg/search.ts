@@ -1,43 +1,43 @@
-// --- ob 322 (Postgres migration, phase 2): the query half of the fts5 -> tsvector rewrite ---
-//
-// SQLite stays authoritative until phase 6 (ob 326), so NOTHING here is on the live path yet. The live
-// `ob search` / `ob gmail search` / `ob whatsapp search` still run fts5 `MATCH` out of
-// commands/query.ts, ingest/gmail.ts and ingest/whatsapp.ts, untouched. This module is the Postgres
-// equivalent, built beside them so phases 4 and 6 have something to point at.
-//
-// WHAT REPLACED WHAT
-//   item_fts(title, body)      -> item.search_vec
-//   pr_comment_fts(body)       -> pr_comment.search_vec
-//   email_fts(subject, body)   -> email_message.search_vec
-//   slack_fts(text)            -> slack_message.search_vec
-//   whatsapp_fts(content)      -> whatsapp_message.search_vec  (336: also transcript + media_desc)
-// All five are generated columns with a GIN index (see the ob 322 block in schema.ts). There is no
-// shadow table and no sync code on this side, so `syncFts`-style drift is not a failure this can have.
-//
-// THE HONEST PART: fts5 and tsvector do NOT match the same things, and this file is where the gap is
-// managed. Both are token-based (fts5 is not really substring matching -- an unadorned fts5 term matches
-// whole tokens too), so the overlap is large, but four differences are real:
-//
-//   1. STEMMING. tsvector matches MORE: `migration` finds "migrations"/"migrating" with no `*`. fts5
-//      needs `migrat*`. Strictly better recall; kept.
-//   2. STOPWORDS. tsvector matches LESS: `the`, `is`, `of` index to nothing, so a query made only of
-//      stopwords is an empty tsquery that matches every row's nothing. fts5 has no stopword list.
-//   3. THE PARSER. tsvector's default parser keeps an email address, a URL or a file path together as
-//      ONE lexeme (`alex@acmecorp.example.com`, `apps/cli/src/db/pg/schema.ts`), where fts5's unicode61
-//      tokenizer splits them on punctuation. So `acmecorp` and `schema.ts` find nothing by word match.
-//   4. SIGNED NUMBERS. `ob-322` parses as `ob` plus the INTEGER `-322`, so a bare `322` does not match
-//      it. Ticket refs are exactly this shape, which makes it the difference most likely to be noticed.
-//
-// (Accents were a fifth, and are handled in the schema rather than here: the `ob_search` configuration
-// puts `unaccent` in front of the stemmer, matching unicode61's diacritic stripping, so `cafe` finds
-// `café` on both sides.)
-//
-// 3 and 4 are recall losses against a corpus of tickets, addresses and error strings, which is exactly
-// what this tracker holds -- so they get pg_trgm, via `substringConditions`. The rule is deliberately
-// narrow: the trigram clause is a FALLBACK, used only when the tsquery matched NOTHING. That makes it
-// purely additive (it can never displace or reorder a word-match hit, and it never widens a query that
-// already worked), it rescues 2 as well as 3 and 4, and one wrong guess about term-vs-substring cannot
-// flood a good result set. Callers get both halves and decide; `runSearch` below is that decision.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";

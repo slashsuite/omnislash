@@ -25,8 +25,8 @@ async function newest(s: Store, releaseId: string) {
   if (row.id !== `${releaseId}/S-${row.n}` || !row.doc_item_id || !Number.isSafeInteger(row.doc_version) || row.doc_version < 1)
     throw new AppError("Invalid frozen package");
   const items = await s.q.select().from(i).where(eq(i.snapshot_id, row.id));
-  // Sort encoded tuples by code unit, independent of database collation. Bind the
-  // frozen bytes too so a content edit without a revision bump invalidates proof.
+
+
   const tuples = items.map(item => {
     if (!item.source || !item.key || !Number.isSafeInteger(item.revision) || item.revision < 1)
       throw new AppError("Invalid frozen item");
@@ -81,7 +81,7 @@ export async function saveSignature(s: Store, stamp: WriteStamp, deps: { directo
   const person_id = stamp.personId!;
   const p = s.t.signinPerson;
   await lockIntakeRows(s, s.q.select().from(p).where(eq(p.id, person_id)), "share");
-  // Omit decision context to exclude delegated project roles.
+
   const actor = await resolveActor(s, deps.directory, { personId: person_id }, { releaseId });
   if (!actor || await smokeSubject(s, person_id) ||
     (decision === "plan_signed" ? !actor.roles.includes("business_owner") : !mayDecide(actor, decision)))
@@ -109,7 +109,7 @@ export async function verifySignatures(s: Store, releaseId: string, keyring: Sig
     const valid = key?.trim() && row.record_version === current.version && /^[a-f0-9]{64}$/.test(row.hmac) &&
       timingSafeEqual(mac(row, key), Buffer.from(row.hmac, "hex"));
     const signer = { person_id: row.person_id, signed_at: row.signed_at };
-    // Bind the Solo notice to this exact verified signature without exposing its stored MAC.
+
     rows[row.decision] = valid
       ? { ...signer, state: "signed", confirmation: createHash("sha256").update("solo-confirmation:" + row.hmac).digest("hex") }
       : { ...signer, state: "unverified" };

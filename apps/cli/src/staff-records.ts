@@ -329,8 +329,8 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
   return e;
 }
 
-// Keep identities in the existing write audit only. Each successful command
-// stamps its input revision in the target atomically with the rule update.
+
+
 async function contributed(
   tx: Store,
   target: string,
@@ -555,7 +555,7 @@ export async function staffWorkList(
   });
 }
 
-// Caller holds the release lock inside the audited agreement transaction.
+
 export async function stampBaselineAgreement(tx: Store, id: string, revision: number, at: string, stamp: WriteStamp) {
   const record = await read(tx, id, "SR-1");
   const e = record.evidence;

@@ -1,15 +1,15 @@
-// ob 352 -- the ticket-lease claim that registering an agent performs (#97), as a core both `ob agent
-// register` and `POST /api/ob/agents` call.
-//
-// This is the D1 argument at its sharpest. Registering an agent is not "write a row": it is "claim the
-// ticket, and refuse if another live session already holds it". A generic endpoint that wrote the agent
-// row would have moved that judgement onto the client, where it would eventually be skipped, and two
-// sessions in one worktree is the exact failure the lease exists to prevent.
-//
-// ob 341 -- finishing an agent is the matching half: it may release only leases THIS agent acquired.
-// A builder that registered UNDER an architect hold (decision #56/#97, `--holder architect-<team>`) must
-// not drop that hold on the way out. Hit during ob 337 pass 5: `ob agent done` released ticket:337
-// out from under the architect mid-gate.
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { doneAgent, getAgent, listAgents } from "./agent.ts";
@@ -50,26 +50,26 @@ export async function claimTicketLease(db: Database | Store, claim: TicketClaim)
   if (claim.noLease) return null;
   const key = ticketLeaseKey(claim.ticket);
   if (!key) return null;
-  // `--holder <this agent's own id>` is NOT the register-under case: it is the plain claim, which must
-  // keep refreshing its own lease (the heartbeat form), so it falls through to acquireLeases.
+
+
   const under = typeof claim.holder === "string" ? claim.holder.trim() : "";
   const hold = await liveHold(db, key);
   const ours = hold !== null && under !== "" && under !== claim.id && hold.holder === under;
-  // A hold named this way is LEFT EXACTLY AS IT IS, not re-taken: rewriting it would shorten the
-  // architect's TTL to the agent's, and only its holder should heartbeat it.
+
+
   if (ours) return key;
-  // 341: a re-register (the heartbeat / status-update form) of an agent already on this ticket must
-  // not try to steal a foreign hold it registered under. Without this, `ob agent register --id 337
-  // --status readying` after a `--holder architect-acme` first register is a collision, and the
-  // refusal is what pushed the 337 builder toward a release.
+
+
+
+
   if (hold !== null && hold.holder !== claim.id) {
     const existing = await getAgent(db, claim.id);
     if (existing && ticketLeaseKey(existing.ticket) === key) return key;
   }
-  // 577: `spinoff handoff` (alias `spinoff ready`) already released ticket:/worktree: (426). OpenCode's heartbeat plugin then
-  // runs `ob agent register --id <builder> --note …` (and later session.idle `--status needs-human`),
-  // which used to re-claim. A ready-for-gate builder must not take those keys back; register still
-  // writes note/status. Architect-* holds are untouched. Not agent done, not --force.
+
+
+
+
   if (await builderSpinoffIsReadyForGate(db, claim.id, key)) return null;
   const got = await acquireLeases(db, [key], claim.id, claim.ttlS);
   if (!got.ok) {

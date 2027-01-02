@@ -1,17 +1,17 @@
-// OB-1970, OS-145: a spinoff launch that hits an out-of-credits account moves along its route's chain.
-//
-// A row launches on the builder band covering its complexity (OS-145, OS-177): the active profile's chain for that
-// band, entry by entry, then the band covering the same score in each `fallback` profile, each model tried once
-// (`builderAttempts`). Two places see the error:
-//   1. the launch itself (T3 refuses `t3_thread_launch` with a credit or quota error), handled by
-//      `launchAcrossProfiles` inside the launch call, and
-//   2. the first turn's run, which T3 starts and then ends `failed` with a provider error item. The run
-//      mirror sees that afterwards; `relaunchOnCreditFailure` settles the dead thread and launches the same
-//      row again on the next attempt.
-//
-// Each row is launched at most ONCE per attempt: the attempts it ran on live in the local models state file
-// (`models-state.json`, as `<profile>|<model>`), so a relaunch skips them.
-// Explicit provider failures can also advance a route, but only before work begins.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { T3Error, type T3ThreadRead } from "../../../apps/cli/src/t3/client.ts";
 import { warn } from "../../../apps/cli/src/output.ts";
@@ -101,8 +101,8 @@ function failedFirstRun(read: T3ThreadRead, threadId: string, runId?: string | n
   if (items.some((item) => (item.runId !== undefined && item.runId !== runId) ||
       (item.sourceThreadId !== undefined && item.sourceThreadId !== threadId))) return;
 
-  // T3's captured failed-run activity can include the MCP launch brief and workspace setup.
-  // Neither is model work. Accept only that exact preamble, never a general command or user turn.
+
+
   if (items.length === 3) {
     const [brief, setup] = items;
     if (brief?.position !== 0 || brief.type !== "user_message" || brief.createdBy !== "agent" ||
@@ -157,9 +157,9 @@ export async function launchAcrossProfiles(
 ): Promise<T3LaunchOutcome & { profile: string | null }> {
   const c = rowComplexity(row);
   const base = builderModelsOf(inputs);
-  // OS-132: a row that named --model runs on that model once, outside the route: no chain to walk, no move to
-  // record and no route effort (that was set for the band's model). A credit error on it fails the row by name.
-  if (row.model_ask) return { ...(await launch(base, undefined)), profile: null }; // launchT3Spinoff applies the ask
+
+
+  if (row.model_ask) return { ...(await launch(base, undefined)), profile: null };
   const active = activeProfileOf(inputs).name;
   const attempts = builderAttempts(inputs, c);
   const route = attempts[0]!.route;
@@ -170,7 +170,7 @@ export async function launchAcrossProfiles(
   for (const attempt of attempts) {
     const key = attemptKey(attempt);
     if (tried.some((t) => t.key === key)) continue;
-    // The row's own range names the move (OS-177): a fallback profile may split the builder differently.
+
     const last = tried.at(-1);
     if (last) await noteMove(recordMove, route, modelOfKey(last.key), attempt.model, last.provider);
     recordRowProfile(row.id, key);
@@ -244,11 +244,11 @@ export async function relaunchOnCreditFailure(
   threadId: string,
   deps: CreditRelaunchDeps,
 ): Promise<CreditRelaunch> {
-  if (row.model_ask) return { kind: "none" }; // OS-132: a --model row has no route to move along
+  if (row.model_ask) return { kind: "none" };
   const attempts = builderAttempts(deps.inputs, rowComplexity(row));
-  if (attempts.length === 1 && attempts[0]!.profile === null) return { kind: "none" }; // no route set anywhere: as before OB-1970
+  if (attempts.length === 1 && attempts[0]!.profile === null) return { kind: "none" };
   const read = await deps.seam.read(threadId, { view: "activity", afterPosition: 0, limit: FIRST_TURN_ITEMS });
-  if (read.recentRuns.length > 1) return { kind: "none" }; // not the first turn: a relaunch would lose its work
+  if (read.recentRuns.length > 1) return { kind: "none" };
   const match = creditErrorInItems(read.items);
   const provider = failedFirstRun(read, threadId, deps.runId);
   if (!match && !provider) return { kind: "none" };
@@ -268,7 +268,7 @@ export async function relaunchOnCreditFailure(
     };
   });
   try {
-    await deps.seam.settle(threadId); // the dead thread would otherwise hold the worktree
+    await deps.seam.settle(threadId);
   } catch (err) {
     return { kind: "skipped", reason: `${provider ?? "credit error"} on thread ${threadId}, but it could not be settled for the relaunch: ${(err as Error).message}` };
   }
@@ -280,7 +280,7 @@ export async function relaunchOnCreditFailure(
     await deps.fail(reason);
     return { kind: "failed", reason };
   }
-  // A live thread exists now: an error recording it is the caller's to report, never a reason to fail the row.
-  await deps.relaunched(outcome); // launchAcrossProfiles printed the named "out of credits, relaunched on" line
+
+  await deps.relaunched(outcome);
   return { kind: "relaunched", profile: outcome.profile, threadId: outcome.threadId };
 }

@@ -1,8 +1,8 @@
-// OB-1960 -- a test that throws or times out while holding a `freshPgStore` never calls its `release()`, and the
-// harness's afterEach (`releasePgLeases`) used to give back only the LEASE: it reset the database under the
-// store, whose own client was left open on dead connections. A later query on it then failed with
-// "Connection closed" as an unhandled error between tests, named for no test. The harness now closes the
-// store as well.
+
+
+
+
+
 import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
@@ -53,16 +53,16 @@ describe("freshPgStore under the harness's afterEach (OB-1960)", () => {
 	test("a store its test never released is closed by releasePgLeases, and its slot is free", async () => {
 		const held = await freshPgStore();
 		const name = ((await held.sql.unsafe(`SELECT current_database() AS d`)) as { d: string }[])[0]!.d;
-		// Works while it is open.
+
 		expect(await outcome(run(held.store, sql`select 1`))).toBe("resolved");
 
-		// What the afterEach does for a test that threw or timed out before releasing.
+
 		await releasePgLeases();
 
-		// Closed: a query on it rejects promptly rather than hanging on a dead connection.
+
 		expect(await outcome(run(held.store, sql`select 1`))).toBe("rejected");
 
-		// The slot is free again: the next lease takes the same pooled database.
+
 		const next = await leaseRealPgDb();
 		try {
 			expect(next.name).toBe(name);
@@ -82,9 +82,9 @@ describe("freshPgStore under the harness's afterEach (OB-1960)", () => {
 		let slow: Promise<unknown>;
 		try {
 			slow = run(held.store, sql`select pg_sleep(30)`);
-			slow.catch(() => {}); // the orphaned body's await, which fails once the harness ends its backend
-			// OB-2029: wait until Postgres itself says the query is running. A fixed sleep here raced under load:
-			// the query had not reached its backend yet, so the harness ended an idle backend and said nothing.
+			slow.catch(() => {});
+
+
 			await queryRunning(held.sql, "pg_sleep(30)");
 			await releasePgLeases();
 		} finally {

@@ -4,16 +4,16 @@ import { nowIso } from "../../../../apps/cli/src/db.ts";
 import { readBool, type Store } from "../../../../apps/cli/src/db/store.ts";
 import { canonicalJid, loadLidMap } from "../ingest/whatsapp.ts";
 
-// ── WhatsApp per-chat preferences (169) — hide a chat/person + disable AI suggested replies per chat ──
-// Persistent, per-chat control. Keyed by the CANONICAL chat_jid (164): a person's `@lid` privacy-id and
-// their `<phone>@s.whatsapp.net` jid share ONE pref row (setting either sets both). Works for groups +
-// unmapped numbers too — any jid, not just a mapped `person`. A chat with no row behaves exactly as
-// before: shown in the feed + AI-suggested replies enabled. All writes upsert on chat_jid.
-//
-// hidden / ai_disabled / favorite are plain `integer` flag columns, not drizzle `{ mode: "boolean" }`
-// ones, so a write stores the literal 0/1 and a READ goes through `readBool` rather than `!!row?.x`:
-// a driver that hands an integer back as a string makes `!!"0"` true, which would report every chat
-// hidden and every chat favourited while looking entirely plausible.
+
+
+
+
+
+
+
+
+
+
 
 /** The resolved preference for one chat. Absent row → all false (default behaviour). */
 export interface ChatPref {

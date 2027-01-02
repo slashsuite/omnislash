@@ -167,7 +167,7 @@ export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
   await expect(
     write(0, { ...record, policy: { ...record.policy, notice: "4111111111111111" } }, pm),
   ).rejects.toThrow();
-  // A concurrent revision between preflight and screening must not create a hold.
+
   const racing: Store = {
     ...s,
     async txn(name, body) {
@@ -305,7 +305,7 @@ export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
     rows
       .map(({ releaseId, rule, expiry }) => ({ releaseId, rule, expiry }))
       .sort((a, b) => a.rule.localeCompare(b.rule));
-  // Observed Human Rights Day, Good Friday and Family Day leave only five working days.
+
   date = "2027-03-31";
   expect(expiryRows(await saWork())).toEqual([
     { releaseId, rule: "SR-1", expiry: { due: "2027-03-19", overdue: false } },

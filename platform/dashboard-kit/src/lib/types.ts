@@ -1,5 +1,5 @@
-// Client mirrors of the server snapshot shapes (src/realtime.ts → Snapshot). Kept as a plain
-// duplicate so the client bundle never imports server/bun code. Only the fields the UI renders.
+
+
 
 export interface AgentRow {
   id: string;
@@ -27,7 +27,7 @@ interface OpenItem {
   id: string;
   title: string;
   status: string;
-  priority: string | null; // (QW1) human name (urgent|flake|high|medium|low), or null when unset — drives the priority pill
+  priority: string | null;
   block_reason: string | null;
   block_owner: string | null;
   today_rank: number | null;
@@ -41,8 +41,8 @@ export interface StatusSnapshot {
   in_flight_prs: InFlightPr[];
   blocked: OpenItem[];
   focus: OpenItem[];
-  // (QW2) `url` is the GitHub issue URL — already on the wire (WayfinderTicket.url rides buildStatus's
-  // frontier), just surfaced to the client type so a frontier row can link out to its issue.
+
+
   frontier: { takeable: { id: number; title: string; url?: string | null }[]; blocked: number } | null;
   journal: { type: string; text: string; about?: string | null }[];
 }
@@ -55,7 +55,7 @@ interface Spinoff {
    *  host older than 0032 has no such field. */
   item_id?: string | null;
   branch: string;
-  status: string; // stored pending|launching|launched|ready-for-gate (printed queued|launching|building|handed-off, 1513): the snapshot carries in-flight rows only (OS-316)
+  status: string;
   phase?: string | null;
   verdict?: string | null;
 }
@@ -65,32 +65,32 @@ interface StandupDoc {
   generated_md: string | null;
   edited_md: string | null;
   effective_md: string | null;
-  status: string; // generated | edited | posted
+  status: string;
   generated_at: string | null;
   edited_at: string | null;
   posted_at: string | null;
 }
 
-// A chat-list row (156): the latest message per chat, with a resolved display name. Mirrors the
-// server's WhatsappChatItem (src/ingest/whatsapp.ts) — one row per chat, not per message.
+
+
 interface WhatsappFeedItem {
   chat_jid: string;
-  name: string; // resolved display name (person > whatsmeow contact > chat_name > jid)
-  preview: string | null; // truncated last-message preview (null for media / empty bodies)
-  ts: string | null; // last-message timestamp
-  is_from_me: number; // 1 when the last message was outbound (from me), else 0
-  person_id: number | null; // the chat partner's person id (1:1 chats), else null
-  id: string; // the latest message's bridge id — the media proxy / transcribe key (with chat_jid)
-  media_type: string | null; // "image" | "sticker" | "audio" | "reaction" | ... when the latest message is media (158/162)
-  media_desc: string | null; // AI vision caption of an image (198b), when the latest message is an image; else null (#49)
-  transcript: string | null; // a voice note's stored transcript (158), when transcribed; else null
-  hidden: boolean; // per-chat pref (169): this chat is hidden from the feed (true only in the hidden list)
-  ai_disabled: boolean; // per-chat pref (169): AI-suggested replies are disabled for this chat
-  favorite: boolean; // per-chat pref (190a): this chat is a favourite — the feed shows favourites-first
-  status: string | null; // latest message's delivery/read receipt (186b): sent | delivered | read | played; NULL = inbound
+  name: string;
+  preview: string | null;
+  ts: string | null;
+  is_from_me: number;
+  person_id: number | null;
+  id: string;
+  media_type: string | null;
+  media_desc: string | null;
+  transcript: string | null;
+  hidden: boolean;
+  ai_disabled: boolean;
+  favorite: boolean;
+  status: string | null;
 }
 
-// One Status post (629) — WhatsApp Status / stories, not delivery ticks. Mirrors the server's StatusItem.
+
 interface WhatsappStatusItem {
   id: string;
   chat_jid: string;
@@ -102,7 +102,7 @@ interface WhatsappStatusItem {
   favorite: boolean;
 }
 
-// One person's current (or history-page) Status filmstrip (629).
+
 interface WhatsappStatusPerson {
   sender_jid: string;
   name: string;
@@ -110,10 +110,10 @@ interface WhatsappStatusPerson {
   latest_ts: string;
   items: WhatsappStatusItem[];
 }
-// The item-drawer detail (#46 — UI F5). Client mirror of the server's ItemDetail (server/ob.ts →
-// getItem): the `ob show`-level composition — item fields + tags + links + linear ref + type detail +
-// the activity trail + associated PRs, plus the validated next-status set that drives which drawer
-// action buttons enable. Plain shape so the client bundle never pulls in server/bun code.
+
+
+
+
 interface ItemDetailLink {
   rel_type: string;
   other: string;
@@ -217,10 +217,10 @@ export interface Snapshot {
   spinoffs: Spinoff[];
   agents: AgentRow[];
   whatsapp: WhatsappFeedItem[];
-  whatsappStatus: WhatsappStatusPerson[]; // current Status tray (629) — live; history is on-demand
-  alertCount: number; // (#45) live count of un-acked alerts — drives the header bell
-  alertCountsByTeam?: Record<string, number>; // un-acked alert counts per team (and OTHER_GROUP)
-  branchAgeMax: number; // (QW6) stale-branch threshold in days (alert rule 3) — drives the PR "stale" chip
+  whatsappStatus: WhatsappStatusPerson[];
+  alertCount: number;
+  alertCountsByTeam?: Record<string, number>;
+  branchAgeMax: number;
   /** OS-25: the item count and latest updated_at. Any item write moves it (an `ob order` stamps the moved item), so the
    *  Queue page re-reads its list when it changes. Optional: an API host older than OS-25 sends none. */
   itemsStamp?: string;

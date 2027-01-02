@@ -1,5 +1,5 @@
-// A single checkpoint per team, read and changed only under the role hold. Store delivery
-// receipts, never brief contents. A timeout is not evidence that T3 refused the launch.
+
+
 import type { RoleBackend } from "./commands/role.ts";
 import { warn } from "./output.ts";
 import { AppError } from "./errors.ts";
@@ -52,8 +52,8 @@ const key = (team: string) => `role_handoff_${team}`;
 export async function pendingHandoff(b: RoleBackend, team: string, hold?: RoleHold): Promise<Checkpoint | null> {
   const raw = await b.configIo?.get(key(team));
   const state: Checkpoint | null = raw ? JSON.parse(raw) : null;
-  // Older clients left retry intent even when T3 refused. Only a launch receipt
-  // can represent a real thread. Discard bare intent under the delivery hold.
+
+
   if (hold && state && !state.launch) {
     await cancelRecovery(b, team, hold);
     return null;
@@ -74,8 +74,8 @@ async function eligible(b: RoleBackend, team: string, now: () => number): Promis
   return members.every(isProjectHeld) ? "team paused" : null;
 }
 
-// Scan all pages. A missing title alone cannot rule out a rename. During the
-// launch window only a known seat or a subagent can safely be discounted.
+
+
 async function findLaunch(s: T3Seam, launch: Launch, seats: Set<string>, until: number) {
   let cursor = 0;
   let possibleRename = false;
@@ -157,8 +157,8 @@ async function reconcileHeld(b: RoleBackend, team: string, seam: () => Promise<T
       report.skipReason = "launch absent";
       return;
     } else if (orphan || thread.settled || thread.archived) {
-      // An older client already ended the marker. Respect that stop and
-      // retire only the thread positively identified by the request.
+
+
       if (!thread.settled && !thread.archived) await s.settle(thread.threadId);
       await acknowledgeHandoff(b, team, launch);
       if (!orphan) await b.update(team, launch.runId, { end_reason: "gone" });

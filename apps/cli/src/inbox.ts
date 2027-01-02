@@ -1,8 +1,8 @@
-// A team role's inbox: `ob send <team> <role>` stores a message, `ob inbox <team> <role>` lists the unread ones, and a
-// run marks what it read. A builder's handoff writes its readying note here too (kind `handoff`), next to the T3 note.
-//
-// The store half, served locally and over the API, so a message reaches the role from any machine and a message to a
-// replaced thread is still there for the next run. Delivery into a run is not here: this only stores and lists.
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { architectScopeMatches, recordArchitectWork } from "./architect-activity.ts";
@@ -59,7 +59,7 @@ export async function requireRecipient(s: Store, team: string, role: TeamRole): 
   }
 }
 
-// Only these columns cross the public inbox boundary, including on retries.
+
 function messageFields(t: Store["t"]["roleMessage"]) {
   return {
     id: t.id, team: t.team, role: t.role, from_actor: t.from_actor, kind: t.kind, ref: t.ref,

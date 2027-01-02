@@ -1,4 +1,4 @@
-// OS-170: `ob machine audit`, the read-only check of rows against the lifecycle machines.
+
 import type { Ctx } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";

@@ -22,7 +22,7 @@ export function reconcileDependencyReleases(store: Store, team: string): Promise
     await lockReleaseItems(tx, batch.flatMap(r => r.source_project ? [r.source_project, r.project] : [r.project]),
       batch.flatMap(r => [r.source, r.target]));
     await lockArchitectActivity(tx, team);
-    // Move restricted rows behind the tail even if the clock has not advanced.
+
     const [tail] = await q.select({ at: p.queue_at }).from(p).where(eq(p.team, team)).orderBy(desc(p.queue_at)).limit(1);
     const next = new Date(Math.max(Date.now(), tail ? Date.parse(tail.at) + 1 : 0)).toISOString();
     for (const r of batch) {

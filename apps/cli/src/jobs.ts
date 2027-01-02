@@ -6,20 +6,20 @@ import { settingFor, settingNumFor } from "./settings.ts";
 import { daemonJobs, isClientJob, type PlistOpts } from "../../../platform/cli-coord/src/commands/coord.ts";
 import { isSplitInvocation } from "./remote.ts";
 
-// ---------------------------------------------------------------------------
-// Per-job health (ob 218).
-//
-// Four daemon jobs each failed silently for weeks and every one was found by a person opening a log
-// file: gmail dead 17 days while its 300s timer kept firing (152), slack erroring every 15 minutes with
-// no token (208), `net pull` failing on every source (209), and ha-health never installed anywhere at
-// all (212). The tracker whose job is to say what needs attention could not say that its own ingestion
-// was dead, because nothing in the database knew what healthy looked like per job.
-//
-// This module is that knowledge: what the fleet is DECLARED to be (derived from daemonJobs(), the same
-// declaration the plists and the systemd units are generated from, so there is no second hand-maintained
-// list to drift), what each job has actually DONE (the job_run table), and the comparison of the two.
-// `ob alerts` reads the comparison; `ob jobs` prints it.
-// ---------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const DAY_S = 86_400;
 
@@ -51,8 +51,8 @@ export interface DeclaredJob {
 function cadenceSeconds(opts: PlistOpts): number | null {
   if (opts.interval !== undefined) return opts.interval;
   if (!opts.calendar) return null;
-  // A calendar job's cadence is the LONGEST legitimate gap between runs, so a monthly job is 31 days
-  // rather than 28: the threshold has to survive the longest month or January alerts every year.
+
+
   if (opts.dayOfMonth !== undefined) return 31 * DAY_S;
   if (opts.weekday !== undefined) return 7 * DAY_S;
   return DAY_S;
@@ -61,7 +61,7 @@ function cadenceSeconds(opts: PlistOpts): number | null {
 /** The declared fleet, derived from `daemonJobs()` so the schedule is never restated by hand. */
 export function declaredJobs(): DeclaredJob[] {
   return daemonJobs(homedir()).map((j) => {
-    const args = j.args.slice(1); // args[0] is the `ob` wrapper path
+    const args = j.args.slice(1);
     const positionals = args.filter((a) => !a.startsWith("--"));
     const flags = args.filter((a) => a.startsWith("--")).map((a) => a.replace(/^--/, ""));
     return {
@@ -69,7 +69,7 @@ export function declaredJobs(): DeclaredJob[] {
       positionals,
       flags,
       cadence_s: cadenceSeconds(j.opts),
-      // OS-67: a client job (`role-tick`) runs on a laptop or desktop, so this database never sees its runs.
+
       trackable: !isSplitInvocation(positionals[0] ?? "", positionals.slice(1)) && !isClientJob(j.job),
     };
   });
@@ -95,12 +95,12 @@ export function jobForInvocation(
   return null;
 }
 
-// --- recording --------------------------------------------------------------
-//
-// 337: the whole seam takes a Store and is async. What each function DECIDES is still factored out into
-// a pure function (`attemptPatch`, `resultPatch`, `computeJobHealth`, `staleThreshold`), because the
-// interesting logic here -- when a run counts as interrupted, when silence counts as stale -- is worth
-// being able to test at its real timescales without a database anywhere near it.
+
+
+
+
+
+
 
 /** The values a fresh row starts at. Pure: shared by both engines so a first run means the same thing. */
 function seedRow(job: string, at: string) {
@@ -209,7 +209,7 @@ function resultPatch(
   };
 }
 
-// --- reading ----------------------------------------------------------------
+
 
 export interface JobRunRow {
   job: string;
@@ -352,10 +352,10 @@ export function computeJobHealth(input: JobHealthInput): JobHealth[] {
   const { now, failThreshold, ignored } = input;
   const rows = new Map(input.rows.map((r) => [r.job, r]));
 
-  // When this machine started tracking jobs at all. A job with NO record is only a problem relative to
-  // this: on a fresh database, or on the first day after this shipped, nothing has recorded anything and
-  // "never ran" would otherwise be true of all fourteen jobs at once. first_attempt_at never moves, so
-  // this is a stable origin rather than a clock that keeps resetting as the fleet runs.
+
+
+
+
   const trackedFrom = input.rows.map((r) => r.first_attempt_at).sort()[0];
 
   const out: JobHealth[] = [];
@@ -380,9 +380,9 @@ export function computeJobHealth(input: JobHealthInput): JobHealth[] {
     const quietFrom = row?.last_success_at ?? row?.first_attempt_at ?? trackedFrom ?? null;
     const quiet_s = quietFrom ? Math.max(0, secondsBetween(quietFrom, now)) : null;
 
-    // Its latest COMPLETED run did not succeed: either it is in a failure streak, or it has completed
-    // runs and never once succeeded (a hand-edited or otherwise contradictory row). Both are "not
-    // working", whatever the alert threshold has to say about volume.
+
+
+
     const notWorking =
       row !== null && (row.consecutive_failures > 0 || (!unresolved(row) && row.last_success_at === null));
 
@@ -395,44 +395,44 @@ export function computeJobHealth(input: JobHealthInput): JobHealth[] {
       continue;
     }
     if (threshold === null) {
-      // A KeepAlive process or an unobservable job has no cadence to be late against, but a failure it
-      // recorded here is still a failure: `failing` already outranks `unscheduled` and `degraded` gets
-      // the same precedence, so "nothing to be late about" cannot swallow a run that came back broken.
+
+
+
       out.push({ ...base, state: notWorking ? "degraded" : "unscheduled", quiet_s });
       continue;
     }
     if (!row) {
-      // The fleet has to have been demonstrably running for longer than this job's own window before its
-      // silence means anything: a weekly job on a database three days old has not failed to run, it has
-      // simply not come round yet.
+
+
+
       const trackedFor = trackedFrom ? secondsBetween(trackedFrom, now) : null;
       const state: JobHealthState = trackedFor !== null && trackedFor >= threshold ? "never_ran" : "untracked";
       out.push({ ...base, state, quiet_s });
       continue;
     }
     if (quiet_s !== null && quiet_s >= threshold) {
-      // Staleness is checked before the unresolved states on purpose: a job that has produced no success
-      // for a day is the claim 218 makes and the one whose alert already exists, and an interrupted run
-      // must never be able to quiet it. `interrupted` is the EARLIER, more specific reading underneath.
+
+
+
       out.push({ ...base, state: "stale", quiet_s });
       continue;
     }
-    // One whole cadence is the completion window: a periodic job whose next run is already due cannot
-    // still be doing the previous one, so an attempt older than that with no result is a run that died.
-    //
-    // The unresolved states are read BEFORE `degraded` on purpose, and it is the one ordering here that
-    // is not "worst first": a run in flight is the newest thing known about the job, and rule 10 counts
-    // the runs that keep dying, so letting an older failure streak relabel them would silence that alert
-    // for any job that fails once and is then killed every run after. Neither `running` nor `interrupted`
-    // claims health, so nothing reads as fine either way.
+
+
+
+
+
+
+
+
     const late = base.unresolved_for_s !== null && d.cadence_s !== null && base.unresolved_for_s >= d.cadence_s;
     if (base.unresolved_for_s !== null) {
       out.push({ ...base, state: late ? "interrupted" : "running", quiet_s });
       continue;
     }
-    // Everything above has been ruled out, so this run completed. `ok` is the ONLY label that claims the
-    // job works, and it is reached only from here: a completed run, no failure streak, and a success
-    // actually on record. Without one of those it is degraded, however quiet the alerting stays.
+
+
+
     out.push({ ...base, state: notWorking ? "degraded" : "ok", quiet_s });
   }
   out.sort((a, b) => a.job.localeCompare(b.job));

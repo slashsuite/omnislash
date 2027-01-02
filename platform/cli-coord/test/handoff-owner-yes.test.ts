@@ -1,5 +1,5 @@
-// A needs-human build is handed off only with the owner's yes, `ob spinoff handoff --owner-yes`. Fresh SQLite file per
-// test, git and gh faked over the `sh` seam; no network.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

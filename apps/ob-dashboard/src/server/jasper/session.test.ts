@@ -6,7 +6,7 @@ import * as stores from "../../../provided-store.ts";
 import * as people from "./person.ts";
 
 test("optional identity distinguishes provider failure and exposes only the same public person as Projects", async () => {
-  // Load a separate module instance with the server handlers in place of the compiled RPC wrappers.
+
   const wrapper = spyOn(start, "createServerFn").mockReturnValue({
     handler: (handler: unknown) => handler,
   } as ReturnType<typeof start.createServerFn>);

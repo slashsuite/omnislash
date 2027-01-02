@@ -1,6 +1,6 @@
-// OS-290: a command plugin under OMNISLASH_STORE=postgres (the default store). It is served like a ported
-// command: its handler runs, its raw `db` refuses by name, and no SQLite file is ever created. The store
-// singleton is primed with the harness's connection the same way pg-cli-coord-337 does (see there for why).
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

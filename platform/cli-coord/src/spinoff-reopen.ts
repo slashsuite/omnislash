@@ -2,15 +2,15 @@ import { AppError } from "../../../apps/cli/src/errors.ts";
 import type { SpinoffRow } from "./commands/spinoff.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
 
-// `ob spinoff reopen <row> --note '<why>'` (OB-2180): put a row that was marked landed by mistake back to
-// building. Row 2022 (OB-2173) was landed by a reconcile while its PR was still open, and nothing could move
-// it back, so its builder's handoff refused ("already landed") until the architect merged by hand.
-//
-// The refusals are decided here, the IO is injected, so the local command and the API client cannot drift
-// (the shape `sendback` uses). The git read, "is this ticket's work already on main?", is the caller's: it
-// runs on the machine with the checkout, never on the API host.
 
-const LANDED_STORED = "merged"; // the stored word for `landed`; kept local so this module imports only types
+
+
+
+
+
+
+
+const LANDED_STORED = "merged";
 
 /** What a reopen performs. */
 export interface ReopenDeps {

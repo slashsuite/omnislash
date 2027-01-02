@@ -19,14 +19,14 @@ import {
 } from "../../../apps/cli/src/web-tls.ts";
 import { installMaterial, legoArgs, legoPaths, summarizeCert } from "../../../apps/cli/src/commands/cert.ts";
 
-// -----------------------------------------------------------------------------
-// TLS for the dashboard (220).
-//
-// Everything here is assertable WITHOUT issuing a certificate: no ACME, no Cloudflare, no DNS, no
-// network of any kind. The one place real TLS material is needed (parsing an expiry) generates a
-// throwaway self-signed certificate into a temp directory with `openssl` and deletes it in afterEach,
-// and skips itself rather than failing where openssl is absent.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
 
 const dirs: string[] = [];
 
@@ -47,8 +47,8 @@ function pemPair(dir: string, keyMode = 0o600): { certPath: string; keyPath: str
   return { certPath, keyPath };
 }
 
-// OB-1933: loadWebTls now checks the key belongs to the cert, so a test that expects it to SUCCEED needs
-// a real pair. Generated with openssl; those tests skip where openssl is absent.
+
+
 const haveOpenssl = Bun.spawnSync({ cmd: ["which", "openssl"], stdout: "pipe", stderr: "pipe" }).exitCode === 0;
 
 function realPair(dir: string, keyMode = 0o600): { certPath: string; keyPath: string } {
@@ -154,7 +154,7 @@ describe("configured and unusable, a broken deployment is never a quiet downgrad
     expect(() => loadWebTls({ certPath, keyPath })).toThrow(/mode 0644/);
     expect(() => loadWebTls({ certPath, keyPath })).toThrow(new RegExp(`chmod 600 ${keyPath}`));
     chmodSync(keyPath, 0o600);
-    // Accepting it needs a real pair (OB-1933 checks the key belongs to the cert).
+
     if (haveOpenssl) expect(loadWebTls({ certPath, keyPath })).not.toBeNull();
   });
 
@@ -213,8 +213,8 @@ describe("precedence: the flag, then the env pair, then the config rows", () => 
 });
 
 describe("one scheme on the one listener", () => {
-  // The page derives its socket URL from its own origin (realtimeUrl.ts), so the socket the app mounts
-  // speaks wss exactly when the page is on https.
+
+
   test("http and https name the scheme on the wire", () => {
     expect(webScheme(false)).toBe("http");
     expect(webScheme(true)).toBe("https");
@@ -243,10 +243,10 @@ describe("`ob cert`: the lego invocation, as data", () => {
     const args = legoArgs({ ...base, haveCert: false });
     expect(args).toContain("--dns");
     expect(args[args.indexOf("--dns") + 1]).toBe("cloudflare");
-    // No HTTP-01 and no TLS-ALPN-01: both would require Let's Encrypt to connect INWARDS to this house.
+
     expect(args).not.toContain("--http");
     expect(args).not.toContain("--tls");
-    // The token is never an argument, so it is never in `ps` or a journal line.
+
     expect(args.join(" ")).not.toMatch(/CF_|token/i);
   });
 
@@ -257,8 +257,8 @@ describe("`ob cert`: the lego invocation, as data", () => {
     expect(renew).not.toContain("run");
     expect(renew[renew.indexOf("--days") + 1]).toBe("30");
     expect(renew).toContain("--no-random-sleep");
-    // --force is a WIDER WINDOW, not a separate flag: lego renews when fewer than --days remain, so
-    // one documented behaviour covers it and there is no flag a given lego version might not have.
+
+
     const forced = legoArgs({ ...base, haveCert: true, force: true });
     expect(Number(forced[forced.indexOf("--days") + 1])).toBeGreaterThan(90);
     expect(forced).not.toContain("--force");
@@ -285,15 +285,15 @@ describe("`ob cert`: installing material", () => {
   test("the key lands 0600, the chain 0644, and an unchanged renewal changes nothing", () => {
     const dir = tmpDir();
     const { certPath, keyPath } = installedCertPaths(dir);
-    // Key first, cert last (OB-1933).
+
     expect(installMaterial(keyPath, "key k1\n", 0o600)).toBe(true);
     expect(installMaterial(certPath, "-----BEGIN CERTIFICATE-----\nc1\n", 0o644)).toBe(true);
     expect(statSync(keyPath).mode & 0o777).toBe(0o600);
     expect(statSync(certPath).mode & 0o777).toBe(0o644);
-    // Same bytes = no write, which is what keeps the .path unit from restarting the dashboard daily.
+
     expect(installMaterial(keyPath, "key k1\n", 0o600)).toBe(false);
     expect(installMaterial(keyPath, "key k2\n", 0o600)).toBe(true);
-    // And a real pair it writes is exactly what `ob web` will accept (needs openssl, OB-1933).
+
     if (!haveOpenssl) return;
     const src = realPair(mkdtempSync(join(dir, "src-")));
     const keyPem = readFileSync(src.keyPath, "utf8");
@@ -303,9 +303,9 @@ describe("`ob cert`: installing material", () => {
   });
 });
 
-// A REAL certificate, generated here and deleted here: the only way to prove the expiry arithmetic
-// without either issuing one from a CA or checking one into the repo. Skipped where openssl is absent
-// rather than failing, because this is the one test with an external dependency.
+
+
+
 const openssl = Bun.spawnSync({ cmd: ["which", "openssl"], stdout: "pipe", stderr: "pipe" }).exitCode === 0;
 
 describe.skipIf(!openssl)("`ob cert status`: reading a real certificate", () => {
@@ -330,9 +330,9 @@ describe.skipIf(!openssl)("`ob cert status`: reading a real certificate", () => 
     expect(summary.expired).toBe(false);
     expect(summary.daysLeft).toBeGreaterThan(85);
     expect(summary.daysLeft).toBeLessThanOrEqual(90);
-    // The renewal window this ticket ships: 30 days, so a 90-day certificate is not yet due.
+
     expect(summary.daysLeft).toBeGreaterThan(30);
-    // Replayed a year on, the same bytes read as expired rather than as "fine".
+
     const later = summarizeCert(readFileSync(certPath, "utf8"), new Date(Date.now() + 365 * 86_400_000));
     expect(later.expired).toBe(true);
     expect(later.daysLeft).toBeLessThan(0);

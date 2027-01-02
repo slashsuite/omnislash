@@ -1,26 +1,26 @@
-// OS-145: which model runs every use, in ONE server setting, `model_routes`.
-//
-// A route is a named use of a model (`builder.medium`, `reviewer`, `role.architect`, `sweep.first`,
-// `job.<name>`, ...). Each route is a fallback CHAIN of models tried in order (a credit or quota error moves to
-// the next entry) and an optional effort. Routes are grouped into profiles (one per account), and the setting
-// names the profile in force for everyone:
-//
-//   {"active": "claude", "fallback": ["antigravity"],
-//    "profiles": {"claude": {"routes": {"builder.medium": {"chain": ["claude-opus-5-5"], "effort": "high"}},
-//                            "review": {"readers": {...}, "tiers": {...}}}}}
-//
-// Each route resolves in three layers, the first that names it winning:
-//   1. local:   this machine's `~/.config/ob/models.jsonc` (its `routes`, or the old `builder` / `reviewer`
-//               keys, where `checker` still reads as `reviewer` since OS-243);
-//   2. server:  the `model_routes` setting;
-//   3. default: what ob ran before OS-145 (the `spinoff_tier_models` setting over the built-in tiers, Haiku for the
-//               reviewer, the builder.complex model for role threads, Haiku/Opus for the sweep).
-// The review readers resolve the same way: the profile's `review` here, else the old `review_readers` key (read,
-// never written), else Opus (no fallback, OS-256), with the local file's `review` legs laid over the result.
-//
-// This module is PURE apart from the small cache below. It imports only models-file and review-readers, so the
-// dashboard server and standalone scripts can load it cheaply. Reads and writes go through a `ConfigIO` the
-// caller supplies (the store locally, the API client in API mode).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -131,7 +131,7 @@ function validateModelRoutes(v: unknown): ModelRoutes {
     for (const [raw, spec] of Object.entries(rawRoutes)) {
       const route = canonicalRoute(raw);
       if (!isRouteName(route)) throw new ModelRoutesError(`model_routes profile '${name}': ${routeNameRejection(raw)}`);
-      // OS-243: the new name beats its old alias when a profile stores both.
+
       if (route !== raw && Object.hasOwn(rawRoutes, route)) continue;
       try {
         routes[route] = checkRouteSpec(`model_routes profile '${name}'.routes.${raw}`, spec);
@@ -168,7 +168,7 @@ export function parseModelRoutes(raw: string | null | undefined): ModelRoutes {
   return validateModelRoutes(parsed);
 }
 
-// --- resolution ----------------------------------------------------------------------------------------------
+
 
 /** Everything a resolution reads. Built by `loadRouteInputs`, or by a test. */
 export interface RouteInputs {
@@ -234,11 +234,11 @@ function localSpec(file: ModelsFile | null, profile: string | null, route: strin
   return null;
 }
 
-// --- OS-177: builder ranges ----------------------------------------------------------------------------------
-// The builder routes are a SET of complexity ranges covering 1-10 (`builder.1-3`, `builder.4-6`, ...). A layer
-// names them either in the range form, which replaces the whole set, or in the old tier form
-// (`builder.simple|medium|complex`, the file's `builder` keys), which sets just the tier's band (1-3, 4-6, 7-10)
-// and keeps the rest, as it always did. The default layer is `spinoff_tier_models` over the built-in tiers, as bands.
+
+
+
+
+
 
 /** One band of a profile's builder set: its range, its chain and effort, and the layer it came from. */
 export interface BuilderBand extends ComplexityRange, RouteSpec {
@@ -258,7 +258,7 @@ function builderLayerOf(routes: Record<string, RouteSpec>, oldBuilder: Partial<R
     const range = builderRangeOf(route);
     if (range) layer.ranges.push({ ...range, spec });
     const tier = builderTierOf(route);
-    if (tier) layer.tiers[tier] = spec; // a `routes` entry beats the old `builder` key, as it always did
+    if (tier) layer.tiers[tier] = spec;
   }
   return layer;
 }
@@ -380,8 +380,8 @@ export function resolveRouteIn(inputs: RouteInputs, name: string, profile: strin
   if (server) return spec(route, profile, server, "server");
   if (route === "reviewer") return { route, profile, chain: [DEFAULT_REVIEWER], source: "default" };
   if (route.startsWith("role.")) {
-    // Today's behaviour: a role thread opens on builder.complex when a profile names it, else Opus on Claude.
-    // The `spinoff_tier_models` setting never reached role threads, so the default layer's builder.complex does not either.
+
+
     const complex = bandRoute("builder.complex", profile, builderBandAt(inputs, ROLE_COMPLEXITY, profile));
     if (complex.source === "default") return { route, profile, chain: [DEFAULT_ROLE_MODEL], source: "default" };
     const seen = new Set<string>();
@@ -469,7 +469,7 @@ export function routeMoveNote(route: string, from: string, to: string, reason = 
   return `route ${route}: ${from} -> ${to} (${reason})`;
 }
 
-// --- review readers ------------------------------------------------------------------------------------------
+
 
 export interface ResolvedReview {
   profile: string | null;
@@ -513,7 +513,7 @@ export function droppedReaderWarnings(r: ResolvedReview, filePath: string | null
   });
 }
 
-// --- writes (all go to model_routes; each returns the new, validated value) ---------------------------------
+
 
 /** The profile a write lands on: `--profile`, else the active one, else `default`. Pure. */
 export function writeProfile(inputs: RouteInputs, named?: string): string {
@@ -524,8 +524,8 @@ export function writeProfile(inputs: RouteInputs, named?: string): string {
 function withProfile(v: ModelRoutes, profile: string, patch: (p: RoutesProfile) => RoutesProfile): ModelRoutes {
   const current = v.profiles[profile] ?? { routes: {} };
   const next: ModelRoutes = { ...v, profiles: { ...v.profiles, [profile]: patch(current) } };
-  // A write with no profile named, on a fresh setting, lands on `default` and makes it active, so it takes effect.
-  // A profile named on purpose (`--profile`) is only made ready: `ob models use` puts it live.
+
+
   if (next.active === null && profile === DEFAULT_PROFILE) next.active = profile;
   return validateModelRoutes(next);
 }
@@ -776,7 +776,7 @@ export function setReaderTier(current: ReviewReaders, tier: string, legs: string
   return setReaderRange(current, rangeText(TIER_BANDS[tier as SpinoffTier]), legs);
 }
 
-// --- loading -------------------------------------------------------------------------------------------------
+
 
 export interface ServerRoutes {
   server: ModelRoutes;
@@ -806,9 +806,9 @@ function storedRouteName(route: string): string {
 
 export async function saveModelRoutes(io: ConfigIO, v: ModelRoutes): Promise<ModelRoutes> {
   const clean = validateModelRoutes(v);
-  // A profile's review is written in the form older readers still parse where it can be (storedReviewReaders),
-  // and each route under its old alias (OS-243: `reviewer` as `checker`) for one release, so older clients can
-  // still read legacy specs. Per-model efforts require a client that understands the new field.
+
+
+
   const profiles = Object.fromEntries(
     Object.entries(clean.profiles).map(([name, p]) => {
       const routes = Object.fromEntries(Object.entries(p.routes).map(([route, s]) => [storedRouteName(route), s]));
@@ -819,9 +819,9 @@ export async function saveModelRoutes(io: ConfigIO, v: ModelRoutes): Promise<Mod
   return clean;
 }
 
-// --- the cache (sync readers: pacing) -----------------------------------------------------------------------
-// Pacing (`ob next`, `ob usage`, a role brief) is synchronous and must never wait on the network, so it reads the
-// last `model_routes` this machine saw, kept beside the models file. Every successful server read refreshes it.
+
+
+
 
 function routesCachePath(env: Record<string, string | undefined> = process.env): string {
   return join(dirname(modelsFilePath(env)), "model-routes-cache.json");
@@ -835,7 +835,7 @@ export function writeRoutesCache(sr: ServerRoutes, env: Record<string, string | 
     writeFileSync(tmp, JSON.stringify({ model_routes: sr.raw, tier_models: sr.tierModels, at: new Date().toISOString() }) + "\n");
     renameSync(tmp, path);
   } catch {
-    // a cache: a write that fails only means the next sync read is staler
+
   }
 }
 

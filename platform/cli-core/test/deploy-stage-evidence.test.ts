@@ -177,7 +177,7 @@ for (const [name, args, destination] of refusals) {
       writeFileSync(join(dest, "SHA256SUMS"), "existing");
     }
 
-    // spawnSync throws on launch failure and returns a null exit code on signal.
+
     expect(stage(args({ parent, dest, shared, sentinel, link }))).toBe(1);
     if (destination === "linked") {
       expect(lstatSync(dest).isSymbolicLink()).toBe(true);

@@ -1,6 +1,6 @@
-// `ob role next <team> <role>`: a role's planned next steps, stored, listed and closed through the CLI twice: locally
-// against a throwaway SQLite store, and over the API, where the CLI's requests go through `createObApi` on a real
-// Postgres store (a local cluster, no network). The step line and the wake message are tested pure.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -83,7 +83,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
         [1, "check the deploy", "APP-12", run.id, []],
         [2, "write the release note", null, run.id, []],
       ]);
-      // Another role's list is its own.
+
       expect(await ok(h, ["role", "next", "t", "sentinel"])).toBe("t sentinel: no open steps");
     },
   ],
@@ -98,7 +98,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       }
       expect(await openRoleSteps(h.store, "t", "sentinel")).toHaveLength(1);
       expect((await h.run(["role", "next", "t", "sentinel", "add", "x".repeat(300)])).code).toBe(0);
-      // The tick could never send a step to a muse with no thread bound, so it is refused, and nothing is stored.
+
       const muse = await h.run(["role", "next", "t", "muse", "add", "draft the idea"]);
       expect(muse.code).toBe(1);
       expect(muse.err).toContain("team 't' has no muse bound");

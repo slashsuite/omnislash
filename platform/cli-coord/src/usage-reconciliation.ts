@@ -63,7 +63,7 @@ function summarize(rows: readonly Sample[], selected: (row: Sample) => boolean) 
 }
 
 function reduce(rows: UsageObservation[], selected: (row: Sample) => boolean) {
-  // Conflict detection and checked subtotals must see even the out-of-day mirrors.
+
   const { requests, conflicts, invalidObservationCount } = reduceUsageRequests(rows);
   return {
     diagnostics: { conflictingKeys: conflicts.length, invalidObservationCount },
@@ -151,7 +151,7 @@ export function reconcileUsageDay(input: {
   const machines = [...hosts.keys()].sort().map(machineId => {
     const { keyed, residual, control } = hosts.get(machineId)!;
     const { diagnostics, groups } = reduce(keyed, selected);
-    summarize(residual, () => true); // Check input-wide residual subtotals before day selection too.
+    summarize(residual, () => true);
     const rows = machineRows(day, control, groups, summarize(residual, selected));
     return {
       machineId, missingControl: !control, sourcesComplete: control?.sourcesComplete ?? null,

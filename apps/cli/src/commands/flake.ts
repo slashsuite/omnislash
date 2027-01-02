@@ -1,6 +1,6 @@
-// `ob flake`: machine holds for flake work. The subcommands, the flags and every printed line live HERE, once; the
-// local command and the API client differ only in the backend they pass (the store, or HTTP). The rules are
-// `../flake-hold.ts`.
+
+
+
 import { hostname, userInfo } from "node:os";
 import type { Ctx } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
@@ -32,7 +32,7 @@ function setter(): string {
   try {
     user = userInfo().username;
   } catch {
-    // A user with no passwd entry still sets the hold.
+
   }
   return `${user}@${hostname()}`;
 }

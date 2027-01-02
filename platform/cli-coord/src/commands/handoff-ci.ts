@@ -75,7 +75,7 @@ export function normaliseCheck(raw: unknown): CiCheck {
   const r = (raw ?? {}) as Record<string, unknown>;
   const str = (v: unknown): string => (typeof v === "string" ? v : "");
   if (str(r.__typename) === "StatusContext" || (r.context !== undefined && r.name === undefined)) {
-    // A commit status: `state` is SUCCESS | PENDING | FAILURE | ERROR | EXPECTED.
+
     const state = str(r.state).toLowerCase();
     return {
       name: str(r.context) || "(unnamed status)",
@@ -84,7 +84,7 @@ export function normaliseCheck(raw: unknown): CiCheck {
       url: str(r.targetUrl) || null,
     };
   }
-  // A check run: `status` is QUEUED | IN_PROGRESS | COMPLETED (and others), `conclusion` is set once COMPLETED.
+
   const status = str(r.status).toLowerCase();
   const conclusion = str(r.conclusion).toLowerCase();
   const name = str(r.name) || "(unnamed check)";
@@ -106,7 +106,7 @@ export function repoRunsCiOnPullRequests(worktree: string): boolean {
   if (!existsSync(dir)) return false;
   for (const f of readdirSync(dir).filter((f) => /\.ya?ml$/i.test(f))) {
     const doc = Bun.YAML.parse(readFileSync(join(dir, f), "utf8")) as Record<string, unknown> | null;
-    // YAML 1.1 reads a bare `on` as true; Bun keeps the string, but accept both.
+
     const on = doc?.on ?? doc?.["true"];
     for (const event of ["pull_request", "pull_request_target"]) {
       if (typeof on === "string" ? on === event : Array.isArray(on) ? on.includes(event) : on && typeof on === "object" && event in on) return true;
@@ -119,8 +119,8 @@ const short = (sha: string): string => sha.slice(0, 7);
 
 /** The `ci:` line for a green PR: `ci: gate pass, ui-review pass on abc1234`. Pure. */
 export function ciLine(checks: readonly CiCheck[], headSha: string): string {
-  // A colon in a check name is dropped so the segment can never read as another `label:` (the readying note's
-  // review line is found by a `review:` label in the same one-line note).
+
+
   return `ci: ${checks.map((c) => `${c.name.replace(/\s*:\s*/g, " ")} ${c.detail === "success" ? "pass" : c.detail}`).join(", ")} on ${short(headSha)}`;
 }
 
@@ -152,8 +152,8 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
   const why = input.unchecked?.replace(/\s+/g, " ").trim();
   if (input.unchecked !== undefined && input.unchecked !== null) {
     if (!why) throw fail("--ci-unchecked needs a reason: --ci-unchecked '<why CI cannot be read or waited for>'");
-    // `;` and `:` would let the reason read as another segment or label of the one-line readying note (a forged
-    // `skeptical-review: ...`), so they are flattened.
+
+
     return { kind: "unchecked", line: `ci: UNCHECKED (--ci-unchecked: ${why.replace(/;/g, ",").replace(/\s*:\s*/g, " ")})` };
   }
   const cannot = (reason: string): Error =>
@@ -171,7 +171,7 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
   );
   const r = list();
   if (!r.ok) {
-    // Only a successful, empty list proves there is no open PR; any gh failure is a failed read.
+
     throw cannot(`gh pr list failed (${(r.err ?? "").trim().split("\n")[0] || "no output"})`);
   }
   let prs: Array<{ number?: number; url?: string; headRefOid?: string; baseRefName?: string; mergeable?: string; statusCheckRollup?: unknown }>;
@@ -184,12 +184,12 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
     throw cannot("gh pr list printed something that is not a JSON list of PRs");
   }
   if (prs.length === 0) return noPr(input, fail, cannot);
-  // `gh pr list --head` matches by branch name, so more than one open PR can come back: every one must pass.
+
   const results = prs.map((pr) => checkPr(pr, input, fail, cannot, () => {
     const fresh = list();
     return fresh.ok ? JSON.parse(fresh.out ?? "") : null;
   }));
-  // One PR reports its own line; several report each, so the trail never names just the first.
+
   const urls = [...new Set(prs.map((pr) => pr.url).filter(isHandoffPrUrl))];
   const links = urls.length ? { pr_urls: urls } : {};
   if (results.length === 1) return { ...results[0]!, ...links };
@@ -237,10 +237,10 @@ function checkPr(
   if (pr.mergeable === "CONFLICTING") {
     throw fail(`PR #${n} conflicts with ${pr.baseRefName}. Verify the conflict against the fetched target and resolve it before handoff.`);
   }
-  // `gh` prints `[]` for a PR with no checks; a missing or non-list field is an unreadable answer, never "no CI".
+
   if (!Array.isArray(pr.statusCheckRollup)) throw cannot(`PR #${n} came back with no statusCheckRollup list`);
   const all = pr.statusCheckRollup.map(normaliseCheck);
-  // OB-2544: a pending PixelSlash status is a human review the architect owes, not CI still running.
+
   const owedChecks = all.filter((c) => c.state === "pending" && isPixelSlashCheck(c.name));
   const owed = owedChecks.map((c) => pixelSlashOwedLine(c, pr.url));
   const rollup = all.filter((c) => !owedChecks.includes(c));

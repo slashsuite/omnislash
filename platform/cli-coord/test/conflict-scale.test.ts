@@ -41,7 +41,7 @@ test("250 synthetic heads reuse pair and landing results until reconciliation", 
     const start = performance.now();
     const check = await findBranchConflicts(rows, { sh, repoPath: () => repo, nowMs: () => now });
     const elapsedMs = performance.now() - start;
-    // Count the oracle separately so its exhaustive calls never enter the measurement.
+
     const measured = calls;
     calls = {};
     const oracle = await findBranchConflicts(rows, { repoPath: () => repo, sh: (cmd, ...args) =>

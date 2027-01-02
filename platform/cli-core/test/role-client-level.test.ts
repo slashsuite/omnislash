@@ -1,5 +1,5 @@
-// A role-run write from a client older than the server's role rules is refused, so an old machine cannot end a run it
-// cannot see. Fresh SQLite files, the API in process.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { eq } from "drizzle-orm";

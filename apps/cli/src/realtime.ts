@@ -38,39 +38,39 @@ type WhatsappFeedItem = WhatsappChatItem;
 
 const WHATSAPP_FEED_LIMIT = 50;
 
-// Realtime layer (083). A Bun WebSocket sidecar the app's own Bun server mounts at REALTIME_WS_PATH
-// (358), deliberately NOT wired into the TanStack/Vite server (avoids its bleeding-edge build coupling;
-// pure Bun). OS-214 retired the standalone second-port listener. Push granularity = whole snapshot.
-//
-// CHANGE DETECTION, and why it changed (337). It used to be fs.watch on the database FILE: the DB is
-// written out-of-process (CLI + daemon), and watching the file caught every writer with zero
-// writer-side changes. Postgres has no such file. The failure that would have caused is the worst
-// shape available -- fs.watch on a path nothing writes never fires and never errors, so the dashboard
-// would have kept serving, kept its socket open, and silently stopped live-updating. Nobody would have
-// filed that as a bug for weeks; they would have refreshed the page.
-//
-// So detection is now a POLL that pushes only when the snapshot actually differs. It costs one snapshot
-// read per interval and only while a client is connected, and it is engine-independent by construction
-// rather than by having a second branch that could rot. LISTEN/NOTIFY would be tighter and is the
-// obvious later refinement; it is not what an unattended cutover should depend on.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 export interface Snapshot {
   at: string;
-  // OS-316: no completed_spinoffs. Those are full rows, briefs included, and no dashboard page reads them; `ob status`
-  // and `GET /status` still carry them.
+
+
   status: Omit<StatusSnapshot, "completed_spinoffs">;
   standupDoc: StandupDoc | null;
-  lastStandupAt: string | null; // the since-last-standup boundary (088) — advanced only by "mark posted"
-  spinoffs: LiveSpinoff[]; // (OS-316) in-flight rows only, cut to the fields a page reads: never history, never a brief
+  lastStandupAt: string | null;
+  spinoffs: LiveSpinoff[];
   agents: AgentStatusRow[];
-  whatsapp: WhatsappFeedItem[]; // read-only WhatsApp feed (102) — most-recent ingested messages
-  whatsappStatus: StatusPerson[]; // current Status tray (629) — last 24h, others only; history is on-demand
-  alertCount: number; // (#45) live count of un-acked alerts (computeAlerts − snoozed) — drives the header bell
-  alertCountsByTeam?: Record<string, number>; // un-acked alert counts per team (and OTHER_GROUP)
-  branchAgeMax: number; // (QW6) the stale-branch threshold in days (alert rule 3 — `branch_age_days` setting); drives the PR "stale" chip
-  itemsStamp: string; // (OS-25) the item count and latest updated_at: moves on any item write (an `ob order`, a priority, an add or rm), so a page that lists items re-reads on a push
-  decisionsStamp: string; // (OS-241) the decision count and newest id: moves when a decision is recorded (an `ob spinoff check`), which touches no item
-  schedulesStamp: string; // (OS-312) the scheduled job count, newest job updated_at, newest run id and finished run count: moves on any job write or run, so /schedules re-reads
+  whatsapp: WhatsappFeedItem[];
+  whatsappStatus: StatusPerson[];
+  alertCount: number;
+  alertCountsByTeam?: Record<string, number>;
+  branchAgeMax: number;
+  itemsStamp: string;
+  decisionsStamp: string;
+  schedulesStamp: string;
 }
 
 /** What the sidecar pushes: a team server's snapshot carries no WhatsApp feed and no Status tray. */
@@ -107,8 +107,8 @@ export async function snapshotFrom(store: Store, fetchIssues?: IssueFetcher): Pr
     limit: WHATSAPP_FEED_LIMIT,
   });
   const whatsappStatus = (await statusTray(store)).people;
-  // (#45) The un-acked alert count rides the snapshot so the header bell updates live over the WS —
-  // both computeAlerts + filterSnoozed are read-only.
+
+
   const activeAlerts = await filterSnoozed(
     store,
     await computeAlerts(store, { focusProject: await getFocusProject(store) }),
@@ -121,7 +121,7 @@ export async function snapshotFrom(store: Store, fetchIssues?: IssueFetcher): Pr
   return {
     at: nowIso(),
     status,
-    standupDoc: doc ? { ...doc, effective_md: effectiveText(doc) } : null, // the stored standup for the editable surface (088)
+    standupDoc: doc ? { ...doc, effective_md: effectiveText(doc) } : null,
     lastStandupAt: await lastStandupAt(store),
     spinoffs: await listLiveSpinoffs(store),
     agents: status.agents,
@@ -129,16 +129,16 @@ export async function snapshotFrom(store: Store, fetchIssues?: IssueFetcher): Pr
     whatsappStatus,
     alertCount,
     alertCountsByTeam,
-    branchAgeMax: await settingNumFor(store, "branch_age_days"), // (QW6) same threshold alert rule 3 uses (default 3)
+    branchAgeMax: await settingNumFor(store, "branch_age_days"),
     itemsStamp: await itemsStamp(store),
     decisionsStamp: await decisionsStamp(store),
     schedulesStamp: await schedulesStamp(store),
   };
 }
 
-// ── Sidecar HTTP helpers ─────────────────────────────────────────────────────────────────────────
-// The WhatsApp media routes below share the ob-side Bun.serve with the realtime WS sidecar: CORS-open +
-// LAN-only, with OPTIONS preflight handling. WS behaviour is untouched: the upgrade stays on its own path.
+
+
+
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -153,20 +153,20 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-// ── WhatsApp media + avatar + thread endpoints (158 voice notes + 162 images + 163 avatars + 168 thread + 629 status) ─
-// Shares this ob-side Bun.serve (CORS-open/LAN posture). On a team server every one of them, the OPTIONS preflight
-// included, is a 403 with no CORS headers: the WhatsApp data is the owner's. Routes:
-//   GET  /api/whatsapp/media?chat_jid=&id=   → streams a message's image/audio/video bytes (for <img>/<audio>/<video>).
-//   GET  /api/whatsapp/avatar?jid=           → streams a chat/group profile picture (163); 404 → initials.
-//   POST /api/whatsapp/transcribe {chat_jid,id} → on-demand voice-note STT; stores + returns the transcript.
-//   GET  /api/whatsapp/thread?chat_jid=&limit=&before= → a per-chat thread page (168); `before` pages
-//        UPWARD (193), each request returning the next older batch + a `hasMore` flag, capped at 15/page.
-//   GET  /api/whatsapp/status?limit=&before= → current Status tray, or a history page when `before` is set (629).
-// The bridge bearer token NEVER reaches the browser — fetchWhatsappMedia/fetchWhatsappAvatar read it
-// server-side and send it only to the loopback bridge. media + avatar + thread only READ (avatars are
-// additionally disk-cached with a long TTL); transcribe writes the transcript. Non-whatsapp paths return null so the caller
-// falls through. The thread is on-demand (keyed by chat_jid) so the WS snapshot never carries every
-// chat's history — only the chat-list (latest-per-chat) rides the snapshot.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Hard cap on messages a thread page returns (here and on the ob API) — never load the whole history at once (168). */
 export const WHATSAPP_THREAD_CAP = 15;
@@ -188,7 +188,7 @@ export async function handleWhatsappRequest(
   const url = new URL(req.url);
   if (!url.pathname.startsWith("/api/whatsapp/")) return null;
 
-  // The whatsapp modules read and write through a Store (337), so this route needs nothing else.
+
   const store = opts.store ?? (await getStore());
   if (await isTeamServer(store)) {
     return new Response(JSON.stringify({ error: "the WhatsApp routes are closed on a team server" }), {
@@ -227,7 +227,7 @@ export async function handleWhatsappRequest(
       if (!jid) return json({ error: "jid query param is required" }, 400);
       try {
         const avatar = await fetchWhatsappAvatar(store, { jid });
-        if (!avatar) return json({ error: "no avatar" }, 404); // no picture → client shows initials
+        if (!avatar) return json({ error: "no avatar" }, 404);
         return new Response(avatar.bytes as Uint8Array<ArrayBuffer>, {
           status: 200,
           headers: {
@@ -256,10 +256,10 @@ export async function handleWhatsappRequest(
       const chatJid = url.searchParams.get("chat_jid");
       if (!chatJid) return json({ error: "chat_jid query param is required" }, 400);
       const raw = Number(url.searchParams.get("limit"));
-      // Clamp to [1, 15] server-side (168): a caller can never pull the whole PAGE at once.
+
       const limit =
         Number.isFinite(raw) && raw > 0 ? Math.min(raw, WHATSAPP_THREAD_CAP) : WHATSAPP_THREAD_DEFAULT;
-      // 193: `before` cursor pages upward — each request returns the next older batch + a hasMore flag.
+
       const before = url.searchParams.get("before") || undefined;
       return json(await threadPageForChat(store, chatJid, { limit, ...(before !== undefined && { before }) }));
     }
@@ -362,15 +362,15 @@ export function createSidecar(
     typeof opts.store === "function" ? opts.store() : (opts.store ?? (await getStore()));
   const pollMs = opts.pollMs ?? opts.debounceMs ?? REALTIME_POLL_MS;
   const clients = new Set<ServerWebSocket<unknown>>();
-  // The last snapshot a BROADCAST pushed, so an unchanged database costs one read and no traffic. It is
-  // the shared baseline every connected client is assumed to have caught up to, so only a broadcast
-  // moves it (OB-1944). A connect that moved it would hide the change it just read from every client
-  // that was already there.
+
+
+
+
   let lastPushed: PushedSnapshot | null = null;
 
-  // OB-1944: reads run one at a time. An interval tick, `poll()` and a connect each start a read, and a
-  // slow read that began first could otherwise finish last and push an older snapshot after a newer one.
-  // `tail` is the end of the queue, or null when nothing is running.
+
+
+
   let tail: Promise<void> | null = null;
   const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = (tail ?? Promise.resolve()).then(fn);
@@ -391,9 +391,9 @@ export function createSidecar(
   const send = (ws: ServerWebSocket<unknown>) =>
     enqueue(async () => {
       const data = await read();
-      // The new client gets its own fresh snapshot. The shared baseline is seeded only when there is
-      // none (the first client after idle), so an idle dashboard stays quiet; otherwise it is left alone
-      // and the next broadcast may resend this snapshot to the new client, which is harmless.
+
+
+
       if (lastPushed === null) lastPushed = data;
       ws.send(JSON.stringify({ type: "snapshot", data }));
     });
@@ -409,25 +409,25 @@ export function createSidecar(
       return true;
     });
 
-  // A read that throws (the database briefly unreachable mid-migration, say) must not kill the poll:
-  // the sidecar is supervised as a KeepAlive job, so a thrown timer callback would take the dashboard
-  // down with it for a transient the next tick would have survived.
-  // A tick that finds a read still running is skipped: the running one is already fetching fresher state.
+
+
+
+
   const timer = setInterval(() => {
     if (tail === null) void broadcast().catch(() => {});
   }, pollMs);
-  // Nothing here should hold the process open on its own account: `ob web` exits when its child does.
+
   timer.unref?.();
 
   return {
     async fetch(req, upgrade) {
       const path = new URL(req.url).pathname;
-      // The socket first, matched by path.
+
       if (path === REALTIME_WS_PATH) {
-        if (upgrade(req)) return undefined; // 101 switching protocols
+        if (upgrade(req)) return undefined;
         return new Response("omnislash realtime\n");
       }
-      // WhatsApp media (158/162) HTTP endpoints.
+
       const whatsapp = await handleWhatsappRequest(req, { store: await storeFor() });
       if (whatsapp) return whatsapp;
       return null;
@@ -435,14 +435,14 @@ export function createSidecar(
     websocket: {
       open(ws) {
         clients.add(ws);
-        void send(ws).catch(() => {}); // initial state — the client renders from its SSR snapshot, then live-patches
+        void send(ws).catch(() => {});
       },
       close(ws) {
         clients.delete(ws);
-        // Nobody left to have caught up: the next first client seeds a fresh baseline.
+
         if (clients.size === 0) lastPushed = null;
       },
-      message() {}, // read-only: clients don't send commands (yet)
+      message() {},
     },
     clientCount: () => clients.size,
     /** Re-read now rather than at the next tick. The seam a test drives instead of sleeping. */

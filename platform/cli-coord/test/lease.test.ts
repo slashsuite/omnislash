@@ -16,9 +16,9 @@ import { getAgent, listAgents, registerAgent } from "../src/agent.ts";
 import { renderPlist } from "../src/commands/coord.ts";
 import { ApiError } from "../../../apps/cli/src/api/client.ts";
 
-// Open the DB directly rather than via test/helpers.ts: helpers imports cli.ts,
-// which imports sibling command modules (report/alerts/audit) still being built
-// in parallel. This test only needs the schema + lease logic.
+
+
+
 function freshDb() {
   return openDb(join(tmpdir(), `ob-test-${randomUUID()}.sqlite`));
 }
@@ -65,8 +65,8 @@ describe("lease acquire/release", () => {
 
   test("an expired lease is reclaimable by another holder", async () => {
     const db = freshDb();
-    const old = new Date(Date.now() - 60_000).toISOString(); // 60s ago
-    insertLease(db, "port:3000", "A", 1, old); // ttl 1s, beaten 60s ago -> expired
+    const old = new Date(Date.now() - 60_000).toISOString();
+    insertLease(db, "port:3000", "A", 1, old);
     expect((await leaseStatus(db))[0]!.expired).toBe(true);
     const r = (await acquireLease(db, "port:3000", "B", 300));
     expect(r.ok).toBe(true);
@@ -94,13 +94,13 @@ describe("lease acquire/release", () => {
     expect((await releaseLease(freshDb(), "port:3000", "A"))).toBe(false);
   });
 
-  // #75: release is symmetric with acquire, and acquire already grants over an expired row to anyone,
-  // so an expired lease protects nothing and tidying one must not need --force (which exists for LIVE
-  // holders only). A live foreign lease is still untouchable without it.
+
+
+
   test("an EXPIRED lease is releasable by anyone; a LIVE foreign one is not", async () => {
     const db = freshDb();
     const old = new Date(Date.now() - 60_000).toISOString();
-    insertLease(db, "port:3000", "A", 1, old); // ttl 1s, beaten 60s ago -> expired
+    insertLease(db, "port:3000", "A", 1, old);
     expect((await releaseLease(db, "port:3000", "B"))).toBe(true);
     expect((await leaseStatus(db))).toHaveLength(0);
 
@@ -112,7 +112,7 @@ describe("lease acquire/release", () => {
   test("heartbeat extends a lease and rejects a non-holder", async () => {
     const db = freshDb();
     const old = new Date(Date.now() - 60_000).toISOString();
-    insertLease(db, "port:3000", "A", 120, old); // beaten 60s ago, ttl 120 -> still live
+    insertLease(db, "port:3000", "A", 120, old);
     expect((await leaseStatus(db))[0]!.expired).toBe(false);
     expect((await heartbeatLease(db, "port:3000", "B"))).toBe(false);
     expect((await heartbeatLease(db, "port:3000", "A"))).toBe(true);

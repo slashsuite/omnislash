@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli } from "./helpers.ts";
 import { addProject } from "./helpers.ts";
 
-// 131 — CLI flag drift resolution.
-//   list  --mine : removed (single-user tracker; the flag was inert).
-//   audit --kind : gone with `ob audit` itself (1121).
+
+
+
 
 describe("list --mine is removed (131)", () => {
   test("--mine is rejected as an unknown flag", async () => {

@@ -15,14 +15,14 @@ import {
 } from "../src/whatsapp/prefs.ts";
 import { suggestReplyGated } from "../src/whatsapp/suggest.ts";
 
-// ── ticket 169: WhatsApp per-chat preferences (hide + AI-disable) ─────────────────────────────────────
-// Prefs are keyed by the CANONICAL chat_jid (164). Tests are hermetic: the bridge + contacts handles are
-// injected in-memory; no real DB / claude process is ever touched.
+
+
+
 
 const JID_ALICE = "27000000003@s.whatsapp.net";
 const JID_CAROL = "27000000005@s.whatsapp.net";
 
-// @lid canonicalization fixtures (mirrors whatsapp.test.ts)
+
 const LID_LOCAL = "142932300542115";
 const TINO_LID = `${LID_LOCAL}@lid`;
 const TINO_PHONE = "27000000011@s.whatsapp.net";
@@ -95,10 +95,10 @@ describe("whatsapp per-chat prefs — setters + getters (169)", () => {
     await setChatHidden(db, JID_ALICE, true);
     expect(await getChatPref(db, JID_ALICE)).toEqual({ hidden: true, ai_disabled: false, favorite: false });
 
-    await setChatAiDisabled(db, JID_ALICE, true); // must not reset hidden
+    await setChatAiDisabled(db, JID_ALICE, true);
     expect(await getChatPref(db, JID_ALICE)).toEqual({ hidden: true, ai_disabled: true, favorite: false });
 
-    await setChatHidden(db, JID_ALICE, false); // must not reset ai_disabled
+    await setChatHidden(db, JID_ALICE, false);
     expect(await getChatPref(db, JID_ALICE)).toEqual({ hidden: false, ai_disabled: true, favorite: false });
 
     await setChatAiDisabled(db, JID_ALICE, false);
@@ -112,10 +112,10 @@ describe("whatsapp per-chat prefs — setters + getters (169)", () => {
     await setChatHidden(db, JID_ALICE, true);
     await setChatAiDisabled(db, JID_ALICE, true);
 
-    await setChatFavorite(db, JID_ALICE, true); // must not reset hidden/ai_disabled
+    await setChatFavorite(db, JID_ALICE, true);
     expect(await getChatPref(db, JID_ALICE)).toEqual({ hidden: true, ai_disabled: true, favorite: true });
 
-    await setChatHidden(db, JID_ALICE, false); // must not reset favorite
+    await setChatHidden(db, JID_ALICE, false);
     expect(await getChatPref(db, JID_ALICE)).toEqual({ hidden: false, ai_disabled: true, favorite: true });
 
     await setChatFavorite(db, JID_ALICE, false);
@@ -127,7 +127,7 @@ describe("whatsapp per-chat prefs — setters + getters (169)", () => {
     const lease = await freshPgStore();
     const db = lease.store;
     await setChatHidden(db, JID_ALICE, true);
-    await setChatAiDisabled(db, JID_CAROL, true); // ai-disabled but NOT hidden
+    await setChatAiDisabled(db, JID_CAROL, true);
     expect(await listHiddenChats(db)).toEqual([JID_ALICE]);
     await lease.release();
   }, PG_BUDGET);
@@ -136,7 +136,7 @@ describe("whatsapp per-chat prefs — setters + getters (169)", () => {
     const lease = await freshPgStore();
     const db = lease.store;
     await setChatFavorite(db, JID_ALICE, true);
-    await setChatHidden(db, JID_CAROL, true); // hidden but NOT favourited
+    await setChatHidden(db, JID_CAROL, true);
     expect(await listFavoriteChats(db)).toEqual([JID_ALICE]);
     await lease.release();
   }, PG_BUDGET);
@@ -146,20 +146,20 @@ describe("whatsapp per-chat prefs — setters + getters (169)", () => {
     const db = lease.store;
     const contacts = fixtureLidContacts([[LID_LOCAL, TINO_PN_LOCAL]]);
 
-    // set via the @lid jid → stored under the canonical phone-jid
-    await setChatHidden(db, TINO_LID, true, { contacts });
-    expect(await listHiddenChats(db)).toEqual([TINO_PHONE]); // canonical key, not the raw @lid
 
-    // read back via EITHER jid → same pref
+    await setChatHidden(db, TINO_LID, true, { contacts });
+    expect(await listHiddenChats(db)).toEqual([TINO_PHONE]);
+
+
     expect((await getChatPref(db, TINO_PHONE, { contacts })).hidden).toBe(true);
     expect((await getChatPref(db, TINO_LID, { contacts })).hidden).toBe(true);
 
-    // set ai-off via the phone-jid → same single row
+
     await setChatAiDisabled(db, TINO_PHONE, true, { contacts });
     expect(await getChatPref(db, TINO_LID, { contacts })).toEqual({ hidden: true, ai_disabled: true, favorite: false });
     expect(
       ((await lease.sql.unsafe("SELECT count(*)::int AS n FROM whatsapp_chat_pref")) as { n: number }[])[0]!.n,
-    ).toBe(1); // ONE row, not two
+    ).toBe(1);
     contacts.close();
     await lease.release();
   });
@@ -175,14 +175,14 @@ describe("whatsapp latestPerChat honours prefs (169)", () => {
     await setChatHidden(db, JID_ALICE, true);
     await setChatAiDisabled(db, JID_CAROL, true);
 
-    // default: Alice is hidden → only Carol shows
+
     const visible = await latestPerChat(db);
     expect(visible.map((c) => c.chat_jid)).toEqual([JID_CAROL]);
     const carol = visible[0]!;
     expect(carol.hidden).toBe(false);
-    expect(carol.ai_disabled).toBe(true); // ai-disabled but still visible
+    expect(carol.ai_disabled).toBe(true);
 
-    // includeHidden: both show, Alice carries hidden: true
+
     const all = await latestPerChat(db, { includeHidden: true });
     const byJid = new Map(all.map((c) => [c.chat_jid, c]));
     expect(byJid.size).toBe(2);
@@ -219,7 +219,7 @@ describe("whatsapp latestPerChat honours prefs (169)", () => {
     ];
     await syncWhatsapp(db, { bridge: bridgeWith(chats, msgs) });
 
-    // Alice is the newest chat; hide her. With limit 1, the visible page must still be Carol (not empty).
+
     await setChatHidden(db, JID_ALICE, true);
     const page = await latestPerChat(db, { limit: 1 });
     expect(page.map((c) => c.chat_jid)).toEqual([JID_CAROL]);
@@ -242,7 +242,7 @@ describe("suggestReplyGated — server-side AI gate (169)", () => {
       },
     });
     expect(res).toEqual({ draft: "", aiDisabled: true });
-    expect(ran).toBe(false); // the runner (claude) was never invoked
+    expect(ran).toBe(false);
     await lease.release();
   }, PG_BUDGET);
 

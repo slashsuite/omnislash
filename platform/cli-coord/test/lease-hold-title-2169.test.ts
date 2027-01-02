@@ -16,8 +16,8 @@ import { runUnderLease, type LeaseRunIo } from "../src/lease-run.ts";
 import { T3_THREAD_ENV } from "../src/lease-wait-title.ts";
 import { NEEDS_YOU_MARKER } from "../src/spinoff-state-reason.ts";
 
-// OB-2169: a thread whose `ob lease run` holds the lease wears `🔒<label>` from the grant until the release, beside
-// any other lease's marker (one per resource), and gets its own title back however the run ends.
+
+
 
 const TITLE = "OB-2169 · A thread holding a lease says so in its title";
 const WAITING = `⏳🌐 · ${TITLE}`;
@@ -68,7 +68,7 @@ const temps: string[] = [];
 beforeEach(() => {
   process.env[T3_THREAD_ENV] = "th-1";
   delete process.env.OB_LEASE_RUN_HELD;
-  // The signal tests need the child in this process's hands, not a user service.
+
   process.env.OB_LEASE_RUN_ESCAPE = "0";
 });
 
@@ -186,8 +186,8 @@ describe("titleWithLeaseMarker (OB-2169)", () => {
 
 describe("syncLeaseTitle re-reads after it renames (OB-2169)", () => {
   test("two interleaved syncs on one thread both end up in the title", async () => {
-    // A reads, B reads, B renames, A renames (A's rename carries the title it read, so it drops B's marker).
-    // The first two reads, and the first two renames, each wait for their pair; after that, calls go straight through.
+
+
     const state = { title: TITLE };
     const barrier = <T,>(n: number) => {
       const waiting: Array<{ value: T; go: () => void }> = [];
@@ -217,7 +217,7 @@ describe("syncLeaseTitle re-reads after it renames (OB-2169)", () => {
           return;
         }
         await renamePair(t, (all) => {
-          // B (the port marker) lands first, then A.
+
           for (const x of [...all.filter((x) => x.includes("🔌")), ...all.filter((x) => !x.includes("🔌"))]) state.title = x;
         });
       },
@@ -228,7 +228,7 @@ describe("syncLeaseTitle re-reads after it renames (OB-2169)", () => {
     ]);
     expect(a.error).toBeNull();
     expect(b.error).toBeNull();
-    // Without the re-read, A's rename would have left `🔒🌐 · <title>`.
+
     expect(renames).toBe(3);
     expect(state.title).toBe(`🔒🔌x 🔒🌐 · ${TITLE}`);
   });
@@ -280,7 +280,7 @@ describe("lease run marks its thread 🔒 while it holds the lease (OB-2169)", (
     await until(() => t3.state.title === HELD && cmd.started());
     expect(t3.state.title).toBe(HELD);
     process.emit("SIGINT", "SIGINT");
-    // On a terminal ob leaves Ctrl-C to the process group, so the command is stopped here, not by the signal.
+
     cmd.stop();
     expect(await pending).toBe(130);
     expect(t3.state.title).toBe(TITLE);
@@ -294,7 +294,7 @@ describe("lease run marks its thread 🔒 while it holds the lease (OB-2169)", (
     const outer = stoppable(0);
     const pending = run(io(0, events), outer.command);
     await until(() => t3.state.title === HELD && outer.started());
-    // As the outer run's command would: OB_LEASE_RUN_HELD names the outer resource.
+
     process.env.OB_LEASE_RUN_HELD = "cpu:browser";
     const inner = stoppable(4);
     const innerRun = run(io(0, events), inner.command, [], "port:x");
@@ -311,7 +311,7 @@ describe("lease run marks its thread 🔒 while it holds the lease (OB-2169)", (
 
 
   test("a slow hold mark on a command that ends at once still leaves the original title", async () => {
-    // Each rename takes 3 s: the hold mark and the restore together outlast one 5 s bound.
+
     const events: Event[] = [];
     const t3 = fakeT3(events);
     const slow = t3.seam.rename.bind(t3.seam);

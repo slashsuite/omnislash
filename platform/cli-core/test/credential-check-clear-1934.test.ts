@@ -26,10 +26,10 @@ import { runGoogleAuth, type Loopback } from "../../cli-sources/src/commands/goo
 import type { Ctx, Flags } from "../../../apps/cli/src/ctx.ts";
 import { jobRunRows } from "../../../apps/cli/src/jobs.ts";
 
-// OB-1934. A person who replaces or removes a credential has made the last live-check verdict stale. A
-// failed `gh` or `google` verdict kept alert rule 11 firing after the fix until someone ran `ob creds
-// check`, and a removed credential kept an old ok on the tokens page. Every write that is a person's act
-// now drops the `credential_check` row; the google token refresh (not a person) keeps it.
+
+
+
+
 
 const KEY = inMemoryMasterKey();
 const NOW = "2026-11-12T12:00:00.000Z";
@@ -245,7 +245,7 @@ describe("ob google auth clears the google check; the token refresh does not (OB
 
 describe("a --json run that prints nothing is recorded as failed (OB-1934)", () => {
   test("the job row says failed with an error naming the missing output, and the exit is 1", async () => {
-    // `ob creds check --all` is a declared job. Swap its handler for one that prints nothing.
+
     const real = HANDLERS["creds"]!;
     HANDLERS["creds"] = () => {};
     const dbPath = freshDbPath();

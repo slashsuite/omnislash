@@ -1,6 +1,6 @@
-// OB-1935: the hosted OAuth state store prunes expired records before live ones, shares burns across
-// processes through the state file under a flock, refuses an expired state without burning it, and fails
-// closed (busy) when the file cannot be locked, read or saved. The expired-retry case is in google-hosted-1305.
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ describe("prune order under cap pressure (OB-1935)", () => {
   test("255 expired plus a few live: no live state is dropped, even one written before the expired ones", () => {
     const states = createGoogleStateStore(STATE_TTL_MS);
     const later = T0 + STATE_TTL_MS + 1;
-    // Insertion order is not issue order (another process, or a clock behind): the old prune dropped this.
+
     const live = [states.mint(URI, later)];
     for (let i = 0; i < 255; i++) states.mint(URI, T0);
     for (let i = 0; i < 10; i++) live.push(states.mint(URI, later));
@@ -62,7 +62,7 @@ describe("the file store (OB-1935)", () => {
     expect(locked.burn(s, T0 + 1)).toEqual({ ok: false, reason: "busy" });
     expect(() => locked.mint(URI, T0 + 1)).toThrow(GoogleStateBusyError);
     expect(() => locked.mint(URI, T0 + 1)).toThrow(stateRefusalSentence("busy"));
-    // Still unburned: the real store burns it.
+
     expect(store.burn(s, T0 + 2).ok).toBe(true);
   });
 
@@ -99,7 +99,7 @@ describe("the file store (OB-1935)", () => {
   test("a save that fails: burn is busy and does not report ok", () => {
     const store = createGoogleStateStore(STATE_TTL_MS, file);
     const s = store.mint(URI, T0);
-    // A directory where the tmp file must go makes the write fail.
+
     mkdirSync(file + ".tmp");
     expect(store.burn(s, T0 + 1)).toEqual({ ok: false, reason: "busy" });
     expect(() => store.mint(URI, T0 + 1)).toThrow(GoogleStateBusyError);

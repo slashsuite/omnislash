@@ -1,10 +1,10 @@
-// ob 1305 -- the HOSTED Google OAuth half: a browser-reachable authorize + callback on the API host, so a
-// phone can finish a re-auth that the loopback flow cannot.
-//
-// The two browser routes are the API's ONLY unauthenticated ones, so the assertions here are mostly
-// NEGATIVE: the state is the whole guard, the code must never appear in a response or an error, and a
-// state that is absent, unknown, replayed or expired must fail CLOSED with a name. The token is persisted
-// through the SAME secret path the loopback flow uses -- there is no second store to assert against.
+
+
+
+
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -78,7 +78,7 @@ async function withApi(
     token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
     secrets: { masterKey: KEY },
     googleHosted: {
-      // OB-1935: an in-memory store, so no test reads or locks the live ~/.omnislash state file.
+
       states: opts.states ?? createGoogleStateStore(STATE_TTL_MS),
       exchange: async (p) => {
         calls.push({ code: p.code, redirectUri: p.redirectUri, clientId: p.clientId });
@@ -131,14 +131,14 @@ describe("hosted Google auth -- mint + GET /google/auth (1305)", () => {
       expect(p.get("client_id")).toBe("stored-id.apps.googleusercontent.com");
       expect(p.get("response_type")).toBe("code");
       expect(p.get("access_type")).toBe("offline");
-      // Without prompt=consent Google will not re-issue a refresh token, which is the entire point.
+
       expect(p.get("prompt")).toBe("consent");
       expect(p.get("redirect_uri")).toBe(`${ORIGIN}${OB_API_PREFIX}/google/callback`);
       expect(p.get("scope")).toBe(
         "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar",
       );
       expect(p.get("state")!.length).toBeGreaterThanOrEqual(32);
-      // The client secret must never leave the server.
+
       expect(res.text).not.toContain(CLIENT_SECRET);
     });
   });
@@ -153,7 +153,7 @@ describe("hosted Google auth -- mint + GET /google/auth (1305)", () => {
       expect(p.get("redirect_uri")).toBe(`${ORIGIN}${OB_API_PREFIX}/google/callback`);
       expect(p.get("prompt")).toBe("consent");
       expect(p.get("access_type")).toBe("offline");
-      // Nothing was burned by the redirect: the callback can still complete.
+
       const done = await call(`/google/callback?state=${state}&code=${CODE}`, { token: null });
       expect(done.status).toBe(200);
     });
@@ -164,7 +164,7 @@ describe("hosted Google auth -- mint + GET /google/auth (1305)", () => {
       const res = await call("/google/auth", { token: null });
       expect(res.status).toBe(400);
       expect(res.text).toContain("no state on the callback");
-      // No state was minted, so no callback can be completed and no credential can be replaced.
+
       expect(calls).toEqual([]);
       const unknown = await call(`/google/auth?state=${randomUUID()}`, { token: null });
       expect(unknown.status).toBe(400);
@@ -232,12 +232,12 @@ describe("hosted Google auth -- GET /google/callback (1305)", () => {
       expect(res.text).not.toContain(REFRESH);
       expect(res.text).not.toContain(CLIENT_SECRET);
 
-      // The exchange used the SAME redirect_uri the state was minted for.
+
       expect(calls).toHaveLength(1);
       expect(calls[0]!.code).toBe(CODE);
       expect(calls[0]!.redirectUri).toBe(`${ORIGIN}${OB_API_PREFIX}/google/callback`);
 
-      // Persisted through the existing secret path -- no second store, no file.
+
       const stored = JSON.parse((await getSecret(store, "google", KEY.get()))!) as {
         access_token: string;
         refresh_token?: string;
@@ -344,7 +344,7 @@ describe("hosted Google auth -- GET /google/callback (1305)", () => {
         expect(res.status).toBe(400);
         expect(res.text).toContain("state expired");
         expect(calls).toEqual([]);
-        // …and it stays refused AS EXPIRED (OB-1935): time only moves forward, so a retry cannot revive it.
+
         const retry = await call(`/google/callback?state=${state}&code=${CODE}`, { token: null });
         expect(retry.status).toBe(400);
         expect(retry.text).toContain("state expired");
@@ -390,19 +390,19 @@ describe("hosted Google auth -- GET /google/callback (1305)", () => {
 describe("hosted Google auth -- auth gating + railed-off surface (1305)", () => {
   test("the two browser routes are the ONLY paths that skip the bearer token", async () => {
     await withApi(async ({ call, authStart }) => {
-      // /google/auth and /google/callback: no bearer required. The auth route answers a minted state with
-      // a redirect, and the callback burns it (asserted above). Everything else authenticates first.
-      expect((await call("/google/auth", { token: null })).status).toBe(400); // no state: refused, not minted
+
+
+      expect((await call("/google/auth", { token: null })).status).toBe(400);
       const state = await authStart();
       expect((await call(`/google/auth?state=${state}`, { token: null })).status).toBe(302);
       expect((await call("/google/callback?state=nope", { token: null })).status).toBe(400);
-      // Everything else still authenticates first, including near-misses and the authenticated mint.
+
       for (const p of ["/google/auth-url", "/google/authorize", "/google/callback/extra", "/google/auth?x=1"]) {
         expect((await call(p, { token: null, method: "POST" })).status).toBe(401);
       }
       expect((await call("/google/auth-url", { token: null, method: "POST" })).status).toBe(401);
       expect((await call(`/google/auth?state=${state}`, { token: null, method: "POST" })).status).toBe(401);
-      // The authenticated mint works with the bearer.
+
       const mint = await call("/google/auth-url", { method: "POST" });
       expect(mint.status).toBe(200);
       const consent = new URL(mint.json.url);
@@ -430,7 +430,7 @@ describe("hosted Google auth -- auth gating + railed-off surface (1305)", () => 
     await withApi(async ({ call }) => {
       expect((await call("/google/callback", { token: null, method: "POST" })).status).toBe(401);
       expect((await call("/google/auth/extra", { token: null })).status).toBe(401);
-      // With a valid token those are honest 404s that list what IS served.
+
       const unknown = await call("/google/callback", { method: "POST" });
       expect(unknown.status).toBe(404);
       expect(unknown.json.error.served.join("\n")).toContain("GET /api/ob/google/callback");
@@ -461,7 +461,7 @@ describe("hosted Google auth -- CLI + docs (1305)", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.method).toBe("POST");
     expect(calls[0]!.url).toBe("https://ob-api.example.test/api/ob/google/auth-url");
-    // No local DB, and the token never appears in the output.
+
     expect(existsSync(dbPath)).toBe(false);
     expect(r.out).not.toContain(TOKEN);
     expect(r.err).not.toContain(TOKEN);

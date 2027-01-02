@@ -15,16 +15,16 @@ import {
 } from "../../../apps/cli/src/db/pg/search.ts";
 import { item } from "../../../apps/cli/src/db/pg/schema.ts";
 
-// 322: the fts5 -> tsvector rewrite, guarded WITHOUT a database, exactly as 321 is. The behavioural
-// half of this phase (does tsvector find what fts5 found?) cannot be answered by a unit test at all --
-// it needs both engines over one corpus, which no unit test holds. What IS assertable here, and what breaks silently if it is wrong:
-//
-//   * the query translator, because a wrong tsquery is a search that quietly returns the wrong rows;
-//   * that no user input can escape into tsquery OPERATORS, since the query is user text;
-//   * that the trigram fallback's haystack expression stays character-identical to the one indexed in
-//     schema.ts -- if it drifts, the ILIKE stops using the gin_trgm_ops index and silently becomes a
-//     sequential scan of every message in the tracker;
-//   * that the fallback is a FALLBACK, not an OR, since that is the whole reason it is safe to have.
+
+
+
+
+
+
+
+
+
+
 
 const dialect = new PgDialect();
 
@@ -75,8 +75,8 @@ describe("tsquery translation (322)", () => {
 	});
 
 	test("a query of nothing but operators yields no tsquery rather than a syntax error", () => {
-		// fts5 raises `invalid search query` here and cmdSearch turns that into an AppError. On this side
-		// it degrades to "matches nothing", which is the safer failure for a search box.
+
+
 		expect(toTsQuery("AND")).toBe("");
 		expect(toTsQuery("()")).toBe("");
 	});
@@ -86,10 +86,10 @@ describe("no user input escapes into tsquery operators (322)", () => {
 	test("tsquery metacharacters are inert inside a quoted lexeme", () => {
 		for (const hostile of ["a & b", "a | b", "!a", "a:*", "a <-> b", "a'b", "a\\b"]) {
 			const tsquery = toTsQuery(hostile);
-			// every lexeme is single-quoted; the only unquoted characters may be operators WE emitted.
+
 			const outside = tsquery.replace(/'(?:[^']|'')*'/g, "");
-			// what is left once OUR operators are removed must be nothing: any residue is user text that
-			// reached the tsquery unquoted.
+
+
 			expect({ hostile, residue: outside.replace(/[\s()&|!:*<>-]/g, "") }).toEqual({ hostile, residue: "" });
 		}
 	});
@@ -111,17 +111,17 @@ describe("the tsquery clause (322)", () => {
 	});
 
 	test("an unmatchable query produces no clause at all, never an empty to_tsquery", () => {
-		// to_tsquery('ob_search', '') is a SYNTAX ERROR, so the null here is load-bearing.
+
 		expect(tsQueryMatch(item.search_vec, "")).toBeNull();
 	});
 });
 
 describe("the pg_trgm fallback (322)", () => {
 	test("the haystack is character-identical to the expression indexed in schema.ts", async () => {
-		// The gin_trgm_ops index in migration 0001 is on
-		//   (coalesce("title", '') || ' ' || coalesce("body", ''))
-		// and Postgres only uses an expression index when the query expression MATCHES it. A drift here
-		// costs nothing at typecheck time and turns every fallback search into a sequential scan.
+
+
+
+
 		const { sql } = render(substringMatch([item.title, item.body], "acmecorp"));
 		expect(sql).toContain(`coalesce("item"."title", '') || ' ' || coalesce("item"."body", '')`);
 		expect(sql).toContain("ILIKE");
@@ -206,7 +206,7 @@ describe("every fts5 corpus has a replacement (322)", () => {
 		expect(columnsOf(prCommentSearch("x").fallback)).toEqual(["body"]);
 		expect(columnsOf(emailSearch("x").fallback)).toEqual(["subject", "body"]);
 		expect(columnsOf(slackSearch("x").fallback)).toEqual(["text"]);
-		// 336: whatsapp is the one corpus that indexes MORE than its fts5 table did.
+
 		expect(columnsOf(whatsappSearch("x").fallback)).toEqual(["content", "transcript", "media_desc"]);
 	});
 });

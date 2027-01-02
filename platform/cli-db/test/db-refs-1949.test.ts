@@ -1,8 +1,8 @@
-// wayfinder 1949: per-project ticket refs (`PS-12`), proven on SQLite.
-//
-// Two things here can go wrong silently, so each is asserted on data rather than on "it did not throw":
-//   1. two concurrent adds take the same seq (the counter upsert must serialise them);
-//   2. a move loses the old ref, so a branch or note that names it stops resolving.
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
@@ -34,26 +34,26 @@ describe("refs on a live tracker (1949)", () => {
     expect((await getItem(db, "PS-1"))?.id).toBe(id);
     expect((await equivalentRefs(db, id)).sort()).toEqual([id, "HC-1", "PS-1"].sort());
 
-    // a keyless project keeps the ref it has; moving back gives a NEW PS ref, never PS-1 again
+
     await editItem(db, id, { projectId: "scratch" });
     expect((await getItem(db, id))?.ref).toBe("HC-1");
     await editItem(db, id, { projectId: "pixelslash" });
     expect((await getItem(db, id))?.ref).toBe("PS-2");
-    expect((await aliasesOf(db, id)).sort()).toEqual(["HC-1", "PS-1"]); // same-millisecond moves tie on created_at
+    expect((await aliasesOf(db, id)).sort()).toEqual(["HC-1", "PS-1"]);
     db.close();
   });
 
   test("setProjectKey numbers the project's items, refuses a taken or malformed key, and re-keys with aliases", async () => {
     const db = openDb(freshDbPath(), { create: true });
     await registerTestProject(db, { name: "web", kind: "side" });
-    await registerTestProject(db, { name: "pixelslash", kind: "side" }); // takes the agreed PS
+    await registerTestProject(db, { name: "pixelslash", kind: "side" });
     const a = await createItem(db, { type: "task", title: "a", projectId: "web" });
     const b = await createItem(db, { type: "task", title: "b", projectId: "web" });
     expect((await getItem(db, a))?.ref).toBeNull();
 
     expect(await setProjectKey(db, "web", "we")).toBe(2);
     expect([(await getItem(db, a))?.ref, (await getItem(db, b))?.ref]).toEqual(["WE-1", "WE-2"]);
-    expect(await setProjectKey(db, "web", "WE")).toBe(0); // same key: nothing to renumber
+    expect(await setProjectKey(db, "web", "WE")).toBe(0);
 
     await expect(setProjectKey(db, "web", "PS")).rejects.toBeInstanceOf(ProjectKeyError);
     await expect(setProjectKey(db, "web", "W1")).rejects.toBeInstanceOf(ProjectKeyError);
@@ -71,7 +71,7 @@ describe("refs on a live tracker (1949)", () => {
     await registerTestProject(db, { name: "omnislash", kind: "side" });
     const omni = await createItem(db, { type: "task", title: "in omnislash", projectId: "omnislash" });
     expect([(await getItem(db, loose))?.ref, (await getItem(db, omni))?.ref]).toEqual(["OB-1", "OB-2"]);
-    // "2" is item 2 (the omnislash one), never "OB-2" read as a seq
+
     expect(await resolveItemId(db, "2")).toBe("2");
     expect(await resolveItemId(db, "nope")).toBe("nope");
     expect(normalizeRef(" haf-007 ")).toBe("HAF-7");

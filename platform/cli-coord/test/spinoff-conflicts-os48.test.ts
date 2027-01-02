@@ -1,9 +1,9 @@
-// OS-48: running builders' pushed branches are test-merged against each other with `git merge-tree`, and only a
-// real merge conflict counts. `ob spinoff conflicts` prints the pairs; `role tick` posts each pair once to the team's
-// sentinel and notes both tickets. OS-259: the tick pauses the pair's loser and resumes it after the winner lands.
-//
-// Real git on a throwaway fixture: a bare `origin` and its clone in a temp directory, so no network and no live repo.
-// The store is a fresh SQLite file and T3 is the fake seam.
+
+
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +28,7 @@ const cleanup: Array<() => void> = [];
 let prevHome: string | undefined;
 
 beforeEach(() => {
-  // The tick's night lock is read from $HOME: an empty home keeps the desktop's own lock out.
+
   prevHome = process.env.HOME;
   const home = tempDir("os48-home-");
   process.env.HOME = home;
@@ -116,7 +116,7 @@ describe("findBranchConflicts on a fixture repo (OS-48)", () => {
     expect(hit.conflicts).toEqual([
       { repo: clone, a: { row: 1, ref: "OS-1", item_id: null, branch: "a", head: headA, thread: null }, b: { row: 3, ref: "OS-3", item_id: null, branch: "c", head: headC, thread: null }, files: ["f.txt"] },
     ]);
-    // OS-259: the pair key is the rows; OS-263: the message key adds the heads it was found at.
+
     expect(conflictPairKey(hit.conflicts[0]!)).toBe("conflict:1:3");
     expect(conflictKey(hit.conflicts[0]!, 3)).toBe(`conflict:1:3:loser:3:${headA.slice(0, 12)}:${headC.slice(0, 12)}`);
   }, spawnBudget(12));
@@ -132,23 +132,23 @@ describe("findBranchConflicts on a fixture repo (OS-48)", () => {
       [row(1, "OS-1", "a", clone), row(2, "OS-2", "b", clone), row(3, "OS-3", "never-pushed", clone), row(4, "OS-4", "x", clone), row(5, "OS-4", "x-b", clone), row(6, "OS-6", "done", clone, "merged")],
       deps,
     );
-    // OS-4's two legs conflict with each other only, and the landed row is not running.
+
     expect(check).toEqual({ conflicts: [], warnings: [], unpushed: [{ row: 3, ref: "OS-3", branch: "never-pushed" }], landed: [] });
   }, spawnBudget(16));
 
-  // OS-259: a merged or squash-landed branch is no longer running, whatever its row says.
+
   test("a branch already on origin/main (squashed or merged) is landed and left out of the pairs", async () => {
     const { clone } = fixture();
     push(clone, "a", { "f.txt": fWith(1, "a") });
     push(clone, "b", { "f.txt": fWith(1, "b") });
-    // Squash a onto main by hand: main gains a's change in a new commit, so a's head is no ancestor of it.
+
     writeFileSync(join(clone, "f.txt"), fWith(1, "a"));
     git(clone, "commit", "-q", "-am", "squash a");
     git(clone, "push", "-q", "origin", "main");
     const squashed = await findBranchConflicts([row(1, "OS-1", "a", clone), row(2, "OS-2", "b", clone, "ready-for-gate")], deps);
     expect(squashed).toEqual({ conflicts: [], warnings: [], unpushed: [], landed: [{ row: 1, ref: "OS-1", branch: "a" }] });
 
-    // A fast-forward merge: the head is an ancestor of main.
+
     const headC = push(clone, "c", { "f.txt": fWith(5, "c") });
     git(clone, "push", "-q", "origin", `${headC}:refs/heads/main`);
     push(clone, "d", { "f.txt": fWith(5, "d") }, headC);
@@ -161,7 +161,7 @@ describe("findBranchConflicts on a fixture repo (OS-48)", () => {
     expect(check).toEqual({ conflicts: [], warnings: [], unpushed: [], landed: [] });
   });
 
-  // OS-188: FACTS.md's "Checked against" line is bumped by every PR and resolved at land, so it is not a conflict.
+
   test("a conflict only in FACTS.md is clean; FACTS.md plus a real file reports just the real file", async () => {
     const { clone } = fixture();
     writeFileSync(join(clone, "FACTS.md"), "# Facts\n\nChecked against: aaaaaaa\n");
@@ -200,12 +200,12 @@ describe("pickLoser and openYields (OS-259), pure", () => {
   const side = (row: number): ConflictSide => ({ row, ref: `OS-${row}`, item_id: null, branch: `b${row}`, head: "h", thread: null });
   const pair = { a: side(1), b: side(2) };
   test("the better priority wins; at equal priority the lower row (queued first) wins", () => {
-    // urgent 1, high 2, flake 5, critical 6, none 0
+
     expect(pickLoser(pair, 2, 1).loser.row).toBe(1);
     expect(pickLoser(pair, 1, 2).loser.row).toBe(2);
-    expect(pickLoser(pair, 1, 6).loser.row).toBe(1); // critical beats urgent
-    expect(pickLoser(pair, 2, 5).loser.row).toBe(1); // flake beats high
-    expect(pickLoser(pair, null, 4).loser.row).toBe(1); // low beats none
+    expect(pickLoser(pair, 1, 6).loser.row).toBe(1);
+    expect(pickLoser(pair, 2, 5).loser.row).toBe(1);
+    expect(pickLoser(pair, null, 4).loser.row).toBe(1);
     expect(pickLoser(pair, 3, 3)).toEqual({ winner: pair.a, loser: pair.b });
     expect(pickLoser(pair, null, 0)).toEqual({ winner: pair.a, loser: pair.b });
   });
@@ -218,12 +218,12 @@ describe("pickLoser and openYields (OS-259), pure", () => {
       ]),
     );
     expect(openYields([m(1, "conflict:1:2:loser:2"), m(2, "resume:2:1")])).toEqual(new Map());
-    // A later pause after a resume is open again; an old head-keyed key (OS-48) is not a pause.
+
     expect(openYields([m(1, "conflict:1:2:loser:2"), m(2, "resume:2:1"), m(3, "conflict:2:7:loser:2"), m(4, "conflict:1:abc:2:def")])).toEqual(new Map([[2, [7]]]));
   });
 });
 
-// --- the command and the tick against a store ---------------------------------------------------------------------
+
 
 async function messages(store: Store): Promise<RoleMessage[]> {
   const t = store.t.roleMessage;
@@ -241,7 +241,7 @@ async function world(opts: { priorities?: [number | null, number | null]; thread
   for (const [i, [ref, branch]] of ([["CF-1", "a"], ["CF-2", "b"]] as const).entries()) {
     const id = await createItem(store, { type: "task", title: ref, body: "b", projectId: "cfp", priority: opts.priorities?.[i] ?? null });
     ids.push(id);
-    // No launcher: the stale-builder finding reads t3 rows only, so the architect has nothing and only the conflict shows.
+
     await store.q.insert(store.t.spinoff).values({ ticket_ref: ref, item_id: id, repo: "cfp", branch, worktree: `/wt/${branch}`, mode: "interactive", brief: "b", status: "launched", launcher: opts.threads ? "t3" : null, t3_thread_id: opts.threads ? `bt-${i + 1}` : null, request_at: new Date().toISOString() });
   }
   return { ...fx, dbPath, store, ids };
@@ -307,13 +307,13 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     const first = await runCli(w.dbPath, ["role", "tick"]);
     expect(first.err).toBe("");
     expect(first.code).toBe(0);
-    // No priority on either: row 1 was queued first and wins.
+
     expect(first.out).toContain(`role tick t: wrote #1 conflict: CF-1 (${headA.slice(0, 7)}) and CF-2 (${headB.slice(0, 7)}): f.txt; CF-2 gives way to CF-1`);
     expect(first.out).toContain("role tick t sentinel: run 1 opened");
     const rows = await messages(w.store);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ role: "sentinel", from_actor: "tick", ref: "CF-1", client_key: `conflict:1:2:loser:2:${headA.slice(0, 12)}:${headB.slice(0, 12)}` });
-    // Neither row has a T3 thread: the message says to pause it by hand, and nothing is interrupted.
+
     expect(rows[0]!.body).toContain("CF-1 (none) wins over CF-2 (none, equal priority and row 1 queued first); CF-2 (row 2) has no builder thread ob could tell: pause it by hand");
     expect(f.interrupts).toEqual([]);
     expect(f.launches).toHaveLength(1);
@@ -327,7 +327,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(second.out).not.toContain("wrote #");
     expect(await messages(w.store)).toHaveLength(1);
 
-    // OS-259: new heads on the same pair are the same pair, still being handled: nothing more is posted.
+
     headB = push(w.clone, "b", { "f.txt": fWith(1, "b again") }, "b");
     const third = await runCli(w.dbPath, ["role", "tick"]);
     expect(third.code).toBe(0);
@@ -338,10 +338,10 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(f.launches).toHaveLength(1);
   }, spawnBudget(30));
 
-  // OS-259: the live miss. Urgent beats high, the loser's thread is stopped and told to wait, and once the winner
-  // squash-lands on main the loser is told to check its target, once.
+
+
   test("the loser is paused on its thread, and resumed after the winner lands on main", async () => {
-    // CF-1 (row 1) high, CF-2 (row 2) urgent: CF-2 wins although it was queued second.
+
     const w = await world({ priorities: [2, 1], threads: true });
     const f = installFakeT3([w.clone]);
     cleanup.push(() => f.restore());
@@ -362,7 +362,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(rows[0]!.client_key).toBe(`conflict:1:2:loser:1:${heads}`);
     expect(rows[0]!.body).toContain("CF-2 (urgent) wins over CF-1 (high); CF-1 (row 1) is paused and resumes by itself after CF-2 lands.");
 
-    // The winner moves on: the pair is not posted again and the loser is not told twice.
+
     push(w.clone, "b", { "f.txt": fWith(1, "b final") }, "b");
     const second = await runCli(w.dbPath, ["role", "tick"]);
     expect(second.code).toBe(0);
@@ -370,7 +370,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(f.interrupts).toEqual(["bt-1"]);
     expect(toLoser()).toHaveLength(1);
 
-    // The winner squash-lands on main; its row still reads handed-off, its branch is still on origin.
+
     git(w.clone, "checkout", "-q", "main");
     git(w.clone, "merge", "-q", "--squash", "origin/b");
     git(w.clone, "-c", "user.name=t", "commit", "-q", "-m", "CF-2 (#1)");
@@ -390,7 +390,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(toLoser()[1]!.message).toContain("ob-land/conflicts.md");
     expect(toLoser()[1]!.message).toContain("record the blocker");
     expect(f.interrupts).toEqual(["bt-1"]);
-    // The landed row is dropped from the scan: CF-1 still conflicts with main's f.txt, but no new pair is posted.
+
     expect(rows.filter((m) => m.client_key?.startsWith("conflict:"))).toHaveLength(1);
 
     const fourth = await runCli(w.dbPath, ["role", "tick"]);
@@ -417,7 +417,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(f.sends.filter((s) => s.threadId === "bt-2").map((s) => s.clientRequestId)).toEqual([`ob-yield-bt-2-2-1-${first.client_key!.split(":").slice(5).join("-")}`, `ob-resume-bt-2-2-1-${first.id}`]);
   }, spawnBudget(30));
 
-  // OS-263: the pair key never expired, so a pair resolved by a resume and conflicting again was never posted again.
+
   test("a pair resolved by a resume is posted again when it conflicts on new commits, never while it is unchanged", async () => {
     const w = await world({ priorities: [3, 3], threads: true });
     const f = installFakeT3([w.clone]);
@@ -432,7 +432,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect((await runCli(w.dbPath, ["role", "tick"])).out).toContain("resume: CF-2 after CF-1");
     expect(toLoser()).toHaveLength(2);
 
-    // CF-1 runs again at the heads the pair was posted at: unchanged, so nothing is posted and CF-2 is not paused.
+
     await setCf1("launched");
     const same = await runCli(w.dbPath, ["role", "tick"]);
     expect(same.code).toBe(0);
@@ -440,7 +440,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(await conflictsPosted()).toHaveLength(1);
     expect(toLoser()).toHaveLength(2);
 
-    // New commits on CF-1 that still conflict: the pair is posted again and CF-2 is paused again.
+
     const headA = push(w.clone, "a", { "f.txt": fWith(1, "a again") }, "a");
     const again = await runCli(w.dbPath, ["role", "tick"]);
     expect(again.err).toBe("");
@@ -456,12 +456,12 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(new Set(toLoser().map((s) => s.clientRequestId)).size).toBe(3);
     expect(await noteLines(w.store, w.ids[0]!)).toHaveLength(2);
 
-    // Still unchanged on the next tick: no repost.
+
     const quiet = await runCli(w.dbPath, ["role", "tick"]);
     expect(quiet.out).not.toContain("wrote #");
     expect(await conflictsPosted()).toHaveLength(2);
 
-    // The second pause ends with its own resume, not swallowed by the first one's key.
+
     await setCf1("merged");
     const resumed = await runCli(w.dbPath, ["role", "tick"]);
     expect(resumed.out).toContain("resume: CF-2 after CF-1");
@@ -508,7 +508,7 @@ describe("incremental merges against exhaustive Git", () => {
     let now = 100;
     const check = async () => {
       const actual = await findBranchConflicts(rows, { ...deps, nowMs: () => now++ });
-      // Suppress persistence for the independent exhaustive pass.
+
       const exhaustive = await findBranchConflicts(rows, { ...deps, sh: (cmd,...args) =>
         cmd.includes("--git-common-dir") ? { ok:false, err:"disabled" } : overlapSh(cmd,...args) });
       expect(actual).toEqual(exhaustive);

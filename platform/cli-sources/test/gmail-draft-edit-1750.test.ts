@@ -1,5 +1,5 @@
-// OB-1750 -- list, edit and delete Gmail drafts. A fake GmailDraftClient stands in for Google, so nothing
-// here touches the network, and `sent`/`created` stay empty throughout: none of the three sends anything.
+
+
 import { describe, expect, test } from "bun:test";
 import { UsageError } from "../../../apps/cli/src/errors.ts";
 import { deleteGmailDraft, editGmailDraft, listGmailDrafts, renderDraftPreview } from "../src/gmail-draft.ts";
@@ -93,7 +93,7 @@ describe("listGmailDrafts (OB-1750)", () => {
     const gone = plainDraft("d2", { subject: "Discarded in Gmail" });
     gone.message!.labelIds = ["DRAFT", "TRASH"];
     c.drafts.set("d2", gone);
-    // The premise, as Gmail has it: readable by id, absent from a default list.
+
     expect((await c.gmailGetDraft("d2")).id).toBe("d2");
     expect((await c.gmailListDrafts({})).drafts?.map((d) => d.id)).toEqual(["d1"]);
     const all = await listGmailDrafts(c);

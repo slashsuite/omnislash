@@ -58,7 +58,7 @@ function decodeVersion(value: unknown): Baseline["version"] {
       const bytes = Buffer.from(value, "base64url");
       const version = JSON.parse(bytes.toString());
       if (bytes.toString("base64url") === value && version && typeof version === "object") return version;
-    } catch { /* Invalid token */ }
+    } catch {  }
   }
   throw new UsageError("Use the version from ob project process");
 }

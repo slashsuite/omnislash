@@ -1,17 +1,17 @@
-// `ob role tick` ends idle role runs after 60 minutes and quiet sentinel or muse runs at 200k tokens.
-// T3 handles architect context compaction. Before the end, the tick asks for a successor note
-// (`ob role note`), then settles the thread, records the end and frees the role's lease.
-//
-// A run that is not quiet (a turn in flight, a question waiting on the owner, a message in its T3 queue) is never
-// ended. Unread rows in the role's ob inbox keep an idle run (delivery is about to send them), but not one over the
-// context cap: those rows stay unread for the successor. Under the good-night lock nothing is delivered, so unread
-// rows do not keep a run then.
-//
-// The note can take 10 minutes, and a message can arrive in them. So the end itself runs under the role's hold
-// (role-hold.ts), which every delivery takes too: it reads the thread, its queue and the inbox again and settles only a
-// run that is still quiet. A run that is not, or whose hold stays taken, is kept, and the next tick checks it again.
-//
-// One wait per pass: every run due to end is asked first, then the pass polls them together for at most 10 minutes.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +59,7 @@ function plural(n: number, word: string): string {
 
 /** Whether a role run ends now, and why, or why it is kept. Pure. */
 export function endCheck(input: EndCheckInput, now: Date): EndVerdict {
-  // The thread is already gone: the end only records it, with no note to ask for.
+
   if (input.thread.settled || input.thread.archived) return { end: "idle" };
   const busy = busyReason(input.thread, input.queued);
   if (busy) return { keep: busy };
@@ -226,7 +226,7 @@ async function endHeld(
       if (d.noted && run.successor_note) r.note_lines = roleNoteLines(run.successor_note);
     };
     const read = await readThread(s, threadId);
-    // T3 no longer knows the thread: the first miss is recorded and kept, and a miss 10 minutes after it ends the run as gone.
+
     if (!read) {
       const step = missStep(run, new Date(now()));
       if (step === "mark") {
@@ -253,7 +253,7 @@ async function endHeld(
     try {
       await s.settle(threadId);
     } catch (err) {
-      // T3 refuses to settle a thread with a run in flight: a turn started since the read.
+
       if (err instanceof T3Error && err.kind === "refused") return kept(`thread ${threadId} would not settle: ${oneLine(err)}`);
       throw err;
     }
@@ -304,7 +304,7 @@ export async function endPass(
     try {
       s ??= await seam();
       if (place === "unknown") {
-        // No machine recorded: a thread this T3 does not know may be live on another machine, so the run is never ended.
+
         const { readTeamThread } = await import("./t3/dispatch.ts");
         if ((await readTeamThread(s, run.thread_id)).kind === "refused") {
           r.result = "skipped";
@@ -359,7 +359,7 @@ export async function endPass(
   }
   if (due.length === 0) return results;
 
-  // One wait for every run asked: poll the open runs' notes until each has a new one, or the time is up.
+
   const waitMs = deps.noteWaitMs ?? ROLE_NOTE_WAIT_MS;
   const pollMs = deps.pollMs ?? ROLE_NOTE_POLL_MS;
   const start = now();
@@ -381,9 +381,9 @@ export async function endPass(
     d.result.reason = `no note within ${Math.round(waitMs / 60_000)}m, run kept`;
   }
   const ending = due.filter((d) => noted.has(d.run.id));
-  // Let every noted run finish its note turn, together (not one after another), before the settles.
+
   await Promise.all(ending.map(async d => {
-    // T3 caps each wait at 45 seconds. A refusal still gets the busy check under the hold.
+
     for (let left = ROLE_END_IDLE_WAIT_MS; left > 0; left -= 45_000) {
       const waited = await s!.wait(d.run.thread_id!, Math.min(left, 45_000)).catch(() => null);
       if (!waited?.timedOut) break;

@@ -1,8 +1,8 @@
-// ob 582 — `ob deploy` over the API: one row per deploy target, written by ob-deploy.sh (on the server)
-// and the 581 web-dev push (from this machine), read by `deploy status` from anywhere.
-//
-// CLIENT half: stubbed transport, no network, no token file, no database (api-client-353's seam).
-// SERVER half: real Postgres via the 325 harness, exercising the endpoint against the pg schema.
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { renderCommandHelp } from "../../../apps/cli/src/cli.ts";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
@@ -206,7 +206,7 @@ describe("API client: deploy (582)", () => {
   });
 });
 
-// ── SERVER half: the real endpoints over a real (embedded) Postgres ────────────────────────────────
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 
@@ -266,7 +266,7 @@ describe("POST/GET /deploys (582, real Postgres)", () => {
       expect(created.status).toBe(201);
       expect(created.body.deploy.result).toBe("ok");
       expect(created.body.deploy.sha).toBe(ROW_LIVE.sha);
-      // absent `at` is stamped by the server
+
       expect(created.body.deploy.at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
 
       const second = await call("/deploys", {
@@ -284,7 +284,7 @@ describe("POST/GET /deploys (582, real Postgres)", () => {
       expect(all.status).toBe(200);
       expect(all.body.deploys.map((r: { target: string }) => r.target).sort()).toEqual(["live", "web-dev"]);
 
-      // one row per target: re-recording live replaces, does not append
+
       const upsert = await call("/deploys", {
         body: {
           target: "live",
@@ -301,7 +301,7 @@ describe("POST/GET /deploys (582, real Postgres)", () => {
       expect(live.result).toBe("rolled-back");
       expect(live.sha).toBe("0dfd09b9c8d7e6f5a4b3c2d1e0f1029384756aabb");
 
-      // the vocabulary is closed: anything else is a 400
+
       const bad = await call("/deploys", {
         body: {
           target: "live",

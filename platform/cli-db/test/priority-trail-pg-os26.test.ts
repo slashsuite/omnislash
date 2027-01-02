@@ -1,6 +1,6 @@
-// OS-26 on Postgres: `editItem` and `setQueueOrder` leave one `priority_change` event in the same transaction
-// as the update, a no-op leaves none, and `blockItem` keeps the owner on the transition. Real local cluster
-// over a unix socket (the ob 325 harness), no network, no live DB.
+
+
+
 import { expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { createItem, editItem } from "../../../apps/cli/src/items.ts";

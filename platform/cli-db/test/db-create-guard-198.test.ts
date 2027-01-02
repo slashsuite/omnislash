@@ -6,16 +6,16 @@ import { randomUUID } from "node:crypto";
 import { DB_CREATE_ENV, openDb } from "../../../apps/cli/src/db.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
-// 198: on the freshly provisioned server a bare `ob status` created and migrated a database at the
-// DEFAULT path, because the units' OMNISLASH_DB is not in an interactive shell's environment. It answered
-// as an empty tracker and accepted writes, sitting exactly where the next variable-less command would
-// find it. Two databases on the writer machine, one of them a decoy, is a data-loss shape rather than an
-// inconvenience.
-//
-// The guard: creating a database is deliberate. The opt-in env var creates one, and every command
-// either opens what is there or refuses by name. These tests assert the refusal MESSAGE, not merely
-// that something threw, because the message is the whole product here: the most likely reader is
-// someone who is one environment variable away from their real tracker.
+
+
+
+
+
+
+
+
+
+
 
 const INDEX = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 const temps: string[] = [];
@@ -77,7 +77,7 @@ describe("creating a database is deliberate (198)", () => {
     expect(message).toContain("OMNISLASH_DB");
     expect(message).toContain("--db");
     expect(message).toContain(DB_CREATE_ENV);
-    // Nothing was created on the way to refusing: no decoy, not even an empty file.
+
     expect(existsSync(path)).toBe(false);
   });
 
@@ -87,7 +87,7 @@ describe("creating a database is deliberate (198)", () => {
       const created = openDb(path, { create: true });
       created.query("INSERT INTO config (key, value) VALUES ('probe', 'set')").run();
       created.close();
-      // Existing DB: opens with no opt-in and no create flag, exactly as before the guard.
+
       const reopened = openDb(path);
       expect(reopened.query("SELECT value FROM config WHERE key = 'probe'").get()).toEqual({ value: "set" });
       reopened.close();

@@ -3,18 +3,18 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
-// The rule: database access goes through Drizzle's `orm()` builder; no raw SQL in app queries.
-// Named exceptions: FTS5 `MATCH` and the hand-kept `*_fts` tables stay raw `sql`, and `excluded.*`
-// upsert sets use `sql` fragments.
-//
-// Files that legitimately hold raw SQL (opening the database, pragmas, the migration runners, the export
-// tool, schema introspection, reads of databases ob does not own) are listed in EXEMPT with a reason and
-// the number of raw SQL sites they hold today. A new site in an exempt file fails the guard, and so does
-// an exemption whose count no longer matches (a site was removed, or the file is gone): update the count.
-//
-// What it cannot catch: SQL held in a variable or built by concatenation and passed to a call (only
-// literals and sql.raw() and .unsafe() calls are read), and SQL a dependency builds. It is a tripwire for the
-// common shape, not a proof.
+
+
+
+
+
+
+
+
+
+
+
+
 
 const REPO = join(import.meta.dir, "..");
 
@@ -77,8 +77,8 @@ const EXEMPT: Record<string, { sites: number; reason: string }> = {
   },
 };
 
-// A literal counts as SQL only when it has the shape of a statement, not merely a leading verb, so UI
-// and help strings ("Update available", "delete an item", an HTTP "DELETE") are not reported.
+
+
 const STATEMENT = new RegExp(
   "^\\s*(?:" +
     [

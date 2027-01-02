@@ -1,5 +1,5 @@
-// OB-1765 (OB-1760 phase 0d) -- the ob API reads the native WhatsApp screen needs: the Status tray + history
-// page and the chat list. Read-only: no send is reachable. Real Postgres via the 325 harness, no network.
+
+
 import { describe, expect, test } from "bun:test";
 import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { freshPgStore } from "../../../apps/cli/test/pg/store.ts";

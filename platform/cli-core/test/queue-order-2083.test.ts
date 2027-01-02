@@ -1,6 +1,6 @@
-// OB-2083: a per-project execution order (item.queue_rank) that `ob next` follows and `ob order` sets.
-// In-memory sqlite store, no network and no live DB. The API half goes through the real handler and, for
-// the client, a stubbed transport.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { existsSync, rmSync } from "node:fs";
@@ -25,8 +25,8 @@ async function world() {
   const store = sqliteStoreFor(db);
   await registerTestProject(store, { name: "alpha", kind: "side" });
   await registerTestProject(store, { name: "beta", kind: "side" });
-  // Items are made inside one millisecond, so their updated_at would tie and the "newest first" order would
-  // fall to the id. Stamp each a distinct, increasing time so the unranked order is the same on every run.
+
+
   let n = 0;
   const mk = async (title: string, project: string, priority: number | null) => {
     const id = await createItem(store, { type: "task", title, projectId: project, priority });
@@ -51,7 +51,7 @@ describe("sort (OB-2083)", () => {
     const d = await mk("d", "alpha", MEDIUM);
     await store.q.update(store.t.item).set({ queue_rank: 2 }).where(eq(store.t.item.id, a));
     await store.q.update(store.t.item).set({ queue_rank: 1 }).where(eq(store.t.item.id, c));
-    // d was touched last, so among the unranked it comes before b.
+
     await appendNote(store, d, "touched");
     expect(await queue(store, "alpha")).toEqual(["c", "a", "d", "b"]);
   });
@@ -97,7 +97,7 @@ describe("setQueueOrder (OB-2083)", () => {
     expect(res).toMatchObject({ id: c, priority: MEDIUM, priorityChanged: false, rank: 1 });
     expect(await queue(store, "alpha")).toEqual(["c", "b", "a"]);
     expect((await getItem(store, c))!.priority).toBe(MEDIUM);
-    // The band is numbered 1..n.
+
     const ranks = (await nextWorklist(store, { project: "alpha" })).items.map((i) => i.queue_rank);
     expect(ranks).toEqual([1, 2, 3]);
   });
@@ -130,7 +130,7 @@ describe("setQueueOrder (OB-2083)", () => {
     expect(res).toMatchObject({ priority: HIGH, priorityChanged: true, rank: 2 });
     expect((await getItem(store, m))!.priority).toBe(HIGH);
     expect(await queue(store, "alpha")).toEqual(["h1", "m", "h2"]);
-    // The band it left is untouched (empty here); the band it joined is renumbered 1..3.
+
     expect((await nextWorklist(store, { project: "alpha" })).items.map((i) => i.queue_rank)).toEqual([1, 2, 3]);
   });
 
@@ -160,13 +160,13 @@ describe("setQueueOrder (OB-2083)", () => {
     const m = await mk("m", "alpha", MEDIUM);
     await mk("low", "alpha", 4);
     await mk("m2", "alpha", MEDIUM);
-    // Nothing is urgent, so that band is empty.
+
     const URGENT = 1;
     const res = await setQueueOrder(store, m, { top: true, priority: URGENT });
     expect(res).toMatchObject({ priority: URGENT, priorityChanged: true, rank: 1 });
     expect((await getItem(store, m))!.priority).toBe(URGENT);
     expect((await nextWorklist(store, { project: "alpha" })).items[0]!.title).toBe("m");
-    // The same into an empty band for an item with no priority at all, outside the focus project.
+
     const none = await mk("none", "alpha", null);
     const res2 = await setQueueOrder(store, none, { top: true, priority: HIGH });
     expect(res2).toMatchObject({ priority: HIGH, priorityChanged: true, rank: 1 });
@@ -227,7 +227,7 @@ describe("setQueueOrder (OB-2083)", () => {
     const { store, mk } = await world();
     const one = await mk("one", "alpha", MEDIUM);
     const two = await mk("two", "alpha", MEDIUM);
-    // Bare `1` is the internal id of item one AND the key OB-1 of item two (the drift OB-1751 guards).
+
     await store.q.insert(store.t.itemRef).values({ ref: "OB-1", item_id: two, created_at: "2026-01-01T00:00:00.000Z" });
     expect(one).toBe("1");
     const handlerErr = await orderHandler(store, "1", { top: true }).catch((e) => e);
@@ -279,7 +279,7 @@ describe("setQueueOrder (OB-2083)", () => {
     await setQueueOrder(store, b, { top: true });
     await setQueueOrder(store, a, { after: b });
     expect(await todays()).toEqual(before);
-    // Today still leads `ob next`: b (1), a (2), then the rest.
+
     expect((await nextWorklist(store)).items.slice(0, 2).map((i) => i.title)).toEqual(["b", "a"]);
   });
 });
@@ -294,7 +294,7 @@ describe("ob next --project (OB-2083)", () => {
     expect(await queue(store, "alpha")).toEqual(["a1", "a2"]);
     expect(await queue(store, "beta")).toEqual(["b1"]);
     await expect(nextWorklist(store, { project: "nope" })).rejects.toThrow(/no project 'nope'/);
-    // An empty --project (an unset shell variable) is an error, never the whole worklist.
+
     await expect(nextWorklist(store, { project: "" })).rejects.toThrow(/no project ''/);
   });
 });
@@ -321,7 +321,7 @@ describe("ob order, end to end (OB-2083)", () => {
       const show = await runCli(path, ["show", a]);
       expect(show.out).toContain("priority:  high (explicit)");
       expect(show.out).toContain("queue:     rank 1");
-      // --top --priority into a band nothing is in yet (low): explicit priority, first in that band.
+
       const toLow = await runCli(path, ["order", h, "--top", "--priority", "low"]);
       expect(toLow.out).toContain("queue rank 1 in low (priority changed)");
       expect((await runCli(path, ["show", h])).out).toContain("priority:  low (explicit)");

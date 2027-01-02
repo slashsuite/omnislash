@@ -15,12 +15,12 @@ import {
 import { fetchWhatsappMedia } from "./media.ts";
 import { listFavoriteChats } from "./prefs.ts";
 
-// ── WhatsApp Status tray (629) ───────────────────────────────────────────────────────────────────
-// Status posts live on `status@broadcast` (already ingested; 175 still hides that jid from the chat
-// feed and thread view). This module is the READ surface for the dashboard Status tab: others' image
-// + video posts, grouped per person, current = last 24h, history via a `before` page. View-only —
-// nothing here sends, replies, or reacts. Favourite chats (190) gate media persistence: prefetch +
-// keep favourite current media; everyone else is on-demand and must not be written to the ob cache.
+
+
+
+
+
+
 
 export const STATUS_JID = "status@broadcast";
 const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
@@ -421,12 +421,12 @@ export async function prefetchFavoriteStatusMedia(
           });
           saved += 1;
         } catch {
-          /* bridge down / expired media — skip this item */
+
         }
       }
     }
   } catch {
-    /* tray unreadable — sync still succeeded */
+
   }
   return saved;
 }

@@ -1,5 +1,5 @@
-// The rendered size of the text on a page: its CSS font size times every scale a transform above it applies, so a
-// 14px label in a diagram drawn at 0.75 reads as the 10.5px it is on screen.
+
+
 import type { Locator } from "@playwright/test";
 
 /** Every visible text under `root` drawn under `min` px, as "<px>px: <text>". */

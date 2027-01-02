@@ -1,8 +1,8 @@
-// OB-2131: the blind check gates on questions only. Scores, the gap, a 0 and disjoint file lists are printed as
-// `read:` lines and stored; only an unresolved checker question refuses. Each question gets a recorded resolution
-// (`--resolutions`), stored beside a checker sheet that stays as received. `ob spinoff gateable` and `show` print a
-// `files:` line: the go check's planned files against the branch diff. In-process against a fresh SQLite database,
-// a fake T3 and the `sh` seam: no network, no live store.
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,7 +58,7 @@ async function dispatch(dbPath: string, id: string, repo: string, wt: string) {
   }
 }
 
-// The architect at 57: seven criteria, six at 1 and one at 2 (8 of 14), each low one explained.
+
 const LOW_SCORES = { problem: 1, scope: 1, done: 1, design: 1, proof: 1, unknowns: 1, size: 2 };
 const LOW_WHY = Object.fromEntries(["problem", "scope", "done", "design", "proof", "unknowns"].map((c) => [c, { why: "thin", raises: "read more" }]));
 

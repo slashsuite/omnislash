@@ -1,6 +1,6 @@
-// `next`, `status` and `inflight` with a home and a team server: both are read at once and shown together, each row
-// named by its server. Offline: both servers are real Bun servers on 127.0.0.1 (test/support/two-servers.ts), and the
-// deadline test answers from memory.
+
+
+
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { chooseServer, parseServersConfig, Servers } from "../src/api/servers.ts";
@@ -16,7 +16,7 @@ import { fillBoth } from "./support/merge-fixture.ts";
 
 const UNTIL = "2099-12-02T05:00:00Z";
 const NIGHT = nightLine({ until: UNTIL });
-// A T3 with no projects: the thread block is read and is empty, whatever this machine runs.
+
 const noT3 = { projects: async () => [], list: async () => ({ projectId: "", threads: [], nextCursor: null }) } as unknown as T3Seam;
 
 let s: TwoServers;
@@ -299,7 +299,7 @@ describe("status", () => {
 		expect(homeBlock!.startsWith(`${NIGHT}\n[home]\n\nStatus`)).toBe(true);
 		expect(teamBlock!.startsWith("Status")).toBe(true);
 		expect(res.out.split("\n").filter((l) => l === NIGHT)).toHaveLength(1);
-		// T3 threads are home's alone.
+
 		expect(homeBlock).toContain("\nThreads\n");
 		expect(teamBlock).not.toContain("Threads");
 	});
@@ -357,8 +357,8 @@ describe("inflight", () => {
 
 	test("each server's rows and leases are named against that server's own project list", async () => {
 		s.configure();
-		// Team holds a row and a lease that name a project only home lists. Composed against the two lists combined,
-		// they would show home's key OB; against team's own list, the lease shows its raw id and the row no project.
+
+
 		s.team.spinoffs.push({ ...s.team.spinoffs[0]!, id: 9, ticket_ref: "OB-9", branch: "ob-9", agent_id: "ob-9", status: "launched" }); // refs-allowed
 		s.team.leases.push({ ...s.team.leases[0]!, resource: "repo:personal", holder: "ob-9" });
 		const json = JSON.parse((await run(["inflight", "--json"])).out) as {
@@ -537,7 +537,7 @@ describe("the merged deadline", () => {
 		expect(res.code).toBe(1);
 	});
 
-	// A looped drain or reconcile writes and may launch on each server, so it must not take the merged read's limits.
+
 	for (const sub of ["reconcile", "drain"]) {
 		test(`a looped ${sub} keeps the default deadline`, async () => {
 			const argv = sub === "drain" ? ["spinoff", "drain", "--all"] : ["spinoff", "reconcile"];

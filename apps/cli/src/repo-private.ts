@@ -5,21 +5,21 @@ import { fileURLToPath } from "node:url";
 import { AppError } from "./errors.ts";
 import { stageLine } from "./stage.ts";
 
-// A repo's PRIVATE agent half (ob 1803). A repo that goes public cannot carry the ob-specific rules (the
-// tracker, the PixelSlash upload, the builder-merges-its-own-PR land, dispatch) or the opencode architect wiring, whose plugins import
-// from this machine's absolute paths. OmniSlash owns both, versioned here, under `repos/<project>/`:
-//
-//   repos/<project>/AGENTS.md    the private rules, served by `ob project rules <project>` and appended to
-//                                every spinoff launch prompt for that repo
-//   repos/<project>/opencode/    the architect wiring (SOUL.md, agents/, commands/, plugins/), installed into
-//                                a checkout's `.opencode/` by `ob project wire` and by every spinoff launch
-//
-// A project with neither directory behaves exactly as before: no rules, nothing installed.
-//
-// OS-217: the public repo carries no `.opencode/` and no `repos/`, so `ob project wire` also BUILDS the wiring
-// every repo needs from this checkout's `apps/cli/opencode/`: one re-export shim per ob plugin (pointing at
-// this checkout's absolute path), the architect launcher, and starting points for the agent, the command
-// and SOUL.md. A private `repos/<project>/opencode/` file of the same name wins over the built one.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 

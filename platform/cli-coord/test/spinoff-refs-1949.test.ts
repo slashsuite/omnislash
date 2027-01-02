@@ -1,9 +1,9 @@
-// wayfinder 1949: a spinoff is named by its item's `<KEY>-<seq>` ref, however the ticket was typed.
-//
-// The row's ticket_ref, its default branch (and so its worktree and builder id) all follow the ref, so
-// `ob spinoff 1925`, `ob spinoff ps-4` and `ob spinoff PS-4` land on ONE row named `PS-4` / branch `ps-4`.
-// Rows queued before 1949 keep their bare `1925` and must still be found by either spelling.
-// In-process against a fresh SQLite database: no network, no server, no T3.
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { createItem, editItem } from "../../../apps/cli/src/items.ts";
@@ -16,7 +16,7 @@ async function tracker() {
   const db = freshDb();
   await registerTestProject(db, { name: "pixelslash", kind: "side" });
   await registerTestProject(db, { name: "hackcove", kind: "side" });
-  await registerTestProject(db, { name: "scratch", kind: "home" }); // no agreed key
+  await registerTestProject(db, { name: "scratch", kind: "home" });
   const ps = await createItem(db, { type: "task", title: "keyed", projectId: "pixelslash" });
   const loose = await createItem(db, { type: "task", title: "unkeyed", projectId: "scratch" });
   return { db, ps, loose };
@@ -58,7 +58,7 @@ describe("enqueueSpinoff naming (1949)", () => {
     expect(first.row.branch).toBe("ps-1");
     expect(first.row.worktree).toBe("/r/pixelslash.ps-1");
     expect(first.row.item_id).toBe(ps);
-    // the same item typed as a ref dedupes onto the same row
+
     const again = await enqueueSpinoff(db, { ticketRef: "ps-1", repo: "/r/pixelslash", branch: "ps-1", mode: "interactive", brief: "x" });
     expect(again.deduped).toBe(true);
     expect(again.row.id).toBe(first.row.id);
@@ -77,7 +77,7 @@ describe("a row parked under its bare id (1949)", () => {
   test("the item's ref dedupes onto it, and show and handoff find it by either spelling", async () => {
     const { db, ps } = await tracker();
     const parked = await enqueueSpinoff(db, { ticketRef: ps, repo: "/r/p", branch: ps, mode: "interactive", brief: "x" });
-    // what a pre-1949 row looks like: ticket_ref and branch are the bare id
+
     const s = asStore(db);
     await s.q.update(s.t.spinoff).set({ ticket_ref: ps, branch: ps }).where(eq(s.t.spinoff.id, parked.row.id));
     const again = await enqueueSpinoff(db, { ticketRef: "PS-1", repo: "/r/p", branch: "ps-1", mode: "interactive", brief: "x" });

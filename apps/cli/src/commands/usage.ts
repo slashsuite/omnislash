@@ -10,12 +10,12 @@ import { homeApiClient } from "../api/servers.ts";
 import { loadModelsFile, splitTierModel } from "../models-file.ts";
 import { readRoutesCache, resolveRoute } from "../model-routes.ts";
 
-// -----------------------------------------------------------------------------
-// `ob usage day` (OB-2278): where the Claude tokens went over a window, read from the transcripts Claude
-// Code and T3's claudeAgent write on THIS machine (`~/.claude/projects/<cwd slug>/<session>.jsonl`, and
-// `<session>/subagents/*.jsonl`). Read-only and local: no database. The only tracker read is the thread
-// names (spinoff rows and the agent registry), and when that read fails the slugs are printed instead.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
 
 /**
  * ESTIMATED list prices per model family, dollars per million input-equivalent tokens. Fitted on 2026-11-17 from the
@@ -63,7 +63,7 @@ export function callCost(model: string, usage: Record<string, unknown>): ClassCo
   return { input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite, context };
 }
 
-// --- the scan ------------------------------------------------------------------
+
 
 export interface Window {
   since: Date;
@@ -149,7 +149,7 @@ function transcriptFiles(root: string, notBefore: number): string[] {
       try {
         for (const s of readdirSync(sub)) if (s.endsWith(".jsonl") && fresh(join(sub, s))) out.push(join(sub, s));
       } catch {
-        // not a directory
+
       }
     }
   }
@@ -249,7 +249,7 @@ export function scanUsage(root: string, windows: Window[], opts: ScanOptions = {
   }));
 }
 
-// --- names ---------------------------------------------------------------------
+
 
 /** Claude Code's project directory name for a cwd: every character that is not a letter or digit becomes `-`. */
 export function cwdSlug(path: string): string {
@@ -326,7 +326,7 @@ export function buildProjectOf(projects: string[], rows: NameRow[], home: string
     const team = teams.find((name) => cwd.startsWith(`${dev}/${name}/`));
     const member = team ? leafUnder(cwd, join(dev, team)) : null;
     if (member?.split(".")[0] === TEAM_HOME_DIR) return null;
-    // A project can have the team's name: usage from when its checkout was the folder itself still counts for it.
+
     if (d) return (member && ofLeaf(member)) || ofLeaf(d);
     const t = leafUnder(cwd, t3);
     return t ? (byLower.get(t) ?? null) : null;
@@ -343,7 +343,7 @@ export interface NameSources {
 }
 
 async function realNameSources(ctx: Ctx): Promise<NameSources> {
-  // The home server (servers.jsonc), else the one API base: these names are this user's own.
+
   const api = homeApiClient();
   if (api) {
     return {
@@ -383,7 +383,7 @@ async function lookups(ctx: Ctx): Promise<ScanOptions & { note: string | null }>
   }
 }
 
-// --- the weekly window ---------------------------------------------------------
+
 
 export type PacingProvider = "antigravity" | "claude";
 
@@ -515,7 +515,7 @@ export function providerOverWeeklyLimit(model: string, now: Date = new Date(), e
   return w ? w.usedPercent >= 100 : null;
 }
 
-// --- the command ---------------------------------------------------------------
+
 
 function transcriptRoot(): string {
   if (process.env.OB_USAGE_TRANSCRIPTS?.trim()) return process.env.OB_USAGE_TRANSCRIPTS.trim();

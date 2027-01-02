@@ -108,7 +108,7 @@ export function usageLedger(db: Database) {
   const orm = drizzle(db);
   const payloadOnly = { payload: batches.payload };
 
-  // Cast on read to preserve safe integers even on connections with 32-bit integer results.
+
   function last(key: string) {
     const row = orm.select({ last: sql<string | null>`cast(max(${batches.sequence}) as text)` })
       .from(batches).where(eq(batches.stream, key)).get()!;

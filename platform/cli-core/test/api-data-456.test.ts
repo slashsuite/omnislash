@@ -1,6 +1,6 @@
-// ob 456 — remaining DATA commands through purpose-built endpoints.
-//
-// CLIENT half: stubbed transport, no network, no token file, no database.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS } from "../../../apps/cli/src/api/routing.ts";

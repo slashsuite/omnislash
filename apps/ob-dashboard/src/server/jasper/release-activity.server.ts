@@ -44,11 +44,11 @@ function parse(payload: string | null) {
     const { write, target, solo, person_id } = JSON.parse(payload);
     if (typeof write === "string" && write.trim() && typeof target === "string") return { write, target, solo, person_id };
   } catch {
-    // A malformed journal entry cannot establish a link.
+
   }
 }
 
-// SQLite JSON functions reject otherwise valid imports beyond 1,000 levels.
+
 const registered = new WeakSet<NonNullable<Store["sqlite"]>>();
 function registerActivityField(db: NonNullable<Store["sqlite"]>) {
   if (registered.has(db)) return;
@@ -61,9 +61,9 @@ function registerActivityField(db: NonNullable<Store["sqlite"]>) {
   registered.add(db);
 }
 
-// Extract only the last top-level field, matching JSON.parse even for duplicate keys.
-// PostgreSQL cannot decode escaped NUL or unpaired surrogates in text. Neither
-// occurs in record identifiers. Keep escaped backslashes and the original payload.
+
+
+
 function journalField(s: Store, e: Pick<Store["t"]["event"], "payload">, field: string) {
   if (s.kind === "postgres") {
     const escapes = String.raw`(?<!\\)((?:\\\\)*)\\u(?:0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
@@ -105,7 +105,7 @@ function parseImported(payload: string | null) {
     if (action === "commented" && !fields.length) return { release, label: "Comment on " + key };
     if (action === "updated") return { release, label: key + " updated" + (fields.length ? ": " + fields.join(", ") : "") };
   } catch {
-    // Ignore malformed imports.
+
   }
 }
 
@@ -120,7 +120,7 @@ function linked(target: string, id: string, verified: Set<string>) {
   return (kind === "measure" || kind === "baseline") && staffRevision === undefined && /^\d+$/.test(revision ?? "");
 }
 
-// Resolve indirect targets only for the current batch, never by parsing a snapshot's apparent release.
+
 async function verifiedTargets(s: Store, targets: string[], initiative: string, release: string, id: string) {
   const { packageSnapshot: p, planningDetail: d } = s.t;
   const verified = new Set<string>();
@@ -148,7 +148,7 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
   const { signinPerson: person } = s.t;
   const showNames = !session.smoke && view.initiative.smoke_run_id === null;
   const matches: { ts: string; label: string; actor: string | null; imported?: true }[] = [];
-  // Keep the journal's exact timestamp ordering even for older or malformed timestamp strings.
+
   let cursor: Cursor | null = null;
   if (older !== undefined) {
     const [position] = await s.q.query.event.findMany({
@@ -172,7 +172,7 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
     for (const { ts, id, actor, source, payload } of events) {
       cursor = { ts, id };
       const write = writes[examined++];
-      // Interpret unzoned journal dates as UTC once, independent of the viewer's time zone.
+
       const time = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(ts) ? ts : ts.replace(" ", "T") + "Z");
       if (!Number.isFinite(time)) continue;
       const timestamp = new Date(time).toISOString();

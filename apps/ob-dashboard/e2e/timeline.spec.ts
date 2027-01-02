@@ -1,5 +1,5 @@
-// OS-27: the Timeline page, from a reseeded store, against the built app (e2e/serve.ts). The world is
-// e2e/world.ts TIMELINE_*: one fixed week of TIMELINE_PROJECT, opened with an explicit from and to.
+
+
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,7 @@ test("the tiles count the range: Net is opened minus closed, and the median cycl
   await expect(tile(page, "Opened")).toContainText("4");
   await expect(tile(page, "Closed")).toContainText("2");
   await expect(tile(page, "Net")).toContainText("+2");
-  // The decision closed an hour after it opened; counted, the median would be 1.5 d.
+
   await expect(tile(page, "Median cycle")).toContainText("3.0 d");
   const week = page.getByRole("table", { name: "Weekly trend" }).getByRole("row").nth(1);
   await expect(week.getByRole("cell")).toHaveText([/9 Nov 2026/, "4", "2", "+2", "1", "3.0 d"]);
@@ -50,7 +50,7 @@ test("build steps fold to one line per row behind the Builds switch; the merge l
   await expect(sw).toHaveAttribute("aria-checked", "true");
   await expect(built.filter({ hasText: "built, row 9001, 4 h" })).toHaveCount(1);
   await expect(built.filter({ hasText: "row 9002, building" })).toHaveCount(1);
-  // Six row steps became two lines, plus the opened and merged lines.
+
   await expect(built).toHaveCount(4);
 
   await sw.click();
@@ -60,7 +60,7 @@ test("build steps fold to one line per row behind the Builds switch; the merge l
 
 test("Load older pages the feed by 200 and the pages join up", async ({ page }) => {
   await openPage(page, PATH);
-  // Page one: the 7 newest lines of the other tickets, then the busy ticket's newest moves to fill 200.
+
   await expect(page.getByRole("listitem")).toHaveCount(200);
   await expect(busyLines(page)).toHaveCount(193);
   await page.getByRole("button", { name: "Load older" }).click();
@@ -69,11 +69,11 @@ test("Load older pages the feed by 200 and the pages join up", async ({ page }) 
   await expect(page.getByRole("button", { name: "Load older" })).toHaveCount(0);
 });
 
-// OS-185: the group's projects together, each line naming its project; the Project select narrows to one.
+
 test("the group view counts every project in the group and names each line's project; a project narrows it", async ({ page }) => {
   await openPage(page, `/timeline?team=${GROUP_TEAM.name}&from=${TIMELINE_FROM}&to=${TIMELINE_TO}`);
   await expectTeam(page, GROUP_TEAM.name);
-  // TIMELINE_PROJECT's four, plus the sibling project's item opened on the 14th.
+
   await expect(tile(page, "Opened")).toContainText("5");
   await expect(tile(page, "Net")).toContainText("+3");
   await expect(line(page, SIBLING_TITLE).getByText(SIBLING_PROJECT, { exact: true })).toBeVisible();
@@ -88,7 +88,7 @@ test("the group view counts every project in the group and names each line's pro
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue(TIMELINE_PROJECT);
   await expect(tile(page, "Opened")).toContainText("4");
 
-  // Switching Team back to All teams clears ?project= while keeping the date range.
+
   await selectTeam(page, "");
   await expect(page).not.toHaveURL(/project=/);
   await expect(page).not.toHaveURL(/team=/);

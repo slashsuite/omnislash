@@ -143,7 +143,7 @@ test("distinct references in every dimension conserve the projection's counts an
     for (const kind of ["all", "exclusive", "shared", "unknown"] as const) {
       const selected = rows.filter(row => kind === "all" || row.allocation.kind === kind);
       expect(selected).toHaveLength(day[kind].requestCount);
-      // Fixture rates produce whole-dollar subtotals.
+
       expect(selected.reduce((total, row) => total + BigInt(row.price.knownSubtotalUsd), 0n))
         .toBe(BigInt(day[kind].knownSubtotalUsd));
       for (const category of categories) {

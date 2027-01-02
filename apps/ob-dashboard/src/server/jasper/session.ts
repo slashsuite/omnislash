@@ -29,5 +29,5 @@ const publicPerson = createServerOnlyFn(async (strict: boolean) => {
 
 export const getJasperSession = createServerFn().handler(() => publicPerson(false));
 
-// An unavailable identity provider must not look like a confirmed sign-out.
+
 export const getOptionalAccount = createServerFn().handler(() => publicPerson(true));

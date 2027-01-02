@@ -9,9 +9,9 @@ import { LeaseWaitSignalled, waitUntilAcquired } from "../src/lease.ts";
 import { leaseWaitTitle, T3_THREAD_ENV } from "../src/lease-wait-title.ts";
 import { NEEDS_YOU_MARKER } from "../src/spinoff-state-reason.ts";
 
-// OB-2153: a thread waiting on a lease wears a `⏳<label>` marker in front of its title while it waits, and gets
-// its own title back however the wait ends. Since OB-2169 the marker is short (`⏳🌐` for cpu:browser) and one per
-// resource; lease-hold-title-2169.test.ts covers the labels, several markers and the hold.
+
+
+
 
 const TITLE = "OB-2153 · A thread waiting for a lease says so in its title";
 const MARKED = `⏳🌐 · ${TITLE}`;
@@ -107,7 +107,7 @@ describe("the lease-wait marker (OB-2153, short form since OB-2169)", () => {
     const needsYou = `${NEEDS_YOU_MARKER} ${TITLE}`;
     expect(wait(needsYou)).toBe(`⏳🌐 · ${needsYou}`);
     expect(clear(`⏳🌐 · ${needsYou}`)).toBe(needsYou);
-    // The needs-you marker moves behind the lease marker and never disturbs it.
+
     expect(titleWithNeedsYou(MARKED, "needs-human")).toBe(`⏳🌐 · ${needsYou}`);
     expect(titleWithNeedsYou(`⏳🌐 · ${needsYou}`, "working")).toBe(MARKED);
   });
@@ -120,7 +120,7 @@ describe("the lease-wait marker (OB-2153, short form since OB-2169)", () => {
 });
 
 describe("lease run retitles its thread while it waits (OB-2153)", () => {
-  // The wait-then-grant sequence (now `⏳`, `🔒`, then the original) is lease-hold-title-2169.test.ts's (OB-2169).
+
   test("with no T3CODE_THREAD_ID a wait makes no T3 call", async () => {
     delete process.env[T3_THREAD_ENV];
     const t3 = fakeT3();

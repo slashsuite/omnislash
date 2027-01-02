@@ -1,6 +1,6 @@
-// One regular builder per repo: the claim takes `repo:<project id>`, a dispatch into a held project is refused
-// unless it says --parallel '<why>', and every path that ends a build frees the slot. In-process against fresh
-// SQLite databases, a fake T3 and a faked shell: no network and no live store.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,8 +62,8 @@ async function ticket(db: Db, project: string | null, opts: { priority?: number;
   return id;
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Dispatch, through the real `ob spinoff <ref>` handler.
+
+
 
 async function cliTicket(dbPath: string, project: string | null, opts: { priority?: number; tags?: string[] } = {}): Promise<string> {
   const db = openDb(dbPath);
@@ -214,7 +214,7 @@ describe("a dispatch into a project another builder holds", () => {
     }
     expect(await holderOf(dbPath, "repo:acme")).toBe(`build-${plain}`);
 
-    // with no project there is no slot at all
+
     const dbPath2 = freshDbPath();
     const loose = await cliTicket(dbPath2, null);
     const loose2 = await cliTicket(dbPath2, null);
@@ -230,8 +230,8 @@ describe("a dispatch into a project another builder holds", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// The claim, and every path that frees the slot.
+
+
 
 function storeFixture(): { db: ReturnType<typeof freshDb>; repo: string } {
   seams();
@@ -267,14 +267,14 @@ describe("the claim takes repo:<project id>", () => {
     const a = await claimed(db, repo, await ticket(db, "acme"));
     const hold = await liveHold(db, "repo:acme");
     expect(hold?.holder).toBe(builderIdOf(a));
-    expect(hold?.ttl_s).toBe(900); // the builder's own lease TTL, renewed by its heartbeat
+    expect(hold?.ttl_s).toBe(900);
     expect((await liveHold(db, `ticket:${a.ticket_ref.toLowerCase()}`))?.holder).toBe(builderIdOf(a));
 
     const second = await ticket(db, "acme");
     const b = await queue(db, repo, second);
     const out = await claimSpinoffRow(db, b.id);
     expect(out.error).toContain(`repo:acme held by ${builderIdOf(a)} for ${a.ticket_ref}; one builder per repo by default`);
-    // one transaction with ticket: and worktree:, so the refused row took none of its own keys
+
     expect(await liveHold(db, `ticket:${second.toLowerCase()}`)).toBeNull();
   });
 
@@ -428,11 +428,11 @@ describe("a split client's --parallel dispatch", () => {
     const { db, repo } = storeFixture();
     const a = await claimed(db, repo, await ticket(db, "acme"));
     const second = await ticket(db, "acme");
-    // The server queued the row and recorded the --parallel on its trail; this machine's replica holds the row
-    // and the holder's repo:acme lease, but not that trail line.
+
+
     const row = await queue(db, repo, second);
     expect((await decisionsForItem(db, second)).some((d) => d.to === "parallel")).toBe(false);
-    await setConfig(db, "repo_checkouts", JSON.stringify({ acme: repo })); // only a slug crosses the wire
+    await setConfig(db, "repo_checkouts", JSON.stringify({ acme: repo }));
     const sent: string[][] = [];
     const answer = (argv: string[]): string =>
       argv[1] === "queue" ? JSON.stringify({ row, deduped: false })

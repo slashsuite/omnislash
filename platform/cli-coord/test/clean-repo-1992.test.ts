@@ -1,7 +1,7 @@
-// OB-1992: no ob in another repo's PR. A CLEAN repo (every repo but omnislash) gets a title-slug branch, no
-// ref in its subjects, the verdict on the spinoff row instead of in git, and a handoff and land guard that
-// refuse a PR carrying ob. omnislash keeps its own flow. Every test here runs on injected seams: no network,
-// no GitHub, no live DB.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +54,7 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-// --- 1: which repo is ob's own ------------------------------------------------------------------------------
+
 
 describe("isObRepo: omnislash and personal are ob's own", () => {
   test("omnislash in every spelling a caller holds", () => {
@@ -78,7 +78,7 @@ describe("isObRepo: omnislash and personal are ob's own", () => {
   });
 });
 
-// --- 2: the branch ----------------------------------------------------------------------------------------
+
 
 describe("a clean repo's branch is a slug of the ticket title (design 2)", () => {
   test("lowercase words, at most 40 characters, cut at a word boundary; refs and ob's own words dropped", () => {
@@ -124,7 +124,7 @@ describe("a clean repo's branch is a slug of the ticket title (design 2)", () =>
     expect(worktreeKeyOf(ob)).toBe("ob-1992");
     expect(builderIdOf(ob)).toBe("ob-1992");
     expect(builderIdOf({ ...clean, agent_id: "custom" })).toBe("custom");
-    // a bare issue ref keys as issue-<n>, never a leading dash
+
     expect(builderIdOf({ ...clean, ticket_ref: "#136" })).toBe("issue-136");
   });
 
@@ -133,7 +133,7 @@ describe("a clean repo's branch is a slug of the ticket title (design 2)", () =>
     const db = openDb(dbPath, { create: true });
     const itemId = await createItem(db, { type: "task", title: "Keep the zoom level on reload" });
     db.close();
-    restores.push(__setSh(() => ({ ok: false, err: "", out: "" }))); // no branch is taken, locally or on origin
+    restores.push(__setSh(() => ({ ok: false, err: "", out: "" })));
     const clean = fakeCleanRepoDir("hackcove");
     const slug = JSON.parse((await runCli(dbPath, ["spinoff", "brief", itemId, "--repo", clean, "--json"])).out);
     expect(slug.branch).toBe("keep-the-zoom-level-on-reload");
@@ -144,7 +144,7 @@ describe("a clean repo's branch is a slug of the ticket title (design 2)", () =>
   });
 });
 
-// --- 3: the verdict on the row -----------------------------------------------------------------------------
+
 
 describe("the verdict lives on a clean repo's row (design 3)", () => {
   test("rowStateText renders the recorded verdict as the State paragraph every reader parses", () => {
@@ -257,7 +257,7 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
   test("recordSpinoffVerdict stores the three columns, refuses personal and a bad word", async () => {
     const db = freshDb();
     const queued = (await enqueueSpinoff(db, { ticketRef: "HC-7", repo: "/r/hackcove", branch: "keep-zoom", mode: "interactive", brief: "b" })).row;
-    // OS-211: a queued row has no builder, so it takes no verdict; the builder records it while the row is building.
+
     await expect(recordSpinoffVerdict(db, queued, { verdict: "landable" })).rejects.toThrow("a verdict is recorded only on a row a builder is on");
     db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(queued.id);
     const row = (await getSpinoffRow(db, queued.id))!;
@@ -273,7 +273,7 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath, { create: true });
     const { row } = await enqueueSpinoff(db, { ticketRef: "HC-7", repo: "/r/hackcove", branch: "keep-zoom", mode: "interactive", brief: "b" });
-    db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(row.id); // OS-211: the builder records it while building
+    db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(row.id);
     db.close();
     const r = await runCli(dbPath, ["spinoff", "state", "HC-7", "landable", "--reason", "all green", "--gate", "green (test 12)"]);
     expect(r.code).toBe(0);
@@ -307,7 +307,7 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
   });
 });
 
-// --- 4 and 6: the handoff -----------------------------------------------------------------------------------
+
 
 /** A launched clean-repo row on a tracker item, in a real empty worktree. */
 async function seedCleanHandoff(dbPath: string): Promise<{ itemId: string; wt: string }> {
@@ -330,7 +330,7 @@ function fakeGitGh(commits: string, pr: { title: string; body: string } | null):
       if (line.includes("--porcelain")) return { ok: true, err: "", out: "" };
       if (line.includes("rev-list --count")) return { ok: true, err: "", out: "1\n" };
       if (line.includes("rev-parse --verify --quiet HEAD")) return { ok: true, err: "", out: `${CLEAN_HEAD}\n` };
-      // OB-2044, OS-211: the open PR is at HEAD with a green gate (a branch with commits needs its PR to hand off).
+
       if (cmd[0] === "gh" && cmd[2] === "list") {
         const open = pr ? [{ number: 7, url: "https://github.com/o/r/pull/7", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: CLEAN_HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }] : [];
         return { ok: true, err: "", out: JSON.stringify(open) };
@@ -460,7 +460,7 @@ describe("ob spinoff handoff in omnislash and personal", () => {
   });
 });
 
-// --- 6: the leak check itself and the land guard ------------------------------------------------------------
+
 
 describe("obLeaks (design 6)", () => {
   test("omnibus in a PR body is a word leak (OS-65)", () => {
@@ -575,7 +575,7 @@ describe("the land guard refuses ob in a clean repo's squash (design 5 and 6)", 
   });
 });
 
-// --- 7: ob issue landed ---------------------------------------------------------------------------------
+
 
 describe("ob issue landed in a clean repo (design 7)", () => {
   const branch = (over: Partial<MergedBranch> & { name: string }): MergedBranch => ({ tip: "tip", ownCommits: true, proof: "base-sha", mention: null, ...over });
@@ -608,7 +608,7 @@ describe("ob issue landed in a clean repo (design 7)", () => {
   });
 });
 
-// --- 8: the launch prompt one-liner ------------------------------------------------------------------------
+
 
 describe("the launch prompt carries the one-line rule in a clean repo only (design 8)", () => {
   test("a clean repo's brief ends with the rule and the builder id; omnislash's carries the verdict line; personal's neither", async () => {

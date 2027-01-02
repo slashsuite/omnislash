@@ -85,11 +85,11 @@ export function ScopingPage({ freeze, evidenceActions, owner, register = "readin
   useEffect(() => {
     const row = page.current?.querySelector("nav");
     const chip = row?.querySelector<HTMLElement>("[aria-pressed=true]");
-    // Only the row moves: scrollIntoView would also move the page on load.
+
     if (row && chip) row.scrollLeft = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
     if (!jumped.current) return;
     jumped.current = false;
-    // A check's link is hidden with its panel, so focus moves to the chip or tab it opened.
+
     (register === "readiness" ? page.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]") : chip)?.focus();
   }, [register, section]);
   function go(place: Place) {

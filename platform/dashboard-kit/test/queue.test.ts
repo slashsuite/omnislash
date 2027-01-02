@@ -1,6 +1,6 @@
-// OS-25: the Queue page's read. Each band's order is `ob next --project`'s with Today set aside, every band shows
-// (empty ones too), a Today item is marked in its place, and the kit's own write mapping (top with a priority,
-// setPriority) moves items the way the page asks. The core order moves have their own tests. In-memory sqlite, no network.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { eq } from "../../../apps/cli/src/db/orm.ts";
 import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
@@ -49,11 +49,11 @@ describe("queueView", () => {
     expect(v.project!.id).toBe("omnislash");
     expect(v.itemsStamp).toBe(await itemsStamp(store));
     expect(v.bands.map((b) => b.name)).toEqual(["critical", "urgent", "flake", "high", "medium", "low", "none"]);
-    // No priority in the focus project counts as high, as in ob next.
+
     expect(titles(v)).toEqual({ critical: [], urgent: ["u1"], flake: [], high: ["none-in-focus", "h1"], medium: ["m2", "m1"], low: [], none: [] });
     expect(v.bands.find((b) => b.name === "medium")!.items.map((i) => i.today)).toEqual([true, false]);
 
-    // Parity: ob next's order with the Today items lifted out of the top is the page's order, band after band.
+
     const next = (await nextWorklist(store, { project: "omnislash" })).items.filter((i) => i.today_rank === null).map((i) => i.title);
     expect(v.bands.flatMap((b) => b.items.filter((i) => !i.today).map((i) => i.title))).toEqual(next);
   });
@@ -122,14 +122,14 @@ describe("itemsStamp", () => {
   });
 });
 
-// OS-185: the page opens on a group (a team), its projects merged, and drills into one project on request.
+
 describe("queue by group", () => {
   async function teams() {
     const w = await world();
     await addTeam(w.store, { name: "slash", icon: "⚔️", display_name: "Slash" });
     await addTeam(w.store, { name: "personal", icon: "🏠", display_name: "Personal" });
     await addTeam(w.store, { name: "empty" });
-    // world() puts both projects in the test team: omnislash moves to slash, and other is in no team.
+
     const p = w.store.t.project;
     await w.store.q.update(p).set({ team_name: "slash" }).where(eq(p.id, "omnislash"));
     await w.store.q.update(p).set({ team_name: null }).where(eq(p.id, "other"));
@@ -161,7 +161,7 @@ describe("queue by group", () => {
     expect(titles(v)).toMatchObject({ urgent: ["ts-urgent"], high: ["ts-high", "os-high"] });
     expect(v.bands.flatMap((b) => b.items.map((i) => `${i.title}@${i.project.id}`)).sort()).toEqual(["os-high@omnislash", "ts-high@taskslash", "ts-urgent@taskslash"]);
 
-    // The drill down: one project of the group, and a `?project=` link alone stays in All teams with that project narrowed.
+
     const one = await queueView(store, { team: "slash", project: "taskslash" });
     expect(one.group.id).toBe("slash");
     expect(one.project!.id).toBe("taskslash");
@@ -171,12 +171,12 @@ describe("queue by group", () => {
     expect(solo.group.label).toBe("All teams");
     expect(solo.project!.id).toBe("budget");
     expect(titles(solo).high).toEqual(["budget-high"]);
-    // A project outside the named team keeps the named team's scope without leaking the foreign project.
+
     const mismatch = await queueView(store, { team: "slash", project: "budget" });
     expect(mismatch.group.id).toBe("slash");
     expect(mismatch.project).toBeNull();
     expect(titles(mismatch).high).toEqual(["ts-high", "os-high"]);
-    // The projects in no team are their own group.
+
     expect(titles(await queueView(store, { team: OTHER_GROUP })).high).toEqual(["other-high"]);
   });
 
@@ -217,13 +217,13 @@ describe("queue by group", () => {
     expect((await queueView(store, { team: "nope" })).group.id).toBe(ALL_TEAMS);
     await setConfig(store, "focus_project", "budget");
     expect((await queueView(store)).group.id).toBe(ALL_TEAMS);
-    // A team with no projects is not a group, so asking for it falls back to All teams too.
+
     expect((await queueView(store, { team: "empty" })).group.id).toBe(ALL_TEAMS);
   });
 });
 
-// OS-214: a fresh SQLite tracker has no projects. The Queue and Timeline pages read the scope first, and that used
-// to throw "no projects yet", which the built app served as a 500.
+
+
 describe("a store with no projects", () => {
   test("is an empty scope, not a refusal; a named project is still refused", async () => {
     const store = sqliteStoreFor(freshDb());

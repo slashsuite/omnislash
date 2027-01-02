@@ -1,6 +1,6 @@
 import { intakeCommands } from "../src/request-ref.ts";
-// How ob routes each command between a home and a team server named in servers.jsonc. Offline: both servers are
-// real Bun servers bound to 127.0.0.1 (test/support/two-servers.ts).
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

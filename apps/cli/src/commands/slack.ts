@@ -5,16 +5,16 @@ import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 import { asStore, type Store } from "../db/store.ts";
 
-// ── `ob slack` after ob 208 ──────────────────────────────────────────────────────────────────────
-// Scheduled Slack ingestion is RETIRED. The connector read a Slack user token from ~/.slack_token, a
-// file that has never existed here, so `com.omnislash.slack-sync` failed on every run from the day it
-// was configured. Work Slack is read-only awareness under the messaging footprint, and that awareness
-// now comes from the claude.ai Slack connector at the point of use, so there
-// is no token to mint and nothing left to poll.
-//
-// What remains is this read: `slack_message` holds whatever was ingested while the connector worked,
-// the repo's rule is that ingested data stays, and a table with no reader is data that has effectively
-// been dropped. It needs no credential and touches no network.
+
+
+
+
+
+
+
+
+
+
 
 export interface SlackMessageRow {
   id: number;

@@ -1,21 +1,21 @@
-// A shared project's secrets, the store half. Each project holds named secrets; a user reaches them
-// through their API token's grant (the `env` family plus the project), never through a .env file.
-//
-// One row per VERSION in `project_secret`, encrypted with this host's master key exactly as the owner's
-// personal `secret` table is (secrets.ts: AES-256-GCM, a random iv per row, the GCM tag). The owner's personal
-// store, KNOWN_SECRETS and the /secrets routes are untouched: this is a separate table under a separate route.
-//
-// The lifecycle, made here so a client never has to know it:
-//   set     a NEW name only, as version 1. An existing name is refused: replacing a value is a rotate.
-//   rotate  an EXISTING name only: writes version n+1 and retires version n (`retired_at = now`).
-//   read    the current version, or a named one; a retired version reads for 24 hours after it was retired, so
-//           a deploy that started before the rotate can finish, and then it is gone.
-//   remove  every version of the name.
-// Each rotate prunes the versions retired more than 24 hours ago. Every function takes the clock, so a test
-// moves time on without sleeping.
-//
-// No value is logged, returned in a list or put in an error message here. The plaintext is bound to nothing
-// but encrypt(); what reaches the database driver is base64 ciphertext.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { and, asc, eq, isNull, isNotNull, lte } from "drizzle-orm";
 import { decrypt, encrypt } from "./secrets.ts";
 import type { Store } from "./db/store.ts";
@@ -114,7 +114,7 @@ export async function setProjectSecret(
     await lockProject(s, req.projectId);
     const current = await currentVersion(s, req.projectId, req.name);
     if (current !== null) return { ok: false, version: current } as const;
-    // remove deletes every version, so a name with no current version has no rows at all: it starts at 1.
+
     const version = 1;
     await s.q.insert(s.t.projectSecret).values({
       project_id: req.projectId,

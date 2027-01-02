@@ -1,6 +1,6 @@
-// OS-177: the builder routes are ranges of a 1-10 complexity score. These are the Done-when checks that are not
-// about a launch (the launch, urgent and credit checks live in platform/cli-coord/test/t3-dispatch.test.ts and
-// spinoff-urgent-tier.test.ts, beside the fake T3 they need).
+
+
+
 
 import { describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -62,7 +62,7 @@ describe("OS-177: a builder range set must cover 1-10 exactly once", () => {
 describe("OS-177: the score picks the range covering it", () => {
   test("role.* runs on the range covering 8 of a custom split", () => {
     const file = parseModelsFile(fileWith({ "builder.1-3": "haiku", "builder.4-4": "sonnet", "builder.5-10": "opus" }), "m.jsonc");
-    expect(resolveRoute({ ...emptyRouteInputs(), file }, "role.architect").chain).toEqual(["claudeAgent:opus"]); // a role thread names its provider
+    expect(resolveRoute({ ...emptyRouteInputs(), file }, "role.architect").chain).toEqual(["claudeAgent:opus"]);
   });
 
   test("the old tier form reads as the ranges 1-3, 4-6 and 7-10", () => {

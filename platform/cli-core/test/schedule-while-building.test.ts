@@ -1,5 +1,5 @@
-// `ob schedule add --while-building`: a repeating role job that fires only while its team has a build in flight (a row
-// launching, building or handed off). Fresh SQLite files, the API in process.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { eq } from "drizzle-orm";
@@ -216,7 +216,7 @@ test("the flag survives the API: add, show, an unrelated edit and an edit that t
   await post("/schedules/watchdog", { only_while_building: false });
   expect((await getScheduledJob(s, "watchdog"))!.only_while_building).toBe(false);
   expect((await client(["show", "watchdog"])).out).not.toContain(line);
-  // An older client does not send the field.
+
   await post("/schedules", { ...ROLE_JOB, name: "older" });
   expect((await getScheduledJob(s, "older"))!.only_while_building).toBe(false);
 });

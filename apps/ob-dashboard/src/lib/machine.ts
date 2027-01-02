@@ -1,6 +1,6 @@
-// OS-165: the Machine page's pure half. Which in-flight spinoff rows there are, and which state of the role
-// machine (platform/state-machine, drawn by RoleMachine) each one sits in. OS-241: the open tickets with no row in
-// flight sit in the planning states. Nothing here reads a file or the store.
+
+
+
 import { ROW_STATE } from "../../../../platform/state-machine/src/role.ts";
 import { SPINOFF_PHASES } from "../../../../platform/state-machine/src/spinoff-phase.ts";
 import type { SpinoffState } from "../../../../platform/state-machine/src/spinoff.ts";
@@ -138,12 +138,12 @@ export function inFlight<R extends MachineRowInput>(rows: readonly R[], items: r
   const out: { row: R; item: MachineItem }[] = [];
   for (const { item, legs } of newestDispatches(rows, items)) {
     for (const r of legs) {
-      // A retired newest row retires its ticket's dispatch: an older row behind it is history, not back in flight. So
-      // does a spike that has ended (OS-261): it is written only once its ticket is done, so a reopened spike ticket is
-      // back on its planning state, not drawn as shipped or as the architect's.
+
+
+
       const ended = r.status === "failed" && ((r.error ?? "").startsWith(ABANDONED) || (r.error ?? "").startsWith(SPIKE_END));
       if (r.status === LANDED || ended) continue;
-      // No ticket at all: a mis-dispatch whose ref is a CLI verb (`status`, `abandon`) or a scratch id (`9999999`).
+
       if (!item || item.closed) continue;
       out.push({ row: r, item });
     }
@@ -176,7 +176,7 @@ function newestDispatches<R extends MachineRowInput>(rows: readonly R[], items: 
   }
   return [...tickets.values()].map(({ item, rows: group }) => {
     const newest = group.reduce((a, b) => (b.id > a.id ? b : a));
-    // A trial's newest dispatch is the newest row of each leg; anything else is a single row.
+
     const legs = new Map<string, R>();
     if (newest.trial_leg) {
       for (const r of group) if (r.trial_leg && (!legs.get(r.trial_leg) || r.id > legs.get(r.trial_leg)!.id)) legs.set(r.trial_leg, r);

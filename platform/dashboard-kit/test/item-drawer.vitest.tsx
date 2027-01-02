@@ -1,11 +1,11 @@
-// Component tests (happy-dom). Named *.vitest.tsx so `bun test` never matches them; `vitest run` includes them (vitest.config.ts).
+
 // @vitest-environment happy-dom
-// OB-1939: the item drawer shows nothing of the previous item while the next loads, offers only the
-// buttons the server accepts, and ignores a transition result that arrives after a switch.
+
+
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// OB-2204: the drawer takes its three server functions as props, so these are plain stubs, not a module mock.
+
 import { activity, ticketSummary } from "../src/lib/ticket-summary.ts";
 import { ItemDrawer } from "../src/components/ItemDrawer.tsx";
 import type { ItemDetail } from "../src/lib/types.ts";
@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-// The drawer's own icon close button has no text; the action buttons are the ones with a visible label.
+
 const names = () => screen.queryAllByRole("button").map((b) => b.textContent ?? "").filter((t) => t !== "");
 const btn = (n: string) => screen.getAllByRole("button").find((b) => b.textContent === n)!;
 const has = (n: string) => screen.queryAllByRole("button").some((b) => b.textContent === n);

@@ -104,7 +104,7 @@ export async function freezeFixture(s: Store, workspace: "live" | "test", browse
   return { id, target, pm, owner, io, viewer, architect, view, confirm, edit, measures, pack, claim, login };
 }
 
-// Each mutation lives only for its refusal case. Use the same real reader and transaction on both engines.
+
 async function isolated(s: Store, run: (tx: Store) => Promise<void>) {
   const reset = new Error("Reset fixture");
   try {
@@ -264,7 +264,7 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
     await s.q.update(releases).set({ seq: 1 }).where(eq(releases.id, data.release));
     await verify(true);
     if (key === initiative) {
-      // JSON.parse rounds this just above the midpoint to 1, SQLite rounds down.
+
       const fractional = `{"release":"${second}","checkId":999999999999999944488848768742172978818416595458984376e-54}`;
       expect(JSON.parse(fractional).checkId).toBe(checkId);
       await duplicate(fractional, false);
@@ -416,7 +416,7 @@ export async function freezeStory(s: Store) {
     await tx.q.update(tx.t.project).set({ display_name: "Unrelated tracker" });
     await refused(tx, "Reload");
   });
-  // A confirmation that changes after the initial decision lookup must fail inside the transaction.
+
   const stale: Store = { ...s, txn: (what, body) => s.txn(what, async tx => {
     await tx.q.update(d).set({ revision: 2 }).where(eq(d.kind, "question"));
     return body(tx);
@@ -436,7 +436,7 @@ export async function freezeStory(s: Store) {
     await refused(tx, "Reload");
   });
 
-  // Fail the stage update after the snapshot insert, leaving the transaction manager intact.
+
   const failing: Store = { ...s, txn: (what, body) => s.txn(what, tx => {
     const q = new Proxy(tx.q, { get(db, prop) {
       if (prop !== "update") return Reflect.get(db, prop);
@@ -529,8 +529,8 @@ export async function freezeRaces(s: Store) {
     expect(await listSnapshots(s, id)).toHaveLength(0);
   }
   const latest = attempt.status === "fulfilled" ? 1 : 0;
-  // The fallback-owner lookup runs after planList, while freeze is evaluating checks.
-  // A second connection must not be able to update the question at this point.
+
+
   let locked = false;
   const probing = { employment: async (email: string) => {
     if (email === viewer.email) {

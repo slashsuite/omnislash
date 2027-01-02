@@ -5,7 +5,7 @@ import type { Store } from "../src/db/store.ts";
 import { AppError } from "../src/errors.ts";
 import { listHolds, purgeExpiredHolds, purgeHold, readHold, releaseHold, screenInput } from "../src/held-input.ts";
 
-// Synthetic twelve-digit prefix, with the check digit calculated independently.
+
 export function testId(prefix = "000229555508") {
   const sum = prefix
     .split("")

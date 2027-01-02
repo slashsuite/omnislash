@@ -1,6 +1,6 @@
-// `ob send <team> <role> "<body>"` and `ob inbox <team> <role>`: a team role's inbox (see ../inbox.ts for the record).
-//
-// One procedure serves the store and the API client: each passes an `InboxBackend` for the data.
+
+
+
 import type { Ctx, Flags } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { listRoleMessages, markRoleMessagesRead, parseMessageIds, sendRoleMessage, type RoleMessage, type RoleMessageInput } from "../inbox.ts";
@@ -96,7 +96,7 @@ export async function runInbox(ctx: InboxCtx, backend: InboxBackend): Promise<vo
     if (ctx.mode === "json") print(JSON.stringify(marked, null, 2));
     else if (ctx.mode === "quiet") print(marked.map((m) => m.id).join("\n"));
     else {
-      // A message read before keeps its first reader, so each line names the reader that is stored.
+
       print(marked.map((m) => (m.read_by === by ? `${team} ${role}: #${m.id} marked read by ${by}` : `${team} ${role}: #${m.id} was already read by ${m.read_by}`)).join("\n"));
     }
     return;

@@ -4,7 +4,7 @@ import { closeSync, existsSync, ftruncateSync, mkdirSync, openSync, renameSync, 
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// Only fixed diagnostics may cross the report boundary. Native errors can contain URLs or secrets.
+
 export class Refusal extends Error {}
 
 export const browserArgs = ["--headless", "--chrome-variant", "headless-shell"] as const;
@@ -35,7 +35,7 @@ export async function binary(local?: string) {
   return path;
 }
 
-// Kernel releases the lock even on a crash. Keep the inode to avoid an unlink race.
+
 export function lock(dir: string) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const libc = dlopen("libc.so.6", { flock: { args: ["int", "int"], returns: "int" } });

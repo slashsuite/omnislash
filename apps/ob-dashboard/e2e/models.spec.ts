@@ -1,6 +1,6 @@
-// OS-146: the Models page's happy paths, each from a reseeded store, against the built app (e2e/serve.ts). The CLI
-// legs run the real `ob models` on the same store, so a save here is proved to be the server value every machine
-// reads, and a CLI change is proved to show here.
+
+
+
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

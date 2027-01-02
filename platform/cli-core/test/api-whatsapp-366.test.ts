@@ -1,9 +1,9 @@
-// ob 366 -- `ob whatsapp search` / `ob whatsapp recent` over the API. Read-only: the messages live in
-// Postgres. OB-1809 served the rest (api-whatsapp-1809.test.ts); only `bridge` still refuses by name.
-//
-// The CLIENT half runs against a STUBBED transport (no network, no token file, no database), following
-// api-client-353's seam. The SERVER half runs against a REAL store through the ob 325 harness -- a local
-// cluster on a unix socket, no network and no live database.
+
+
+
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -215,7 +215,7 @@ describe("`ob whatsapp search|recent` over a stub transport (366)", () => {
   });
 });
 
-// --- server half: a real store, reads of what was written --------------------------------------------
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 

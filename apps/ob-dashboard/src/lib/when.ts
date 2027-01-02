@@ -1,5 +1,5 @@
-// OS-315: a stored ISO time as a person reads it: how far off it is, then the local clock time ("in 12 min, 11:00",
-// "3 h ago, Mon 09:00"). The page puts the ISO itself in the element's title.
+
+
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;

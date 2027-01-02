@@ -1,13 +1,13 @@
-// OB-2006: `ob wiki`, the project wiki. Markdown pages in the OmniSlash checkout's `wiki/`, one per project
-// under `wiki/projects/<slug>.md` and anything else under `wiki/topics/<slug>.md`. OB-2007 adds the incident
-// log: `wiki/incidents/<area>.md`, one file per area, newest entry first, written by `ob wiki log`. A project page carries a GENERATED facts block between two markers, then hand
-// notes. The committed block holds only what is true on every machine and moves rarely (name, slug, kind,
-// key, remote, whether repos/<slug>/AGENTS.md exists), so `ob wiki check` drifts only when the project
-// itself changed. The machine-and-moment facts (local path, open counts, recent closes) are PRINTED by
-// `ob wiki <slug>` and never written to a file.
-//
-// The pages are files on THIS machine (as `repos/` is for `project rules`), the facts come from the
-// tracker through `ctx.store ?? ctx.db` as `cmdProject` does, so it works local and over the API.
+
+
+
+
+
+
+
+
+
+
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -219,9 +219,9 @@ export function localCheckout(checkouts: Record<string, string>, slug: string, h
 }
 
 async function liveFacts(src: WikiSource, p: Project): Promise<Live> {
-  // The same rule as `ob list --open` (items.ts queryItems), so the counts can be compared with it: a reference
-  // is a document and never counts; an item is open until `done`, and a decision only until decided (OS-337).
-  // "Last closed" stays the items closed at `done`: a decided decision is a record, not closed work.
+
+
+
   const rows = (await src.tasks(p.id)).filter((r) => !NON_QUEUE_TYPES.includes(r.type));
   const isClosed = (r: WikiTask) => r.status === "done";
   const isOpen = (r: WikiTask) => !isClosed(r) && !(r.type === "decision" && isClosedStatus(r.type, r.status));
@@ -241,7 +241,7 @@ async function liveFacts(src: WikiSource, p: Project): Promise<Live> {
   try {
     localPath = localCheckout(await src.checkouts(), p.id);
   } catch {
-    unknown = true; // a failed repo_checkouts read must not lose the page, nor claim the repo is absent
+    unknown = true;
   }
   return {
     local_path: localPath,
@@ -296,8 +296,8 @@ async function showPage(ctx: WikiCtx, name: string): Promise<void> {
     const block = renderFacts(project);
     const hasPage = existsSync(projFile);
     const text = hasPage ? readFileSync(projFile, "utf8") : null;
-    // A page whose markers are missing or broken still prints the fresh block, ahead of the file as it is.
-    // A page with extra markers is printed as it is under the fresh block: `check` and `refresh` refuse that shape.
+
+
     const page =
       text === null
         ? `# ${project.name}\n\n${block}\n`
@@ -312,7 +312,7 @@ async function showPage(ctx: WikiCtx, name: string): Promise<void> {
     print(`${page.replace(/\n+$/, "")}\n${note}\n${renderLive(live, name)}`);
     return;
   }
-  // A project page for a project the tracker no longer has: still readable, which is how `check` reports it.
+
   if (existsSync(projFile)) {
     const page = readFileSync(projFile, "utf8");
     if (ctx.mode === "json") print(JSON.stringify({ name, type: "project", has_page: true, orphan: true, page }, null, 2));
@@ -380,7 +380,7 @@ async function refresh(ctx: WikiCtx, only: string | undefined): Promise<void> {
   }
   if (ctx.mode === "json") print(JSON.stringify({ written, unchanged, refused: bad }, null, 2));
   else print(`refreshed ${written.length}${written.length ? ` (${written.join(", ")})` : ""}, unchanged ${unchanged.length}`);
-  // Every page that could be refreshed was; the ones that could not are named together, exit 1.
+
   if (bad.length) throw new AppError(bad.join("\n"));
 }
 
@@ -442,19 +442,19 @@ export async function runWiki(ctx: WikiCtx): Promise<void> {
   return showPage(ctx, sub);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// OB-2007: the incident log. `wiki/incidents/<area>.md`, one file per area, newest entry first:
-//
-//   # Incidents: network
-//
-//   ## 2026-11-02: DHCP pool overlapped fixed addresses, then a router factory reset
-//   - what: ...
-//   - cause: ...
-//   - fix: ...
-//   - tickets: OB-123, OB-456
-//
-// A field may run over several lines (an indented line continues the field above it).
-// ---------------------------------------------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The areas that may start a log without `--new-area`. */
 const STARTER_AREAS = ["home-assistant", "network", "deploy", "daemon", "sources", "ops"];
@@ -509,7 +509,7 @@ export function parseIncidents(text: string): IncidentEntry[] {
         inWhat = key[1] === "what";
         if (inWhat && key[2]!.trim()) cur.hasWhat = true;
       } else if (inWhat && /^\s+\S/.test(line)) {
-        cur.hasWhat = true; // the text of a `- what:` field that runs onto the next line
+        cur.hasWhat = true;
       }
     }
   }
@@ -629,8 +629,8 @@ async function logIncident(ctx: WikiCtx): Promise<void> {
   if (!text.trim()) {
     next = `# Incidents: ${area}\n\n${entry}\n`;
   } else {
-    // Newest first: go above the first entry that is older than this one (a same-day entry goes above too);
-    // an entry whose heading has no valid date is skipped, so a malformed one never pulls the new entry down.
+
+
     let at = -1;
     let pos = 0;
     for (const line of text.split("\n")) {

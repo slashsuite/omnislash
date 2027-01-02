@@ -1,7 +1,7 @@
-// OB-2004 -- `ob doc`: reference documents, a living, versioned, non-task record.
-//
-// Local half: the real command through `runCli` against a temp SQLite file. API half: the same commands
-// through the API client against the in-process server (`createObApi`), as `ob decision` is proven.
+
+
+
+
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { preparePackage } from "../../../apps/cli/test/package-snapshot-story.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -114,7 +114,7 @@ describe("every change keeps a version (2)", () => {
     expect(history[0].body).toBe("third text");
     expect(history[3].title).toBe("Bumble profile");
 
-    // the human form is the text itself: no header and no newline added (printRaw -> process.stdout)
+
     const realWrite = process.stdout.write.bind(process.stdout);
     let raw = "";
     (process.stdout.write as unknown) = (chunk: string, cb?: () => void) => {
@@ -239,7 +239,7 @@ describe("over the API (5)", () => {
     expect(now.title).toBe("Renamed");
     expect(await ok(clientDb, ["doc", "list", "--project", "personal"], deps)).toContain("Renamed");
 
-    // the server's own store holds the versions
+
     expect((await referenceVersions(store, id)).length).toBe(2);
   }, spawnBudget(1));
 });
@@ -313,7 +313,7 @@ for (const api of [false, true]) {
     expect(await referenceVersions(store, id)).toMatchObject([{ n: 1, title: "Bumble profile", body: BODY_ONE }]);
     expect((await runCli(client, ["note", id, "lost"], deps)).err).toContain(first.id);
     await freeze({ doc: id, docVersion: 2 });
-    await freeze(); // The newest snapshot now names a different document.
+    await freeze();
     const frozen = state();
     expect((await runCli(client, [...set, "--expect-version", "1"], deps)).err).toContain(first.id);
     expect(state()).toEqual(frozen);

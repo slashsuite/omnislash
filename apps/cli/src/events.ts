@@ -7,11 +7,11 @@ import { event } from "./db/schema.ts";
 
 export interface EventInput {
   ts: string;
-  source: string; // github | linear | skill:<name>
-  type: string; // ready_for_review | review_comment | review | state_change | ticket_completed | pr_synced | reopened
+  source: string;
+  type: string;
   itemId?: string | null;
   actor?: string | null;
-  cause?: string | null; // bug | requirements (qa_rework only)
+  cause?: string | null;
   payload?: unknown;
 }
 
@@ -81,24 +81,24 @@ export function eventsBetween(
     .orderBy(asc(event.ts))
     .all() as EventRow[];
 }
-// --- the store-aware forms (337) --------------------------------------------------------------------
-//
-// `ob log` is ported; the twenty-eight other call sites of the three functions above are not, and every
-// one of them sits inside a synchronous call chain through the connectors, metrics, alerts, audit and
-// `ob show`'s detail block. So the event store follows the settings.ts precedent rather than dragging
-// all of them into one change: the synchronous functions above stay exactly as they are, typed
-// `Database` so it is obvious at the call site that they are the old sqlite-only path, and a ported
-// caller uses the `...For` forms here.
-//
-// Neither can answer from the wrong engine. The synchronous ones are reachable only from a raw handle,
-// and in postgres mode an unported command never gets one -- db.ts's guard refuses to open the file.
-//
-// TWO DIALECT DIFFERENCES ARE FIXED HERE RATHER THAN CARRIED OVER:
-//   * IFNULL is a SQLite builtin Postgres does not have, so the idempotency probe uses COALESCE.
-//   * ordering by `ts` alone left ties to fall wherever the plan put them, which is stable-ish on
-//     SQLite (rowid order) and arbitrary on Postgres. `id` breaks them. `ts` is NOT NULL on both
-//     engines (see the event table in db/schema.ts and db/pg/schema.ts), so neither ordering can meet
-//     the NULLS-first (Postgres) vs NULLS-last (SQLite) difference -- that was checked, not assumed.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The store-aware form of `recordEvent`. Same idempotency: a matching row is not duplicated. */
 export async function recordEventFor(db: Database | Store, e: EventInput): Promise<void> {
@@ -138,7 +138,7 @@ export async function eventsBetweenFor(
   const conditions = [];
   if (opts.source) conditions.push(eq(s.t.event.source, opts.source));
   if (opts.type) conditions.push(eq(s.t.event.type, opts.type));
-  // What one user did, e.g. which project secrets they read.
+
   if (opts.actor) conditions.push(eq(s.t.event.actor, opts.actor));
   if (opts.since) conditions.push(gte(s.t.event.ts, opts.since));
   if (opts.until) conditions.push(lte(s.t.event.ts, opts.until));

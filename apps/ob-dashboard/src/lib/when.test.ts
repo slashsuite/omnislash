@@ -37,7 +37,7 @@ test("a next time that has passed reads due or overdue, never ago", () => {
   expect(whenText("2026-11-30T11:59:30.000Z", now, { next: true })).toMatch(/^due now, /);
   expect(whenText("2026-11-30T12:00:00.000Z", now, { next: true })).toMatch(/^due now, /);
   expect(whenText("2026-11-30T12:12:00.000Z", now, { next: true })).toMatch(/^in 12 min, /);
-  // A last time in the past still reads ago.
+
   expect(whenText("2026-11-24T12:00:00.000Z", now)).toMatch(/^6 d ago, /);
 });
 

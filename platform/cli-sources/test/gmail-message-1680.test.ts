@@ -1,6 +1,6 @@
-// ob 1680 -- `gmail read`, `gmail attachment` and `gmail draft --attach`. A fake GmailDraftClient stands in
-// for Google (fixture API payloads through the existing seam), so nothing here touches the network, and
-// every test asserts that nothing was sent.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -224,7 +224,7 @@ describe("saveAttachments (1680)", () => {
   });
 });
 
-// --- --attach: a MIME round trip ----------------------------------------------------------------------
+
 
 interface ParsedPart {
   headers: Record<string, string>;
@@ -289,7 +289,7 @@ describe("--attach MIME round trip (1680)", () => {
     expect(parts[1]!.headers["content-type"]).toBe('application/pdf; name="Invoice 4411.pdf"');
     expect(parts[1]!.body.equals(PDF)).toBe(true);
     expect(parts[2]!.body.equals(big)).toBe(true);
-    // Lines stay within RFC 5322's 78-character guidance for the base64 payloads.
+
     for (const line of Buffer.from(raw, "base64url").toString("utf8").split("\r\n")) expect(line.length).toBeLessThanOrEqual(98);
   });
 

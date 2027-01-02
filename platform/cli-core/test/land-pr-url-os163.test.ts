@@ -1,9 +1,9 @@
-// OS-163: the dashboard timeline draws a Merged line for a landed spinoff row only when the row's landed
-// transition carries `pr_url`. Every land path now reads the branch's merged PR (`gh pr list --head <branch>
-// --state merged`, in the repo checkout, where gh is: the client in API mode) and records it on that event.
-//
-// Hermetic: gh is the `sh` seam, stubbed; the API is the real server over a temp sqlite store, called in-process as
-// the client's transport. No network, no live DB.
+
+
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -37,7 +37,7 @@ let ghCalls: { cmd: string[]; cwd: string | undefined }[] = [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "os-163-"));
-  repo = join(dir, "acme"); // the repo checkout, on this machine
+  repo = join(dir, "acme");
   mkdirSync(repo, { recursive: true });
   ghCalls = [];
 });
@@ -119,7 +119,7 @@ describe("mergedPrUrlFor (OS-163)", () => {
     expect(mergedPrUrlFor(repo, "b")).toBeNull();
     ghCalls = [];
     expect(mergedPrUrlFor(join(dir, "not-here"), "b")).toBeNull();
-    expect(mergedPrUrlFor("acme", "b")).toBeNull(); // a slug that resolved to nothing here
+    expect(mergedPrUrlFor("acme", "b")).toBeNull();
     expect(ghCalls).toEqual([]);
   });
 });
@@ -128,12 +128,12 @@ describe("the local land paths record the merged PR (OS-163)", () => {
   test("ob close: the landed event carries pr_url, and the timeline draws a Merged line from it", async () => {
     stubGh([{ url: PR }]);
     const { store, id, rowId } = await seed();
-    await closeAndLand(store, id, {}, {}, localMergedPrUrl(store)); // what `ob close` passes
+    await closeAndLand(store, id, {}, {}, localMergedPrUrl(store));
     expect((await getSpinoffRow(store, rowId))!.status).toBe("merged");
     const payload = await landedPayload(store, id);
     expect(payload).toMatchObject({ from: "handed-off", to: "landed", spinoff_row: rowId, pr_url: PR });
 
-    // The recorded event, as the dashboard reads it, into the timeline's fold.
+
     const events = (await eventsForItemFor(store, id, 50, { source: DECISION_SOURCE, type: DECISION_TYPE })) as TimelineEvent[];
     const day = new Date().toISOString().slice(0, 10);
     const item = { id, ref: id, title: "ship it", type: "task", status: "done", created_at: `${day}T00:00:00.000Z`, closed_at: null, block_reason: null };
@@ -310,7 +310,7 @@ describe("the API land paths carry the PR the client read (OS-163)", () => {
   test("ob spinoff reconcile over the API sends the PR it read here, and the host records it", async () => {
     stubGh([{ url: PR }]);
     const { db, store, id, rowId } = await seed();
-    orm(db).update(item).set({ status: "done" }).where(eq(item.id, id)).run(); // closed elsewhere, row not yet landed
+    orm(db).update(item).set({ status: "done" }).where(eq(item.id, id)).run();
     const { transport, bodies } = serverTransport(store);
     const r = await runCli(freshDbPath(), ["spinoff", "reconcile"], apiDeps(transport));
     expect(r.code).toBe(0);

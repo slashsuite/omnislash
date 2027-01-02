@@ -95,7 +95,7 @@ export function ProjectsList({ base, data }: Props) {
   function choose(value: boolean) {
     setBoard(value);
     try { localStorage.setItem(key, value ? "board" : "table"); }
-    catch { /* Storage is optional. */ }
+    catch {  }
   }
   return (
     <div className={`w-full space-y-4 text-base ${board && list.length ? "" : "max-w-[70rem]"}`}>

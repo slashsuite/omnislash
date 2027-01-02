@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
-// Usage: bun scripts/install-git-hooks.ts
-//
-// Points this checkout's git at the tracked hooks in .githooks (commit-msg refuses a subject that is
-// not a Conventional Commit; pre-push runs the land guard on a push to main). Runs from the root
-// package.json `prepare` script, so a fresh `bun install` installs them. Outside a git checkout (a
-// tarball, a container build without git) it does nothing and exits 0, so it never fails an install.
+
+
+
+
+
+
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");

@@ -14,8 +14,8 @@ for (const [id, groups] of Object.entries(readers)) {
     const project = join(root, projects[id]!);
     const cwd = mkdtempSync(join(tmpdir(), "test-groups-"));
     try {
-      // Replay the real suite's file names with cheap bodies. Let Bun perform discovery
-      // on both sides, including exact-path filters, without executing live test code.
+
+
       const files = [...new Bun.Glob("**/*.test.ts").scanSync({ cwd: project })];
       files.push("new.spec.ts", "nested/test/" + groups.skills![0] + ".test.ts");
       for (const path of files) {

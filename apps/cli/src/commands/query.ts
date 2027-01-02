@@ -43,14 +43,14 @@ export async function cmdList(ctx: Ctx): Promise<void> {
     if (!Number.isInteger(n) || n < 0) throw new UsageError(`invalid --limit '${flags.limit}'`);
     limit = n;
   }
-  // 352: the filtering, the project-name resolution, the ordering and the cap all live in worklist.ts
-  // now, so `ob list` and `GET /api/ob/items` cannot answer the same question two ways.
+
+
   const { items, focusProject, raises } = await listWorklist(ctx.store ?? db, {
     open: flags.open,
     decisions: flags.decisions,
     status: flags.status,
     type: flags.type,
-    // `--repo` is an alias for `--project`; if both differ, --repo wins.
+
     project: flags.repo ?? flags.project,
     team: flags.team,
     tag: flags.tag ? flags.tag[flags.tag.length - 1] : undefined,
@@ -61,19 +61,19 @@ export async function cmdList(ctx: Ctx): Promise<void> {
     by: flags.by as ItemSort | undefined,
     limit,
   });
-  // OS-216: each item's tags ride along (shown by --json).
+
   const tags = await tagsForItems(ctx.store ?? db, items.map((i) => i.id));
   print(renderItems(items.map((i) => ({ ...itemView(i, focusProject, raises), tags: tags.get(i.id) ?? [] })), ctx.mode));
 }
 
 export async function cmdNext(ctx: Ctx): Promise<void> {
-  // OB-2083: `--project` (or its alias `--repo`) shows one project's queue, the dispatch order for that repo.
+
   const { items, focusProject, raises, triageCount: triage } = await nextWorklist(ctx.store ?? ctx.db, {
     project: ctx.flags.repo ?? ctx.flags.project,
   });
-  // OS-108: at the critical-only line, only critical items, after the one line that says why.
+
   const views = criticalOnlyNext(items.map((i) => itemView(i, focusProject, raises)), ctx.mode);
-  // Triage-inbox banner near the top (human/table only; json/quiet stay machine-clean).
+
   if (ctx.mode === "human" || ctx.mode === "table") {
     const lock = await nightLockForLine(() => readNightLock(ctx.store ?? ctx.db));
     if (lock) print(nightLine(lock));
@@ -128,7 +128,7 @@ export async function cmdShow(ctx: Ctx): Promise<void> {
 
   const lines: string[] = [];
   lines.push(`${item.ref ?? item.id}  ${item.title}`);
-  // 1949: the legacy number stays the item's id, and a move leaves its old refs behind as aliases.
+
   if (item.ref) lines.push(`  id:        ${item.id}`);
   if (aliases.length > 0) lines.push(`  was:       ${aliases.join(", ")}`);
   lines.push(`  type:      ${item.type}`);
@@ -144,8 +144,8 @@ export async function cmdShow(ctx: Ctx): Promise<void> {
   lines.push(`  updated:   ${item.updated_at}`);
   if (item.closed_at) lines.push(`  closed:    ${item.closed_at}`);
   if (tags.length > 0) lines.push(`  tags:      ${tags.join(", ")}`);
-  // A GitHub issue link lives in the same ref row (77); label it for what it is so the two trackers
-  // are legible here, instead of a GitHub URL reading as a `linear:` ref.
+
+
   const issueRef = linear ? parseGithubIssueUrl(linear.url) : null;
   if (issueRef) lines.push(`  issue:     #${issueRef.number}  ${linear!.url}`);
   else if (linear && linear.url) lines.push(`  linear:    ${linear.linear_id ?? "?"}  ${linear.url}`);
@@ -175,9 +175,9 @@ export async function cmdSearch(ctx: Ctx): Promise<void> {
   if (q.length === 0) throw new UsageError("search requires a <query>");
   let ids: string[];
   try {
-    // 337: the fts5 MATCH is unchanged for SQLite; in postgres mode this runs ob 322's tsquery
-    // translator against the generated search_vec column instead. See src/search.ts for why the two
-    // engines do not, and should not, match identically.
+
+
+
     ids = await searchItemIds(ctx.store ?? ctx.db, q);
   } catch {
     throw new AppError(`invalid search query: ${q}`);

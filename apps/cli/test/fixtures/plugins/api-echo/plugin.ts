@@ -1,5 +1,5 @@
-// A command plugin with its own API handlers, which reach the server through ctx.client and the generic
-// plugin-api calls (apiRequest, apiDownload), and print through ob's own output queue.
+
+
 import { apiDownload, apiRequest, definePlugin, pluginFlag, printRaw, UsageError, usageOn400 } from "../../../../src/plugin-api.ts";
 
 /** The credential echo-secret sends; a test checks it never reaches stderr. */

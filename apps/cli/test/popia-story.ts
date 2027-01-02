@@ -12,7 +12,7 @@ export async function popiaStory(s: Store) {
   const intake = "2026-12-03", scope = "2027-01-08", drill = "2027-01-11";
   const all = Array.from({ length: 14 }, (_, i) => "POP-" + (i + 1));
   expect(Object.keys(POPIA)).toEqual(all);
-  // The story leaves the sample and data map's discovery items unspecified.
+
   const discovery = ["POP-2", "POP-3", "POP-6"];
   const cleared = { decision: "cleared" } as const;
   const na = { decision: "not_applicable" } as const;
@@ -130,7 +130,7 @@ export async function popiaStory(s: Store) {
     });
   }
 
-  // A processing change invalidates an outstanding review even before the IO signs.
+
   const next = { ...rel, release: "R2" };
   await openChecklist(s, next, pm, drill);
   await recordItem(s, next, "POP-1", record, pm, 1, drill);

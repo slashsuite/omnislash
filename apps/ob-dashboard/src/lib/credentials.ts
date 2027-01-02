@@ -1,9 +1,9 @@
 import type { CredentialStatus } from "../../../cli/src/credentials.ts";
 
-// 219: the tokens page's view model. The page asks three questions of every credential (is it there,
-// is it valid, how do I refresh it) and this module answers them as text and tone, so the answers are
-// testable without a browser. Nothing here ever receives a credential value: a CredentialStatus carries
-// presence, timestamps and a sentence, and that is all the page has to render.
+
+
+
+
 
 type Tone = "neutral" | "warn" | "positive" | "info" | "danger";
 
@@ -56,8 +56,8 @@ export interface PresenceSummary {
 
 export function presenceSummary(c: CredentialStatus): PresenceSummary {
   if (!c.present) return { label: "missing", tone: "danger" };
-  // Present but not where it should be: github living only in the `gh` CLI is what ob 185's audit found,
-  // and on the server there is no `gh` login to fall back to, so "present" alone would be a lie.
+
+
   if (c.home === "store" && !c.updated_at) return { label: "present, but not in the store", tone: "warn" };
   return { label: "present", tone: "positive" };
 }
@@ -76,8 +76,8 @@ export function refreshHint(c: CredentialStatus): string {
     case "keychain":
       return "It lives in the OS keychain, not in ob. On the server, check the file named by the master key environment variable (mode 0600). See the CLI guide for setup.";
     case "qr":
-      // The one refresh a web page completes by SHOWING rather than by collecting (274): the pairing panel
-      // at the top of this page renders the QR and the phone does the rest, so nothing is typed in here.
+
+
       return "Scan the pairing QR with WhatsApp on your phone (Settings, Linked devices). The pairing panel at the top of this page shows it while the bridge is emitting one.";
   }
 }

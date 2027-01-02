@@ -1,5 +1,5 @@
-// OS-222: `ob db clone` refuses bad targets and roles before anything runs, installs the clone script only when it
-// is missing or stale, refuses an unreachable Proxmox host by name, and ends with the secret's NAME, never a value.
+
+
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   cloneProfilePath,

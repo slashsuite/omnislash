@@ -1,4 +1,4 @@
-// Where a project's checkout is looked for when `repo_checkouts` does not say. Every lookup runs on a temporary home.
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

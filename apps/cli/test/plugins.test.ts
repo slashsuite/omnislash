@@ -1,5 +1,5 @@
-// OS-290: command plugins. Each test points OB_PLUGINS_FILE at a temp plugins.json listing fixture plugins
-// (test/fixtures/plugins/) and drives run() the way a user does.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -306,7 +306,7 @@ describe("--json with an apiHandler", () => {
     const silent = await runCli(migratedDbPath(), ["echo-silent", "--json"], { api });
     expect(silent.code).toBe(1);
     expect(silent.err).toContain("error: 'echo-silent' produced no --json output");
-    // Without --json, printing nothing is fine.
+
     const human = await runCli(migratedDbPath(), ["echo-silent"], { api });
     expect(human.code).toBe(0);
     expect(human.err).toBe("");
@@ -344,12 +344,12 @@ describe("a plugins.json entry that names its own API base", () => {
       expect(s.requests).toHaveLength(1);
       expect(s.requests[0]!.url.startsWith(`${OTHER}/`)).toBe(true);
       expect(s.requests[0]!.headers.authorization).toBe("Bearer test-token");
-      // The machine-wide Access pair is for the one base, never another host.
+
       expect(s.requests[0]!.headers["CF-Access-Client-Secret"]).toBeUndefined();
 
-      // A core command in the same run still goes to the one base, with the pair.
+
       const core = twoServers();
-      // (the fake answer is not a list, so only where the request went is checked)
+
       await runCli(migratedDbPath(), ["list", "--json"], { api: core.api });
       expect(core.requests.length).toBeGreaterThan(0);
       expect(core.requests.every((q) => q.url.startsWith(`${BASE}/`))).toBe(true);
@@ -362,7 +362,7 @@ describe("a plugins.json entry that names its own API base", () => {
       else process.env[ACCESS_CLIENT_SECRET_ENV] = secret;
     }
 
-    // The same plugin listed as a plain path goes to the one base.
+
     usePlugins([ECHO]);
     const plain = twoServers();
     expect((await runCli(migratedDbPath(), ["echo-api"], { api: plain.api })).code).toBe(0);

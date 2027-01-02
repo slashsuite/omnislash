@@ -14,14 +14,14 @@ type View = {
   hold?: boolean;
 };
 
-// Display only. Never infer a holder from grants, the viewer or another project.
+
 export async function checkActors(s: Store, view: View, directory = staffDirectoryFor(s)): Promise<CheckContext> {
   const { initiative, release, workspace, area, checks } = view;
   if (await releaseWorkspace(s, initiative, release) !== workspace) return {};
   const { initiative: i, popiaItem: item } = s.t;
   const context: CheckContext = { hold: !!view.hold };
   if (checks.some(check => !check.pass && check.id === (area === "intake" ? "discovery" : "check-6"))) {
-    // The check reports clearance gaps even before the PM records applicability.
+
     const items = await s.q.select({ discovery: item.discovery, applicable: item.applicable }).from(item)
       .where(and(eq(item.initiative, initiative), eq(item.release, release)));
     context.preparationMissing = items.some(row => (area === "scoping" || row.discovery) && row.applicable === null);
@@ -86,7 +86,7 @@ async function actorNames(s: Store, initiative: string, open: ReturnType<typeof 
     try {
       if (await directory.employment(email) === "active") for (const role of roles) names[role] = name;
     } catch {
-      // Directory outages leave the role visible.
+
     }
   }));
   return names;

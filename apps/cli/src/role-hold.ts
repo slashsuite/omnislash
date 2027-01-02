@@ -1,11 +1,11 @@
-// The short hold both sides of a role's run take, so a send and an end never overlap (modelled in
-// platform/state-machine/model/RoleRun.tla). A delivery or a start holds it round "read the open run, send, mark read";
-// an end holds it round "read the thread, its queue and the inbox again, settle, record the end". It is never held over
-// the wait for a successor note.
-//
-// It is a lease, `role-delivery:<team>:<role>`, with a new holder per call, so two calls in one process exclude each
-// other too. A crash leaves it to lapse by itself. A holder beats it before each send and each settle and stops when it
-// is lost, so a holder that stalled past the TTL does not act on it.
+
+
+
+
+
+
+
+
 import { randomUUID } from "node:crypto";
 import { AppError } from "./errors.ts";
 import { warn } from "./output.ts";
@@ -59,7 +59,7 @@ export async function withRoleHold<T>(
       await sleep(Math.min(ROLE_HOLD_POLL_MS, left));
     }
   } catch (err) {
-    // The answer may have been lost after the grant, which would block the role until the TTL.
+
     await backend.hold.release(key, holder).catch(() => null);
     throw err;
   }

@@ -119,7 +119,7 @@ function summarizeArm(style: OutputStyleArm, rows: StyleSource[]): ArmSummary {
   };
 
   for (const r of rows) {
-    // A landed row with no token count yet reads 0: leave it out of the token figures.
+
     if ((r.total_tokens ?? 0) > 0) for (const f of TOKEN_FIELDS) {
       const v = r[f];
       if (typeof v === "number" && Number.isFinite(v)) buckets[f].push(v);

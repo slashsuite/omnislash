@@ -5,8 +5,8 @@ import { join } from "node:path";
 
 import { applyPgMigrations } from "../src/db/pg/migrate.ts";
 
-// Only this CLI suite needs Postgres. Warm the cluster outside every test timeout
-// before loading the harness, without starting it for unrelated CLI file runs.
+
+
 await import("./pg/warm.ts");
 const { freshPgDatabase } = await import("./pg/harness.ts");
 type PgDatabase = Awaited<ReturnType<typeof freshPgDatabase>>;
@@ -79,7 +79,7 @@ test("HOME profile executes the fixed program against a migrated database in a r
     expect(wrong.code).not.toBe(0);
     expect(wrong.err).toContain("inspection failed");
     expect(wrong.out + wrong.err).not.toContain("private-error");
-    // Independently observe the transaction mode at the journal read.
+
     await db.sql`ALTER TABLE __drizzle_migrations RENAME TO ledger`;
     await db.sql`CREATE VIEW __drizzle_migrations AS SELECT hash FROM ledger WHERE current_setting('transaction_read_only') = 'on'`;
     expect(check().code).toBe(0);

@@ -1,6 +1,6 @@
-// OS-235: `ob spinoff resume` moves a handed-off row back to plain building when the work continues on the same
-// row (PS-722: the owner's yes merged only the design doc and the builder carried on), so the row leaves the
-// sentinel inbox. Unlike a sendback it clears the phase. Fresh SQLite file per test; no network.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import type { Database } from "bun:sqlite";

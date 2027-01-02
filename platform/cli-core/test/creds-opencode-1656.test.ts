@@ -4,9 +4,9 @@ import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { runCredentialCheck } from "../../../apps/cli/src/credentials.ts";
 import { inMemoryMasterKey, setSecret } from "../../../apps/cli/src/secrets.ts";
 
-// The OpenCode Zen key pays for jev, and an expired key failed it silently. The check is
-// exercised through the `http` seam only: no live network, no real key. Zen has no balance endpoint, so its
-// check proves the key.
+
+
+
 
 const KEY = inMemoryMasterKey();
 const ZEN_KEY = "oc_zen_THIS_MUST_NEVER_BE_RENDERED_1656_9876543210";

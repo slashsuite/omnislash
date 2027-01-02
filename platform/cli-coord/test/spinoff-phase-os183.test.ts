@@ -1,7 +1,7 @@
-// OS-183: `spinoff.phase`, the role phase inside a row's status. The hooks set it (a status move through
-// moveSpinoff, the needs-human verdict, `ob spinoff phase`), the phase machine refuses a phase the status does
-// not hold and logs the refusal as OS-169's `machine_would_refuse`, and `ob spinoff list --json` and the
-// spinoffs API carry it. Fresh SQLite file per test; no network.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import type { Database } from "bun:sqlite";
@@ -62,28 +62,28 @@ describe("OS-183 spinoff.phase", () => {
     const { d } = dbAt();
     const id = await rowAt(d, "launched");
     const seen: (string | null)[] = [];
-    // skeptical review start (`ob review run` runs `ob spinoff phase <ref> reviewing`, review-run.ts)
+
     await setSpinoffPhase(d, id, "reviewing");
     seen.push(await phaseOf(d, id));
-    // PR opened (pr-wait, run after `gh pr create`, runs `ob spinoff phase <id> pr_ci`: pr-wait-phase-os285.test.ts)
+
     await setSpinoffPhase(d, id, "pr_ci");
     seen.push(await phaseOf(d, id));
-    // ob spinoff handoff: the row waits for the sentinel with no phase
+
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
     expect(await phaseOf(d, id)).toBeNull();
-    // the sentinel starts the gate (`ob spinoff phase <ref> gating`)
+
     await setSpinoffPhase(d, id, "gating");
     seen.push(await phaseOf(d, id));
-    // ob spinoff sendback
+
     await markSpinoffSentBack(d, (await getSpinoffRow(d, id))!, { note: "fix it" });
     seen.push(await phaseOf(d, id));
-    // the owner hands it off again, and a needs-human verdict recorded after that waits on the owner
+
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
     expect(await phaseOf(d, id)).toBeNull();
     await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human", reason: "is the label right?" });
     seen.push(await phaseOf(d, id));
     expect(seen).toEqual(["reviewing", "pr_ci", "gating", "updating_pr", "owner_merge_call"]);
-    // landing clears it
+
     await moveSpinoff(d, id, "land");
     expect(await phaseOf(d, id)).toBeNull();
     expect(refusals(d)).toEqual([]);
@@ -182,7 +182,7 @@ describe("OS-183 spinoff.phase", () => {
     expect(refusals(d)).toEqual([
       { machine: "spinoff-phase", id: String(id), rowId: id, from: "launched/pr_ci", event: "gate", to: "launched/gating", why: "machine", today: "refused", message: err.message },
     ]);
-    // `ob machine audit` groups it with the rest
+
     const audit = await machineAudit(asStore(d));
     expect(audit.wouldRefuse.groups).toEqual([{ machine: "spinoff-phase", from: "launched/pr_ci", event: "gate", today: "refused", count: 1, example: `#${id}` }]);
   });

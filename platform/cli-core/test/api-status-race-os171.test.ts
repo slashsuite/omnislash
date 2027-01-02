@@ -1,6 +1,6 @@
-// OS-171: a raced item status write over the API is a 409, on every item status route (close, reopen, and
-// /state's start, block, unblock and set), with the item left where the refused transaction found it and no
-// decision row written. The race is the `statusRaceSeam`, which moves the item after the door read it.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { eq } from "drizzle-orm";
@@ -75,7 +75,7 @@ describe("a raced item status write over the API is a 409 (OS-171)", () => {
         const res = await call(route.path(id), route.body);
         expect(res.status, JSON.stringify(res.body)).toBe(409);
         expect(JSON.stringify(res.body)).toContain("no longer");
-        // SQLite: the racer wrote inside the refused transaction, so its write rolled back with it.
+
         expect((await getItem(store, id))?.status).toBe(route.start);
         expect(await decisionsForItem(store, id)).toEqual([]);
       });
