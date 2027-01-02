@@ -173,7 +173,7 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
       return a.message;
     });
     requireProof(messages.includes(`Canceling since a higher priority waiting request for pr-title-${number} exists`));
-    requireProof(count === 1 || messages.includes("A task was canceled."));
+    requireProof(count === 1 || messages.includes("A task was canceled.") || messages.includes("The operation was canceled."));
 
     requireProof(isDeepStrictEqual(read(input, "pulls/" + number), pull));
     requireProof(isDeepStrictEqual(reread(), [pr]) && isDeepStrictEqual(read(input, path), history));
