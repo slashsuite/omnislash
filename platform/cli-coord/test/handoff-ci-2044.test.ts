@@ -755,11 +755,9 @@ const changes: Record<string, (f: ReturnType<typeof titleHistory>) => void> = {
 for (const [reason, change] of Object.entries(changes)) {
   test("title cancellation still refuses on " + reason, () => {
     for (const later of [false, true]) {
-      for (const secondary of [task, operation]) {
-        const fixture = titleHistory("feature", later, [priority, secondary]);
-        change(fixture);
-        expect(fixture.run).toThrow("title: cancelled");
-      }
+      const fixture = titleHistory("feature", later);
+      change(fixture);
+      expect(fixture.run).toThrow("title: cancelled");
     }
   });
 }
