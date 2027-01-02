@@ -86,10 +86,23 @@ export function projectScope(planner: unknown, checker: unknown): BuildScope {
   return { reason: reasons.join("; ") || null, planner: sides[0], checker: sides[1], writes: [...writes].sort() };
 }
 
+export const T3_MESSAGE_LIMIT = 120_000;
+
 export function withBuildScope(brief: string, scope: BuildScope): string {
   const { reason, ...details } = scope;
   const status = reason ? `conservative (${reason})` : "declared";
-  return brief + `\n\n## Build scope — ${status}` + (scope.planner || scope.checker ? "\n" + JSON.stringify(details) : "");
+  const heading = brief + `\n\n## Build scope — ${status}`;
+  const { planner, checker, writes } = details;
+  if (!planner && !checker) return heading;
+  const full = heading + "\n" + JSON.stringify(details);
+  if (reason || full.length <= T3_MESSAGE_LIMIT || !writes) return full;
+
+  // Only the launch representation may reference the literal union. Order is evidence too.
+  const compact = (side: Scope | undefined) =>
+    side?.writes?.length === writes.length && side.writes.every((path, i) => path === writes[i])
+      ? { ...side, writes: { ref: "writes" } }
+      : side;
+  return heading + "\n" + JSON.stringify({ ...details, planner: compact(planner), checker: compact(checker) });
 }
 
 /** Older HTTP and SSH servers return only the queued work order. */
