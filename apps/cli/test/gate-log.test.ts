@@ -222,7 +222,6 @@ def stall_failure(raw, live):
     return (f"pg-stall count={count} phase={phase} elapsed_ms={elapsed} "
             f"progress_live={'pg-progress-live ' in live} stall_live={'pg-stall-live ' in live}")
 
-assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0 # PR_SET_CHILD_SUBREAPER
 out = Path(os.environ["OUT"])
 err = out / "stderr"
 phase = sys.argv[3]
@@ -232,7 +231,7 @@ def uptime_ms():
     # The launcher and Bun use this same Linux boot clock, with 10 ms resolution.
     return round(float(Path("/proc/uptime").read_text().split()[0]) * 1000)
 
-origin = uptime_ms() if drain else 0
+origin = 0
 observed = {}
 reason = "fixture-failed"
 
@@ -261,10 +260,21 @@ def drain_failure():
                        for stage, (count, at) in ordered)
     print(f"moon-drain reason={reason} stages={elapsed}", file=sys.stderr)
 
-p = subprocess.Popen(["bun", sys.argv[1], "gate", "run"], start_new_session=True,
-                     stdout=(out / "stdout").open("wb"), stderr=err.open("wb"))
+try:
+    assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0 # PR_SET_CHILD_SUBREAPER
+    origin = uptime_ms() if drain else 0
+    with (out / "stdout").open("wb") as stdout, err.open("wb") as stderr:
+        p = subprocess.Popen(["bun", sys.argv[1], "gate", "run"], start_new_session=True,
+                             stdout=stdout, stderr=stderr)
+except Exception:
+    if not drain:
+        raise
+    reason = "start-failed"
+    drain_failure()
+    raise SystemExit(1) from None
+
 group = p.pid
-verified = os.getpgid(group) == os.getsid(group) == group != os.getpgrp()
+verified = False
 def reap():
     p.poll()
     if p.returncode is None:
@@ -276,9 +286,18 @@ def reap():
     except ChildProcessError:
         return True
 try:
+    verified = os.getpgid(group) == os.getsid(group) == group != os.getpgrp()
     assert verified
     summary = out / "summary"
     waiting = out / "waiting"
+    if len(sys.argv) > 5:
+        for _ in range(750):
+            if (out / "stage-callback").exists() or p.poll() is not None:
+                break
+            time.sleep(.02)
+        else:
+            reason = "control-start-exhausted"
+            raise AssertionError()
     for _ in range(500):
         live = err.read_text()
         if p.poll() is not None:
@@ -294,6 +313,7 @@ try:
         reason = "poll-exhausted"
         record("poll-exhausted")
     assert waiting.exists(), live
+    reason = "live-progress"
     if phase == "other":
         assert not summary.read_text() and "pg-progress-live " not in live
     else:
@@ -306,8 +326,10 @@ try:
             samples = [json.loads(line.removeprefix("pg-stall-live ")) for line in live.splitlines() if line.startswith("pg-stall-live ")]
             assert samples == [{k:raw[0][k] for k in sys.argv[4].split()}]
             assert "pg-progress observer ready" in summary.read_text()
+    reason = "buffered-output"
     assert "buffered-marker" not in live, live
     assert p.poll() is None
+    reason = "exit-status"
     if sys.argv[2] == "cancel":
         os.killpg(group, signal.SIGTERM)
         assert p.wait(timeout=5) == -signal.SIGTERM
@@ -316,11 +338,13 @@ try:
         status = p.wait(timeout=5)
         record_exit()
         assert status == int(sys.argv[2])
+        reason = "completion-progress"
         if phase == "acquired":
             assert "pg-progress runner error 0" in summary.read_text()
         if phase == "drain":
             assert all("pg-progress runner " + stage + " 1" in summary.read_text()
                        for stage in ("between", "shutdown", "finished"))
+    reason = "descendant-running"
     for _ in range(300):
         if reap():
             break
@@ -349,8 +373,26 @@ finally:
     if drain and (not reaped or sys.exc_info()[0] is not None):
         record_exit()
         drain_failure()
+        raise SystemExit(1) from None
     assert reaped, "fixture descendant survived"
 `;
+
+const drainStages = ["moon-start", "preload", "worker", "observer-finish", "drain-enable", "callback"];
+const drainReasons = ["fixture-failed", "start-failed", "control-start-exhausted", "early-signal", "early-exit",
+  "poll-exhausted", "live-progress", "buffered-output", "exit-status", "completion-progress", "descendant-running"];
+const drainField = `(?:${[...drainStages, "waiting", "exit", "signal", "poll-exhausted"].join("|")}):[1-9]@[0-9]{1,5}ms`;
+const drainLine = new RegExp(`^moon-drain reason=(?:${drainReasons.join("|")}) stages=(?:${drainField}(?:,${drainField}){0,9})?\\n$`);
+const safeDrainError = (error: string) => drainLine.exec(error)?.[0] === error ? error.trimEnd() : "invalid Moon drain diagnostic";
+
+test.skipIf(process.platform !== "linux")("buffered Moon drain startup failure omits the scratch path", () => {
+  const blocked = join(out, "not-a-directory");
+  writeFileSync(blocked, "");
+  const proc = Bun.spawnSync(["/usr/bin/python3", "-I", "-c", supervise, CLI, "0", "drain", ""], {
+    env: { OUT: blocked },
+  });
+  expect(proc.exitCode).toBe(1);
+  expect(safeDrainError(proc.stderr.toString())).toBe("moon-drain reason=start-failed stages=");
+});
 
 for (const [phase, outcome, control] of [
   ["enter", "0"], ["acquired", "1"], ["test", "cancel"], ["drain", "0"], ["other", "0"],
@@ -432,7 +474,8 @@ preload = ["./setup.ts", "${pg}/warm.ts"]`);
     symlinkSync(join(import.meta.dir, "../../../node_modules"), join(dir, "node_modules"));
     const summary = join(out, "summary");
     writeFileSync(summary, "");
-    const proc = Bun.spawn(["/usr/bin/python3", "-I", "-c", supervise, CLI, outcome, phase, Object.keys(safe).join(" ")], {
+    const args = [CLI, outcome, phase, Object.keys(safe).join(" "), ...(control ? [control] : [])];
+    const proc = Bun.spawn(["/usr/bin/python3", "-I", "-c", supervise, ...args], {
       cwd: dir, stderr: "pipe", env: {
         PATH: process.env.PATH, HOME: out, OUT: out, MOON_OFFLINE: "true",
         ...hosted, GITHUB_STEP_SUMMARY: summary,
@@ -442,17 +485,17 @@ preload = ["./setup.ts", "${pg}/warm.ts"]`);
     const code = await proc.exited;
     if (control) {
       expect(code).toBe(1);
-      const stages = ["moon-start", "preload", "worker", "observer-finish", "drain-enable", "callback",
+      const stages = [...drainStages,
         ...(control === "early-exit" ? ["exit"] : ["poll-exhausted", "signal"])];
       const fields = stages.map(stage => `${stage}:1@([0-9]{1,5})ms`).join(",");
       const match = new RegExp(`^moon-drain reason=${control} stages=${fields}\\n$`).exec(error);
-      expect(match?.[0] === error).toBe(true);
-      const elapsed = match!.slice(1).map(Number);
+      if (!match || match[0] !== error) throw new Error(safeDrainError(error));
+      const elapsed = match.slice(1).map(Number);
       expect(elapsed).toEqual([...elapsed].sort((a, b) => a - b));
       expect(elapsed.at(-1)!).toBeLessThanOrEqual(60_000);
       return;
     }
-    if (code) throw new Error(error);
+    if (code) throw new Error(phase === "drain" ? safeDrainError(error) : error);
     expect(error).toBe("");
     if (outcome !== "cancel") {
       const stderr = readFileSync(join(out, "stderr"), "utf8");
@@ -460,7 +503,7 @@ preload = ["./setup.ts", "${pg}/warm.ts"]`);
       if (outcome === "1") expect(stderr).toContain("canary");
       if (phase === "other") expect(readFileSync(summary, "utf8")).toBe("");
     }
-  }, 22000);
+  }, control ? 35000 : 22000);
 }
 
 const hosted = { GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "slashsuite/omnislash" };
