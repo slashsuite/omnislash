@@ -331,6 +331,7 @@ fn directives_block_writes_while_generic_member_docs_survive() {
         "/** eslint-disable */",
         "// eslint-env browser",
         "/* eslint no-console: 0 */",
+        "/* eslint\u{feff}no-console: 0 */",
     ] {
         let text = format!("// remove\n{directive}\nconst x = 1;");
         fs::write(dir.join("unsafe.ts"), &text).unwrap();

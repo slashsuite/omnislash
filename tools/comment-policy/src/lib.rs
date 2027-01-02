@@ -107,10 +107,11 @@ fn issue(text: &str) -> bool {
 
 fn eslint_directive(text: &str) -> bool {
     static ESLINT: LazyLock<Regex> = LazyLock::new(|| {
+        let ws = r"[\s\uFEFF&&[^\u0085]]";
         let rule = r"[-a-z0-9@/._]+";
         let severity = r"(?:[012]|off|warn|error)";
         Regex::new(&format!(
-            r#"(?i)^eslint(?:-(?:disable(?:-next-line|-line)?|enable|env)\b|\s+\{{?\s*(?:{rule}|'{rule}'|"{rule}")\s*:\s*\[?\s*(?:{severity}|'{severity}'|"{severity}")(?:$|[\s,\]}}]))"#
+            r#"(?i)^eslint(?:-(?:disable(?:-next-line|-line)?|enable|env)(?:$|{ws})|{ws}+\{{?{ws}*(?:{rule}|'{rule}'|"{rule}"){ws}*:{ws}*\[?{ws}*(?:{severity}|'{severity}'|"{severity}")(?:$|{ws}|[,\]}}]))"#
         )).unwrap()
     });
     let body = text.trim_start_matches(|c| whitespace(c) || c == '*');

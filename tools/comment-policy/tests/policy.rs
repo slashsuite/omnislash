@@ -508,6 +508,7 @@ fn eslint_directive_boundaries() {
         "\n *\n * ESLINT-enable",
         "eslint-env browser",
         "eslint no-console: 0",
+        "eslint\u{feff}no-console\u{feff}:\u{feff}0\u{feff}additional",
         "eslint {\n * no-console: [\n * 0] }",
         "eslint { '@scope/plugin.rule_2': [\"WaRn\", {}] }",
         "eslint \"a/b\": 'error'",
@@ -525,6 +526,7 @@ fn eslint_directive_boundaries() {
         "eslint a: 20",
         "eslint a: warnings",
         "eslint-enabled tooling",
+        "eslint-disable-comments explains our shared lint plugin.",
         "Example:\n * eslint-disable",
         "Run eslint no-console: 0",
     ] {
