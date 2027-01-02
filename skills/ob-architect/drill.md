@@ -45,12 +45,10 @@ Write the summary before `ob spinoff check`. A later update still happens: it vo
 
 ## Every dispatched ticket has `## Done when`
 
-Write each acceptance item as a Markdown task, `- [ ] <criterion and proof>`. Leave the boxes empty. The sentinel checks them against evidence at the gate.
-
-Builders need clear definitions of done, goals they must reach so they can sign the work off. With UX it is harder, but there is still a "this is complete" sound-off.
+**Each rule is its own item.** Write one Markdown task per line for each thing the change must do, must refuse and must leave as it is. Name one input or state, the expected result and one way to prove it. Where the change reads outside input or state, include an item for a value that is absent, unknown or contradictory. Give different rules for those cases separate items. Where the change reads state and then writes, include an item for state that changes between the two. Use `- [ ] <criterion and proof>`. Leave the boxes empty. The sentinel checks them against evidence at the gate.
 
 - Give each PR its own outcome and verification steps. Name what can roll back together and any prerequisite that must stay in place.
-- Each item is answerable yes or no by someone who did not write the ticket, and says how it is checked: a test, a command, something to look at, or a named person's yes.
+- Make each item answerable yes or no by someone who did not write the ticket. Name the test, command, observation or person's approval that proves it.
 - It describes the outcome for whoever uses what the ticket ships. A test counts when it asserts that outcome; "Story, Gallery entry, test" and "shots read in the PR" only prove something exists.
 - **Every item can be ticked from the builder's worktree, with the access the builder has.** No item that needs outside access (a token the builder lacks, a third-party dashboard), a founder's call, a re-baseline on main, or an N-run loop whose failures can come from outside the change (scope the loop to the files the ticket touches). A numeric target ("under 10 s") needs a measured baseline in `## Drilled` showing it is reachable. Anything else is an architect post-land item, named as one, or its own ticket. This was the largest group of audited misses (8 of 28), and most were admitted in the PR, where the only choices left are a follow-up or throwing the work away.
 - **A new check is seen failing.** A ticket that adds a lint rule, guard test, hook or static check has an item for it: the check fails on a real past mistake (where there is none, the fix reverted or a broken variant in scratch) and passes on the change, with both outputs in the PR.

@@ -70,7 +70,13 @@ Before every push (including the first), visual upload, PR creation and handoff 
 
 **Pre-review checks.** Report each applicable result. Check `ob next` still loads for CLI work. Use project typecheck and tests for feedback. Follow `ob-land` step 3 for CI, local checks, visuals and cache rules. Run `ob gate run` as required by the repo and review driver. Check the 097 migration fingerprint in `platform/cli-db/test/db-migration.e2e.test.ts` for reviewed additive changes only. Every CLI command must appear in `ob --help`. Update the CLI command reference and guide with CLI changes.
 
-- Before any flake reproduction or on a test failure, suspected flake or PixelSlash failure, read [failure handling](test-failures.md) before retrying, reporting or reproducing. Record the original failure. Never hide it by retrying, raising timeouts, skipping or quarantining. Never load the shared machine to reproduce a failure. Flake reproduction on the MacBook is off. Report PixelSlash failures immediately.
+- Before any flake reproduction or on an unexpected test failure, suspected flake or PixelSlash failure, read [failure handling](test-failures.md) before retrying, reporting or reproducing. Record the original failure. Never hide it by retrying, raising timeouts, skipping or quarantining. Never load the shared machine to reproduce a failure. Flake reproduction on the MacBook is off. Report PixelSlash failures immediately.
+
+**Prove each item before review.** For each Done when item that a test can show, run its test without the change, or with that rule broken in scratch, and see it fail for the expected reason. Then see it pass with the change. Correct a test that cannot fail for the expected reason. Before round 1 put the item, the test name and both results in a commit message for the change, using public-safe wording in a public repo.
+
+For an item that no test can show, name the command or the lines that show it. For a visual item this can be the lines in the Done check with the observation and capture. Keep the timing of any named decision reserved for handoff. Record the evidence for the decision and the question before review. Do not start round 1 while an item lacks its required proof.
+
+For an eligible no-commit scan or measurement, use the no-diff procedure below for proof instead.
 
 **Independent review.** Before §4 for either `landable` or `needs-human`, complete [acceptance review](../ob-acceptance-review/SKILL.md) on the finished build. Repeat its identity check at handoff. A conflict rebase requires fresh review. For a no-commit scan or measurement use the no-diff report and skip PR, push and CI steps throughout §4, retaining verdict, tier, applicable lead approval and handoff. Otherwise include gate results, `skeptical-review: N cut, 0 open` with per-leg results, live proof and remaining deploy checks in the readying note.
 

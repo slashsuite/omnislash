@@ -13,6 +13,8 @@ Review the worktree against the merge base of HEAD and the checked target SHA.
 
 ## The stance: every line is wrong until shown right
 
+**Start with the Done when items.** For each item, find the code path and its proof in the diff and the relevant worktree commit messages (`git log`). Apply the line-by-line stance to each path as you trace it, and try an input or state that breaks the rule. Check the stated goal and exclusions for missing behaviour. After that, read the other lines and apply any additional checks for the kind of change. For evidence outside the allowed scope, name the outstanding check and what would settle it. Never infer a test run or a visual match from code.
+
 The reader starts from the presumption that **every added or changed line in the diff is wrong**, and the builder has
 to be proven right, not the other way round. Go through the diff line by line, hunk by hunk. For each line, try to break
 it: what input, state, caller, race, error path or platform makes it do the wrong thing? Is it needed at all? Is it in
@@ -22,7 +24,7 @@ Read the surrounding code and the callers a line depends on before clearing it.
 
 Look at the change as a whole and ask **Is this as simple as it can be?** If a simpler approach would meet the same requirements and preserve the safeguards, point to the lines it would replace and explain how.
 
-Each line that is not cleared is one of three findings:
+Findings come in three kinds:
 
 1. **wrong**: it does the wrong thing. A bug, a wrong condition, an off-by-one, an unhandled error or empty case, a
    race, a broken must-still-work, a test that passes without proving the behaviour.
@@ -38,9 +40,7 @@ round and the builder's time (review cost), and a reader that does it is noise.
 
 **A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not show the wrong result there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail), a code trace that quotes each file line it rests on counts. For a check nobody has seen fail, the evidence is the new check's `file:line` and where you looked for the proof: the diff, the ticket and the commit messages. A `wrong` finding with none of these is `unproven` from the start.
 
-For a build ticket, also work backwards from each Done when item and the stated goal and exclusions. Trace the implemented path and its proof, including required failure states. Look for missing behaviour even when no changed line is itself wrong. Use the finding rules above for concrete failures. For evidence outside the allowed scope, name the outstanding check and what would settle it. Never infer a test run or a visual match from code.
-
-Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
+**Report only what has a practical effect.** Name who gets a wrong result, which safeguard is ineffective, or which code can go and what that saves. Apply the mandatory checks below with their stated evidence. Leave out remarks about the wording of a comment, small duplicates and taste.
 
 ## Always check
 
@@ -58,7 +58,7 @@ These count as **stupid**, **overboard** or, where marked, **wrong** in any repo
   go through `guardedPayment`, a smoke test that needs live keys, or a "smoke" test that makes a real charge.
 - **A check nobody has seen fail** (wrong). A new lint rule, guard test, hook or static check with no proof in the diff, the ticket or a commit message that it fails on a real past mistake (where there is none, the fix reverted or a broken variant in scratch). A check that cannot fail gates nothing.
 - **A new lint or type suppression** (stupid). An added `eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` or `biome-ignore`. Look up the rule: if it catches real bugs, the fix is the code, not the suppression. One stays only when the rule is wrong for that line, with the reason on the line.
-- **A comment that narrates or apologises** (stupid). A comment that restates the code, a banner, commented-out code, or a "temporary", "do not remove" or "fine for now" note about our own code: delete it, or fix what it excuses. Kept: licence headers, a quirk of a vendor or platform we cannot change, public API docs, a link to the issue behind a constraint.
+- **A misleading comment** (wrong). Report a false claim about behaviour or a constraint when following it would lead to a concrete error the comment checker cannot detect.
 - **What the linter cannot see** (stupid). New exports that nothing imports, and a catch that swallows
   the error (holds only a comment, or logs and carries on where the caller needed to know).
 
