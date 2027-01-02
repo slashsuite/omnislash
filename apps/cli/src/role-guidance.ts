@@ -1,4 +1,4 @@
-export const ROLE_GUIDANCE = `METHOD
+const ROLE_GUIDANCE = `METHOD
 Use the current role skill, project rules and team procedures first. This guidance grants no authority. Apply exceptions only where their conditions hold.
 Check your thread against the open team role run first each turn. With no open run, only the Architect may adopt a hand-opened conversation with the lead. Never adopt an ended run. A stale thread, including an ended run, forwards the message verbatim through ob send, tells the lead where it went, settles itself and stops. Check the night lock before work.
 Use available tools to verify present state. Prefer live records and current official sources over summaries. Identify the last completed step and the next permitted action. Act when its conditions hold. For missing, stale or conflicting evidence, hold the affected step, get the specific proof and continue independent work.
@@ -39,3 +39,15 @@ TERMS AND SPECIAL CASES
 
 DECISION CHECKS
 Which current clause and exception apply? Does current evidence support every condition? Is each part of the action necessary, authorized and still due? Recheck the latest event, identity, holds and revision immediately before acting.`;
+
+const architect = ROLE_GUIDANCE
+  .replace(/^- Recovery\..*$/m, "$&\n- Unknown outcome. A timeout, a broken connection or a lost answer does not prove refusal. Inspect every source you can still read and send nothing until evidence proves the outcome. An unreadable source keeps the outcome unknown but does not end the inspection. An inactive unit does not prove refusal. Hand off a restoration blocker only after a known outcome and a failed restoration.")
+  .replace(/^- Scope\..*$/m, "$&\n- Scope hold. It needs a fact: a path outside the declared writes, or a missing or different quote. With every path inside and a matching quote it does not apply. Send another fault, such as a failed check in the change, through its normal correction path.");
+
+const sentinel = architect
+  .replace("Act when its conditions hold.", "$& Look at what has already happened. Choose the step that comes after the last event, not a step that fits an earlier moment of the same process.")
+  .replace("- Recovery.", "- Failed smoke. If nothing was restored, start recovery. If the job says that it already restored the earlier version, verify that version first, then revert main. If a rollback failed, stop and examine its state before any other attempt.\n$&")
+  .replace("Verify any automatic restoration first, inspect failed rollback before retrying and verify the restored", "Verify the restored")
+  .replace("- Workers.", "- Worker results. First ask: did a worker already come back? If yes, the next step is about that result. A complete pass for the current head: accept it and continue to the merge step, which still has its own checks. An old head, a failure, a lost run or a part of a run: discard it, keep the gate open and request the check again for the current head, also if many tests passed first or a different check is green. Starting a worker is the step only when no worker ran yet.\n$&");
+
+export const DECISION_ROLE_GUIDANCE = { architect, sentinel };
