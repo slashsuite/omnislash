@@ -2,7 +2,7 @@
 
 
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -502,6 +502,60 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const lines = text.split("\n");
       expect(lines.indexOf("## Team")).toBeLessThan(lines.indexOf("## Today's focus"));
       expect(lines.indexOf("## Today's focus")).toBeLessThan(lines.indexOf("## Pacing"));
+    },
+  ],
+  [
+    "an open prior-day focus still shows checked work in the brief and project next after midnight",
+    async (h) => {
+      await registerTestProject(h.store, { name: "elsewhere", kind: "side" });
+      const focusTag = "day-focus:planner";
+      const ticketTag = "focus:planner";
+      const overnightTitle = "Focus for 2026-11-25: finish the export";
+      const replacementTitle = "Focus for 2026-11-26: review the imports";
+      const workTitle = "finish the export";
+      try {
+        setSystemTime(new Date("2026-11-25T12:00:00.000Z"));
+        await createItem(h.store, {
+          type: "task", title: overnightTitle, projectId: "elsewhere", tags: [focusTag],
+        });
+        const work = await createItem(h.store, {
+          type: "task",
+          title: workTitle,
+          body: "Finish the export.\n\n## Drilled\n- The last page is missing.\n\n## Done when\n- The export includes the last page.",
+          projectId: "acme",
+          tags: [ticketTag],
+        });
+        setSystemTime(new Date("2026-11-26T02:00:00.000Z"));
+        const sheet = JSON.stringify({
+          does: "Includes the last page in the export.",
+          files: ["src/export.ts"],
+          questions: [],
+          scores: { problem: 2, scope: 2, done: 2, design: 2, proof: 2, unknowns: 2, size: 2 },
+        });
+        const check = await h.run(["spinoff", "check", work, "--architect", sheet, "--reviewer", sheet]);
+        expect(check.code).toBe(0);
+        expect(check.out).toContain("go:");
+
+        const text = await brief(h, ["--peek"]);
+        const focus = sectionOf(text, "## Today's focus");
+        expect(focus[0]).toEndWith(overnightTitle);
+        expect(focus).toContain(`Your team's tickets in it (tagged ${ticketTag}):`);
+        expect(focus.slice(1)).toContainEqual(expect.stringMatching(/: finish the export$/));
+        expect(sectionOf(text, "## Next three")).toContainEqual(expect.stringMatching(/: finish the export$/));
+        const next = await h.run(["next", "--project", "acme", "--json"]);
+        expect(next.code).toBe(0);
+        expect(JSON.parse(next.out)).toContainEqual(expect.objectContaining({ id: work }));
+
+        await createItem(h.store, {
+          type: "task", title: replacementTitle, projectId: "elsewhere", tags: [focusTag],
+        });
+        expect((await h.run(["untag", work, ticketTag])).code).toBe(0);
+        const replacement = sectionOf(await brief(h, ["--peek"]), "## Today's focus");
+        expect(replacement[0]).toEndWith(replacementTitle);
+        expect(replacement.at(-1)).toBe("none");
+      } finally {
+        setSystemTime();
+      }
     },
   ],
   [
