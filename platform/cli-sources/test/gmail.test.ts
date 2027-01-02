@@ -24,8 +24,8 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 const now = (): number => NOW_MS;
 const afterDays = (days: number, at = NOW_S): string => `after:${at - days * 86_400}`;
 
-// FIXTURE-only Google client. Never touches the network — this is the injection seam the connectors
-// expose so tests run entirely against canned Gmail API JSON.
+
+
 class FakeGmailClient implements GoogleClient {
   listCall = 0;
   historyCall = 0;
@@ -67,7 +67,7 @@ function msg(over: Partial<GmailMessage> & { id: string }): GmailMessage {
     threadId: `thread-${over.id}`,
     labelIds: ["INBOX"],
     snippet: "snippet…",
-    internalDate: "1752796800000", // 2025-07-18 (fixed)
+    internalDate: "1752796800000",
     historyId: "1000",
     payload: {
       mimeType: "multipart/alternative",
@@ -150,10 +150,10 @@ describe("gmail connector (126)", () => {
     const res = await syncGmail(db, {}, client);
     expect(res.messages).toBe(2);
     expect(res.ingested).toBe(2);
-    expect(res.cursor).toBe(PROFILE_H); // the profile historyId read at backfill start (OB-1914)
+    expect(res.cursor).toBe(PROFILE_H);
     expect(client.profileCalls).toBe(1);
 
-    // rows landed
+
     const rows = (await lease.sql.unsafe(
       "SELECT id, from_addr, subject, person_id FROM email_message ORDER BY id",
     )) as {
@@ -163,19 +163,19 @@ describe("gmail connector (126)", () => {
       person_id: number | null;
     }[];
     expect(rows).toHaveLength(2);
-    // sender→person mapping (only alice is registered)
+
     expect(rows.find((r) => r.id === "m1")!.person_id).toBe(aliceId);
     expect(rows.find((r) => r.id === "m1")!.from_addr).toBe("alice@example.com");
     expect(rows.find((r) => r.id === "m2")!.person_id).toBeNull();
 
-    // event mirror
+
     const events = await eventsBetweenFor(db, { source: "gmail" });
     expect(events).toHaveLength(2);
     expect(events.every((e) => e.type === "email")).toBe(true);
 
-    // ob 322's tsvector search over subject + body (search_vec is GENERATED, so nothing maintains it)
-    expect((await searchEmail(db, "roadmap")).map((h) => h.id)).toEqual(["m1"]); // body match
-    expect((await searchEmail(db, "Quarterly")).map((h) => h.id)).toEqual(["m1"]); // subject match
+
+    expect((await searchEmail(db, "roadmap")).map((h) => h.id)).toEqual(["m1"]);
+    expect((await searchEmail(db, "Quarterly")).map((h) => h.id)).toEqual(["m1"]);
     expect((await searchEmail(db, "lunch")).map((h) => h.id)).toEqual(["m2"]);
     await lease.release();
   }, PG_BUDGET);
@@ -186,21 +186,21 @@ describe("gmail connector (126)", () => {
     await seedAlice(lease);
     const client = new FakeGmailClient(
       [{ messages: [{ id: "m1" }, { id: "m2" }] }],
-      // history reports m1 again (already ingested) + a newer historyId
+
       [{ history: [{ messagesAdded: [{ message: { id: "m1" } }] }], historyId: "5050" }],
       { m1: M1, m2: M2 },
     );
 
-    await syncGmail(db, {}, client); // first run — list path
-    const res2 = await syncGmail(db, {}, client); // second run — history path
+    await syncGmail(db, {}, client);
+    const res2 = await syncGmail(db, {}, client);
 
-    expect(res2.ingested).toBe(0); // dedup: m1 already present
-    expect(res2.cursor).toBe("5050"); // cursor advanced
+    expect(res2.ingested).toBe(0);
+    expect(res2.cursor).toBe("5050");
     expect(await count(lease, "email_message")).toBe(2);
-    // The search index is a GENERATED column on the row itself now, so "is it indexed" is asked of the
-    // search rather than of a shadow table's row count -- there is no shadow table left to fall behind.
+
+
     expect((await searchEmail(db, "roadmap")).map((h) => h.id)).toEqual(["m1"]);
-    expect(await eventsBetweenFor(db, { source: "gmail" })).toHaveLength(2); // no duplicate events
+    expect(await eventsBetweenFor(db, { source: "gmail" })).toHaveLength(2);
     await lease.release();
   });
 });
@@ -250,8 +250,8 @@ describe("gmail backfill bounding (140)", () => {
     const lease = await freshPgStore();
     const db = lease.store;
     const client = new FakeGmailClient(
-      // one page of three ids (the fake would serve a 2nd page if asked); cap should stop before that.
-      // The resume run lists the same-second neighbours again (before: is the oldest second + 1).
+
+
       [
         { messages: [{ id: "m1" }, { id: "m2" }, { id: "m3" }], nextPageToken: "P2" },
         { messages: [{ id: "m1" }, { id: "m2" }, { id: "m3" }] },
@@ -261,24 +261,24 @@ describe("gmail backfill bounding (140)", () => {
     );
 
     const res = await syncGmail(db, { max: 2, now }, client);
-    expect(res.messages).toBe(2); // fetched exactly 2
+    expect(res.messages).toBe(2);
     expect(res.ingested).toBe(2);
-    expect(client.getCalls).toEqual(["m1", "m2"]); // m3 never fetched
-    expect(client.listCall).toBe(1); // did NOT page the whole mailbox before stopping
-    expect(res.cursor).toBeNull(); // a capped backfill does NOT write the history cursor
+    expect(client.getCalls).toEqual(["m1", "m2"]);
+    expect(client.listCall).toBe(1);
+    expect(res.cursor).toBeNull();
     const before = Math.floor(Number(M2.internalDate) / 1000) + 1;
     expect(JSON.parse((await getCursorFor(db, "gmail_backfill"))!)).toEqual({ h: PROFILE_H, q: afterDays(30), before });
     expect(await count(lease, "email_message")).toBe(2);
 
-    // re-run (plain): the backfill resumes below the oldest fetched second and finishes the window
+
     const res2 = await syncGmail(db, { now }, client);
     expect(client.listOpts[1]?.q).toBe(`(${afterDays(30)}) before:${before}`);
     expect(client.historyCall).toBe(0);
-    expect(client.getCalls).toEqual(["m1", "m2", "m3"]); // m1/m2 are stored, so not fetched again
+    expect(client.getCalls).toEqual(["m1", "m2", "m3"]);
     expect(res2.ingested).toBe(1);
     expect(res2.cursor).toBe(PROFILE_H);
     expect(await getCursorFor(db, "gmail_backfill")).toBe("");
-    expect(client.profileCalls).toBe(1); // never re-read at completion
+    expect(client.profileCalls).toBe(1);
     expect(await count(lease, "email_message")).toBe(3);
     await lease.release();
   }, PG_BUDGET);
@@ -305,7 +305,7 @@ describe("gmail backfill bounding (140)", () => {
     };
 
     await syncGmail(db, {}, client);
-    // page 1 → fetch+ingest m1 (0 rows before) → page 2 → fetch m2 (m1 already landed) → ingest
+
     expect(order).toEqual(["list:p1", "get:m1@rows=0", "list:P2", "get:m2@rows=1"]);
     await lease.release();
   });
@@ -405,9 +405,9 @@ describe("gmail gone-message skip (177)", () => {
     };
 
     await expect(syncGmail(db, {}, client)).rejects.toBeInstanceOf(GoogleHttpError);
-    expect(await count(lease, "email_message")).toBe(1); // m1 landed before the abort
+    expect(await count(lease, "email_message")).toBe(1);
     expect(await getCursorFor(db, "gmail_history")).toBeNull();
-    expect(await getCursorFor(db, "gmail_backfill")).toBeNull(); // an aborted backfill writes nothing
+    expect(await getCursorFor(db, "gmail_backfill")).toBeNull();
     await lease.release();
   }, PG_BUDGET);
 
@@ -481,7 +481,7 @@ describe("gmail gone-message skip (177)", () => {
     expect(historyCalls).toBe(1);
     expect(listCalls).toBe(1);
     expect(res.ingested).toBe(1);
-    expect(res.cursor).toBe("6000"); // the fallback backfill's own profile historyId
+    expect(res.cursor).toBe("6000");
     expect(await count(lease, "email_message")).toBe(2);
     await lease.release();
   }, PG_BUDGET);
@@ -512,8 +512,8 @@ describe("gmail gone-message skip (177)", () => {
   }, PG_BUDGET);
 });
 
-// A window of mail served the way Gmail does: newest first, and honouring `before:<seconds>` so a resumed
-// backfill only sees what is older than its bound. Records every list `q` and every profile read.
+
+
 class WindowGmailClient implements GoogleClient {
   qs: string[] = [];
   getCalls: string[] = [];
@@ -597,7 +597,7 @@ describe("gmail capped backfill resumes the same window (OB-1914)", () => {
     expect(await getCursorFor(db, "gmail_backfill")).toBe("");
     expect(await count(lease, "email_message")).toBe(4);
 
-    // the next plain run polls history, not a third backfill
+
     await syncGmail(db, { max: 2, now }, client);
     expect(client.qs).toHaveLength(2);
     expect(client.historyCalls).toBe(1);
@@ -613,10 +613,10 @@ describe("gmail capped backfill resumes the same window (OB-1914)", () => {
     const clock = (): number => t;
 
     await syncGmail(db, { days: 90, max: 2, now: clock }, client);
-    t += 3 * 86_400_000; // days later, the scheduled plain run (no --days) resumes
+    t += 3 * 86_400_000;
     await syncGmail(db, { max: 2, now: clock }, client);
     t += 86_400_000;
-    await syncGmail(db, { days: 7, max: 2, now: clock }, client); // a stray window does not reset it
+    await syncGmail(db, { days: 7, max: 2, now: clock }, client);
 
     const bound = afterDays(90);
     expect(client.qs).toHaveLength(3);
@@ -655,8 +655,8 @@ describe("gmail capped backfill resumes the same window (OB-1914)", () => {
     await syncGmail(db, { backfill: true, days: 7, max: 2, now: () => later }, client);
     const newQ = afterDays(7, Math.floor(later / 1000));
     expect(client.profileCalls).toBe(2);
-    expect(client.qs[1]).toBe(newQ); // fresh: no before:, the new window
-    // w1/w2 are stored, so the new run fetches w3/w4 and caps with the NEW h and q
+    expect(client.qs[1]).toBe(newQ);
+
     expect(JSON.parse((await getCursorFor(db, "gmail_backfill"))!)).toEqual({ h: "7000", q: newQ, before: sec(4) + 1 });
     await lease.release();
   }, PG_BUDGET);
@@ -675,8 +675,8 @@ describe("gmail capped backfill resumes the same window (OB-1914)", () => {
   }, PG_BUDGET);
 
   test("a resumed range whose ids are all 404 completes instead of re-listing them", async () => {
-    // Under the fetch-count cap a run whose ids are all 404 lists out, so it cannot itself be capped:
-    // the remaining range completes and stores H rather than re-listing the same gone ids forever.
+
+
     const lease = await freshPgStore();
     const db = lease.store;
     const { mail, sec } = windowMail(4);
@@ -696,10 +696,10 @@ describe("gmail capped backfill resumes the same window (OB-1914)", () => {
   }, PG_BUDGET);
 });
 
-// OB-1949: a history mailbox served the way Gmail does. `history.list` returns only the records whose `id`
-// is past `startHistoryId` (a record with no id cannot be filtered, so it is served on every call), split
-// into the fixed pages given, each page reporting the mailbox head as its `historyId`. `pageToken` is the
-// index of the next served page. Records every `startHistoryId` a run started from and every GET.
+
+
+
+
 interface Rec {
   id?: string;
   adds: string[];
@@ -777,7 +777,7 @@ describe("gmail capped history run resumes from the last finished record (OB-194
   test("a pulled message's later historyId does not move the cursor past an unprocessed record", async () => {
     const lease = await freshPgStore();
     const db = lease.store;
-    // a's own historyId (5300) is a later label change, past R2 (5200) which this run never reaches
+
     const client = new HistoryGmailClient(
       [[{ id: "5100", adds: ["a"] }, { id: "5200", adds: ["b"] }]],
       "5400",
@@ -811,7 +811,7 @@ describe("gmail capped history run resumes from the last finished record (OB-194
     expect(r1.cursor).toBe("5100");
     const r2 = await syncGmail(db, { max: 2 }, client);
     expect(client.starts).toEqual([PROFILE_H, "5100"]);
-    expect(client.getCalls).toEqual(["b", "c", "d"]); // run 2 GETs only the third
+    expect(client.getCalls).toEqual(["b", "c", "d"]);
     expect(r2.cursor).toBe("5300");
     expect(await count(lease, "email_message")).toBe(3);
     await lease.release();
@@ -869,7 +869,7 @@ describe("gmail capped history run resumes from the last finished record (OB-194
       [[{ id: "5100", adds: ["a"] }, { id: "5200", adds: ["b"] }, { id: "5300", adds: ["s1"] }]],
       "5400",
       mailOf("a", "b", "s1"),
-      ["s1"], // stored by the priming backfill
+      ["s1"],
     );
     await primeHistory(db, client);
 
@@ -878,7 +878,7 @@ describe("gmail capped history run resumes from the last finished record (OB-194
     expect(r1.cursor).toBe("5100");
     const r2 = await syncGmail(db, { max: 1 }, client);
     expect(client.starts).toEqual([PROFILE_H, "5100"]);
-    expect(client.getCalls).toEqual(["a", "b"]); // s1 is stored: no GET in either run
+    expect(client.getCalls).toEqual(["a", "b"]);
     expect(r2.cursor).toBe("5400");
     expect(await count(lease, "email_message")).toBe(3);
     await lease.release();
@@ -898,7 +898,7 @@ describe("gmail capped history run resumes from the last finished record (OB-194
 
     const r2 = await syncGmail(db, { max: 1 }, client);
     expect(client.starts).toEqual([PROFILE_H, PROFILE_H]);
-    expect(client.getCalls).toEqual(["a", "b"]); // a is stored, so run 2 spends its one GET on b
+    expect(client.getCalls).toEqual(["a", "b"]);
     expect(r2.cursor).toBe("5300");
     await lease.release();
   }, PG_BUDGET);

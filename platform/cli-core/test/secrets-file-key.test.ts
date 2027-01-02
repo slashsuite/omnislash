@@ -18,11 +18,11 @@ import {
   setSecret,
 } from "../../../apps/cli/src/secrets.ts";
 
-// -----------------------------------------------------------------------------
-// File-backed master key (182): the seam that lets `ob` run off darwin. Every key
-// here is random test material written to a temp file — no real Keychain, no real
-// token, and nothing that outlives the run.
-// -----------------------------------------------------------------------------
+
+
+
+
+
 
 const dirs: string[] = [];
 
@@ -61,8 +61,8 @@ describe("fileMasterKey — happy path", () => {
   }, PG_BUDGET);
 
   test("the SAME 32 bytes via a file and in memory decrypt the same ciphertext", async () => {
-    // This is the property that makes the Proxmox move re-encryption-free: carry the key,
-    // not the ciphertext's provenance.
+
+
     const lease = await freshPgStore();
     const key = randomBytes(MASTER_KEY_BYTES);
     const path = join(tmpDir(), "master.key");

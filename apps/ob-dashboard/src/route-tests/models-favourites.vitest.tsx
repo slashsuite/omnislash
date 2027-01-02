@@ -1,8 +1,8 @@
-// Route component tests (happy-dom). Named *.vitest.tsx so the repo-root `bun test` never matches them; `vitest run` includes them (vite.config.ts).
+
 // @vitest-environment happy-dom
-// OS-240: every model on the Models page is a dropdown of the T3 favourites the server sends, a chain is built by
-// adding, reordering and removing rows, a stored model that is not a favourite still shows (marked), and a save
-// writes the provider-prefixed ids.
+
+
+
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,5 +1,5 @@
-// `ob t3 team home <team>` makes a team's home repo and registers it in T3, and the team's role runs open there. Homes
-// live in a temporary directory, the `t3` binary is a script that records its arguments, and T3 is the fake seam.
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -45,7 +45,7 @@ beforeEach(() => {
     process.env[`GIT_${who}_EMAIL`] = "test@example.test";
   }
   fake = installFakeT3([REPO]);
-  // T3 lists the home once the fake binary was asked to add it.
+
   const listed = fake.seam.projects;
   fake.seam.projects = async () => {
     const all = await listed();
@@ -196,7 +196,7 @@ describe("ob t3 team home", () => {
       git(join(dev, ...path), "init", "-q");
       return join(dev, ...path);
     };
-    at("oar"); // mapped to REPO, which beats both places
+    at("oar");
     at("crew", "oar");
     const sail = at("crew", "sail");
     at("keel");
@@ -234,7 +234,7 @@ describe("ob t3 team home", () => {
     const h = await local();
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, "keep.txt"), "x");
-    // A repo above carries the marker: a plain directory inside it must not read as the home.
+
     git(root, "init", "-q");
     git(root, "config", "ob.team", "crew");
     const res = await h.run("t3", "team", "home", "crew");
@@ -335,7 +335,7 @@ describe("commands run from inside a home", () => {
 
   test("a message to a team with no home opens its run in a member's checkout", async () => {
     const h = await inHome("hull");
-    git(home, "init", "-q", "hull"); // a clone in the cwd named like the member is not its checkout
+    git(home, "init", "-q", "hull");
     await h.ok("send", "boat", "architect", "hello", "--from", "tester");
     expect(fake.launches.map((l) => l.projectId)).toEqual(["proj-0"]);
     expect(await seat(h, "boat")).toBe(REPO);
@@ -353,7 +353,7 @@ describe("commands run from inside a home", () => {
   test("a message to the home's own team is delivered when T3 has no project for the home", async () => {
     const h = await inHome("hull");
     rmSync(addLog);
-    await setConfig(h.store, "repo_checkouts", JSON.stringify({ oar: home, sail: REPO })); // a member mapped to a home is skipped
+    await setConfig(h.store, "repo_checkouts", JSON.stringify({ oar: home, sail: REPO }));
     await h.ok("send", "crew", "architect", "hello", "--from", "tester");
     expect(fake.launches.map((l) => l.projectId)).toEqual(["proj-0"]);
     expect(await seat(h)).toBe(REPO);

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Happy paths only, against a local production build.
+
 export default defineConfig({
   testDir: "./e2e",
   forbidOnly: !!process.env["CI"],

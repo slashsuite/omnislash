@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 
-// Relative to each project's bunfig.toml. Keep Bun's discovery for the complement,
-// so a new test (including a spec outside test/) runs without a manifest edit.
+
+
 export const readers: Record<string, Record<string, string[]>> = {
   cli: { skills: ["skill-catalog"], tools: ["review-run-os210"] },
   "cli-core": {

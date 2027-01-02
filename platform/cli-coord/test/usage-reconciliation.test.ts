@@ -86,7 +86,7 @@ test("quarantine precedes UTC selection, including invalid and entirely out-of-d
       { responseId: "outside", timestampMs: end }, { responseId: "outside", timestampMs: end + 1 }),
     ...page("desk", { timestampMs: start - 1 }),
   ];
-  // Simulate an invalid keyed observation at the reducer boundary.
+
   batches[0] = { ...batches[0]!, observations: [...batches[0]!.observations, { ...event, responseId: "bad", model: "" }] };
   const report = reconcileUsageDay({ ...base, expectedMachines: ["air", "desk"], batches });
   expect(report.machines[0]!.diagnostics).toEqual({ conflictingKeys: 3, invalidObservationCount: 1 });

@@ -5,11 +5,11 @@ import { claimNext, mergePorts, type PortsIo } from "../../../apps/cli/src/ports
 import type { LeaseStatusRow } from "./lease.ts";
 import { beforeBranchOf, beforeWorktreeOf, demoHolder, refuseStaleDemoWorktree, resolveDemoSha, type DemoSh } from "./spinoff-demo.ts";
 
-// A demo can run two copies of a repo side by side: the after copy at the row's worktree (base_sha) and, when
-// the row has demo_before_sha, a before copy at <worktree>-before on branch <branch>-before. Each copy gets its
-// own ports from the shared dev range, leased to demo:<ref>:<side> for a week, and an env file in its root that
-// says which side it is, which ports it has and the address the owner opens it at. Everything here runs on the
-// machine that makes the worktrees: the leases cross the API through the PortsIo lease halves.
+
+
+
+
+
 
 /** The file each demo copy gets in its root. It holds no secrets. */
 const DEMO_ENV_FILE = ".ob-demo.env";
@@ -222,7 +222,7 @@ export async function prepareDemoCopies(
   io: DemoPortsIo,
   sh: DemoSh,
 ): Promise<DemoCopy[]> {
-  refuseLongDemoPaths(demoCopies(row).map((c) => c.path), spec.maxPathBytes); // a queued row is checked again here
+  refuseLongDemoPaths(demoCopies(row).map((c) => c.path), spec.maxPathBytes);
   const host = demoHostOf(io);
   const taken: Array<{ resource: string; holder: string }> = [];
   const copies: DemoCopy[] = [];
@@ -239,7 +239,7 @@ export async function prepareDemoCopies(
       const spare = held.filter((p) => !Object.values(ports).includes(p));
       for (const name of spec.ports) if (ports[name] === undefined && spare.length) ports[name] = spare.shift()!;
       for (const [name, port] of Object.entries(ports)) {
-        // Refresh the week; a port lost since the read is claimed afresh below.
+
         if (!(await io.acquire(`port:${port}`, c.holder, DEMO_LEASE_TTL_S)).ok) delete ports[name];
       }
       for (const name of spec.ports) {

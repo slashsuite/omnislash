@@ -69,7 +69,7 @@ function validateRate(row: RateEvidence): RateEvidence {
   throw new Error("Invalid rate evidence");
 }
 
-// Six decimal places per million tokens give twelve decimal places per token.
+
 function usd(trillionths: bigint): string {
   const digits = trillionths.toString().padStart(13, "0");
   const fraction = digits.slice(-12).replace(/0+$/, "");
@@ -78,7 +78,7 @@ function usd(trillionths: bigint): string {
 
 /** Price one request using only the supplied verified flat rates. */
 export function priceUsage(request: PricingRequest, rates: readonly RateEvidence[]) {
-  // Accessors on malformed objects can throw errors containing private data.
+
   let usage;
   try {
     usage = validateRequest(request);
@@ -86,7 +86,7 @@ export function priceUsage(request: PricingRequest, rates: readonly RateEvidence
     throw new Error("Invalid pricing request");
   }
 
-  // Absence means no match. Null marks a conflict that later duplicates cannot resolve.
+
   const matches = new Map<Category, RateEvidence | null>();
   try {
     if (!Array.isArray(rates)) throw new Error("Invalid rate evidence");

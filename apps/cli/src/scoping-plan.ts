@@ -23,7 +23,7 @@ export function trackerId(workspace: Target["workspace"]) {
   return workspace === "live" ? "jasper-live" : "jasper-test";
 }
 
-// planAdd looks up a project by ID or name. A reserved ID must have no other match.
+
 function trackerMatches(s: Store, id: string, lock: boolean) {
   const p = s.t.project;
   return read(s.q.select().from(p).where(or(eq(p.id, id), eq(p.name, id))), lock);
@@ -47,7 +47,7 @@ export async function scopingAccess(s: Store, directory: StaffDirectory, personI
   const lock = writing && s.kind === "postgres";
   const { initiative: i, initiativeRelease: r, planningDetail: d, item, project, signinPerson } = s.t;
   if (lock) {
-    // Serialize with staff changes, first plan adds and session subject changes.
+
     await s.q.select({ staff: sql`pg_advisory_xact_lock(hashtext('staff'))`,
       planning: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))` })
       .from(signinPerson).where(eq(signinPerson.id, personId));

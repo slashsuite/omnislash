@@ -1,8 +1,8 @@
-// `ob project-move export|import|verify|archive`: move whole projects from this server's database to another.
-//
-// LOCAL ONLY: each step reads and writes the database of the server it runs on, and the files between the
-// steps are carried by hand. Every step prints its report and also writes it to report-<step>.txt beside the
-// manifest; a step that finds a mismatch or leaves rows behind exits 1.
+
+
+
+
+
 import type { Ctx } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";

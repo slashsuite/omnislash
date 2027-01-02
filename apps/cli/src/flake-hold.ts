@@ -1,9 +1,9 @@
-// Flake holds: a machine where no flake work may run until the owner lifts the hold. A hold is a `flake_hold` row
-// in the shared store (served as `GET /flake/holds` to API clients), so a hold set on one machine holds a dispatch,
-// a claim and a `flake:slot` take on every machine.
-//
-// Everything that reads or writes the rows, and the one refusal line, goes through this module, so the local
-// command, the API handlers and the refusal sites cannot disagree about what "held" means.
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { asc, eq } from "drizzle-orm";

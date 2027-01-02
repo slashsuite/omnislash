@@ -77,7 +77,7 @@ function fixture(change?: string, selected?: DeploymentCase) {
   const sha = commit();
   writeFileSync(join(root, "deploy-served-sha"), before);
   writeFileSync(env.OMNISLASH_PG_URL_FILE, "postgres://127.0.0.1/test");
-  // Keep the runner and both freshness bounds on one clock even if wall time steps back.
+
   writeFileSync(join(bin, "date"), "#!/bin/bash\necho 2026-01-01T00:00:00.000Z\n", { mode: 0o755 });
   for (const name of ["bun", "ob", "curl", "pg_dump", "sudo", "systemctl", "sleep", "mv", "git"]) {
     writeFileSync(join(bin, name), `#!/bin/bash
@@ -371,7 +371,7 @@ test("missing served marker cannot authorize restoration", () => {
 test("a slow rebuild cannot run recovery beyond the unit budget", () => {
   const { run, root, before } = fixture();
   const clock = join(root, "clock");
-  // Advance the shell clock at the end of the restored build without sleeping.
+
   writeFileSync(clock, `set -T
 trap 'if [[ $BASH_COMMAND == restart && -e $HOME/started ]]; then SECONDS=1180; fi' DEBUG
 `);

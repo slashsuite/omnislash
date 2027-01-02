@@ -107,7 +107,7 @@ sys.stdout.buffer.write(open("journal", "rb").read())`);
 
 
 export function* outcomes() {
-  // Fixed descriptions from the hosted push check. Recovery still fails the candidate.
+
   for (const [decision, outcome, recovery] of [
     ["stale-pin", "stale", "none"], ["deploy-failed", "setup-error", "failed"],
     ["deploy-failed", "setup-error", "checkout"], ["smoke-failed", "failed", "unsafe"],

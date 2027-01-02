@@ -99,7 +99,7 @@ export async function signGateStory(s: Store, rival?: Store) {
     await deny(pack(), 1);
     await s.q.update(t).set(first!);
   }
-  // Fail the release update inside the real transaction, after the signature insert.
+
   const broken: Store = { ...s, txn: (name, body) => s.txn(name, tx => body({ ...tx, q: new Proxy(tx.q, {
     get(target, prop) {
       if (prop === "update") return () => { throw new Error("Stage update failed"); };
@@ -148,7 +148,7 @@ export async function signGateStory(s: Store, rival?: Store) {
     const packageSign = () => gate.owner(), ioSign = () => gate.pack(actor);
     const finish = reverse ? packageSign : ioSign;
     await (reverse ? ioSign : packageSign)();
-    // Both tabs loaded the unsigned snapshot. The second has never seen the Solo notice.
+
     await expect(finish()).rejects.toThrow("Reload the gate");
     expect(await gate.stage()).toBe(4);
     expect(await gate.audit()).toHaveLength(1);

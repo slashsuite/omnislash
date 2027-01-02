@@ -1,7 +1,7 @@
-// Google accounts ob can read mail from. The personal account keeps secret `google` as it always had;
-// every other account `<name>` keeps its token in secret `google-account-<name>`. The prefix is longer
-// than `google-` because `google-client-id` and `google-client-secret` are ordinary secrets, not accounts.
-// The account list is read from the secret names alone: no setting holds it.
+
+
+
+
 import { listSecrets } from "../../../apps/cli/src/secrets.ts";
 import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { UsageError } from "../../../apps/cli/src/errors.ts";

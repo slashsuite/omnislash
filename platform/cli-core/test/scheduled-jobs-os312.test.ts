@@ -1,7 +1,7 @@
-// OS-312: scheduled job health. A job's failure streak counts its failed finished runs, newest first, passing over
-// running and skipped ones; alert rule 13 fires for an enabled job failing two or more runs in a row, pinned to the
-// latest failed run; `ob jobs` lists the jobs under the daemon table while its --json stays the daemon fleet.
-// Fresh SQLite files only.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { hostname } from "node:os";
@@ -181,12 +181,12 @@ describe("schedulesStamp (the live snapshot's schedules field)", () => {
   test("moves on a job write, a claimed run, a finished run and a delete", async () => {
     const { store, close } = fresh();
     const seen = [await schedulesStamp(store)];
-    // Each write is its own step a few milliseconds apart, as CLI writes and the realtime poll are.
+
     const moves = async (write: () => Promise<unknown>) => {
       await Bun.sleep(2);
       await write();
       const s = await schedulesStamp(store);
-      expect(s).not.toBe(seen.at(-1)); // a push compares with the last snapshot only
+      expect(s).not.toBe(seen.at(-1));
       seen.push(s);
     };
     await moves(() => commandJob(store, "backup"));

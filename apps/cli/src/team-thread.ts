@@ -1,5 +1,5 @@
-// OB-2255: the T3 half of teams, apart from ./team.ts so the store and filter half does not load the T3 client.
-// Opening or adopting a role's run is `ob role start` (./commands/role.ts); this file lets threads go.
+
+
 import { t3Seam, type T3Seam } from "./t3/dispatch.ts";
 
 /**

@@ -220,8 +220,8 @@ function Models() {
   const drafts = { ...base, ...changes };
   const favourites = page.favourites?.models ?? [];
   const dirty = (key: Section) => JSON.stringify(drafts[key]) !== JSON.stringify(base[key]);
-  // A new loader result can refresh a clean editor. Keep dirty drafts bound
-  // to their original active selection so they cannot land on another one.
+
+
   if (loaded !== page.view && !busy && !sections.some(dirty)) {
     setLoaded(page.view);
     setView(page.view);

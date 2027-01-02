@@ -10,7 +10,7 @@ export interface ScopeOverrides {
   generated?: readonly { path: string; project: string; feature?: string }[];
 }
 
-// Lexical only: deleted files and both sides of a rename must still resolve.
+
 function relativePath(input: string): string | undefined {
   const path = input.replaceAll("\\", "/");
   if (!path || path.includes("\0") || path.startsWith("/")) return;
@@ -82,7 +82,7 @@ export function discoverProjectScopes(root: string, overrides: ScopeOverrides = 
   try {
     index = readBoundaries(root, overrides);
   } catch {
-    // Unreadable or malformed YAML leaves every path shared.
+
   }
 
   function scopeFor(input: string): string {

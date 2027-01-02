@@ -131,7 +131,7 @@ export function ProcessEditor({
                         onClick={() => {
                           const steps = [...draft.steps];
                           steps.splice(index - 1, 0, ...steps.splice(index, 1));
-                          // The step moves. The phase starts keep their place.
+
                           setDraft({ ...draft, steps: steps.map((step, i) => ({ ...step, phase: draft.steps[i]?.phase ?? "" })) });
                         }}
                       >
@@ -144,7 +144,7 @@ export function ProcessEditor({
                       onClick={() => {
                         const left: object[] = rows.filter((_, i) => i !== index);
                         const phase = group.key === "steps" && draft.steps[index]?.phase;
-                        // A phase that loses its first step starts at the next one.
+
                         if (phase && draft.steps[index + 1] && !draft.steps[index + 1]?.phase?.trim())
                           left[index] = { ...left[index], phase };
                         setDraft({ ...draft, [group.key]: left });

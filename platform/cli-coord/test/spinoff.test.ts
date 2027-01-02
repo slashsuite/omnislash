@@ -93,7 +93,7 @@ import { setConfig } from "../../../apps/cli/src/config.ts";
 import { setting, DEFAULTS } from "../../../apps/cli/src/settings.ts";
 import { mkdirSync, rmSync, chmodSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 
-// Plain code-unit order of the string form, what a bare sort() gives.
+
 const byCodeUnit = (x: string | null, y: string | null) => (String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0);
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
@@ -162,14 +162,14 @@ describe("spinoff pure helpers", () => {
   test("agent command defaults to plain claude when not given", async () => {
     expect(spinoffTabCommand("/b.md")).toBe(`claude "$(cat '/b.md')"`);
   });
-  // #147: an interactive row used to run `cat '<brief>.md'`: it printed the brief and exited, so the one
-  // thing the mode exists for (a session a human can DRIVE) was the one thing it could not do. Both modes
-  // now start Claude Code in the row's worktree carrying the brief; the mode difference is the brief's
-  // CONTENTS (the operating procedure, asserted in the enqueue tests below), never the command.
+
+
+
+
   test("the command is byte-identical for both modes (#147): one setting drives both, so they cannot drift", async () => {
     const cmd = "claude --dangerously-skip-permissions --model claude-opus-5";
     expect(spinoffTabCommand("/b.md", cmd)).toBe(`${cmd} "$(cat '/b.md')"`);
-    expect(spinoffTabCommand("/b.md", cmd)).not.toContain("cat '/b.md'\""); // not the bare-cat command #147 removed
+    expect(spinoffTabCommand("/b.md", cmd)).not.toContain("cat '/b.md'\"");
   });
 
   test("spinoffTabCommand is the one command shape for every mode (#147)", async () => {
@@ -179,9 +179,9 @@ describe("spinoff pure helpers", () => {
     expect(spinoffTabCommand("/b.md")).toBe(`claude "$(cat '/b.md')"`);
   });
 
-  // 1163: a hand-charted ticket is dispatched by its WAYFINDER number while its ob mirror carries an id
-  // of its own, so a reader that resolves the ref alone names the thread after whichever item happens to
-  // hold that number. The row's recorded item wins, and without one the record's own link resolves it.
+
+
+
   test("the thread's name comes from the item the row serves, not from a ref that names another item", async () => {
     const db = openDb(freshDbPath());
     const mirrorId = await createItem(db, {
@@ -190,10 +190,10 @@ describe("spinoff pure helpers", () => {
       body: "wayfinder/tickets/1124-t3-read-surface.md — the read half",
     });
     await addTags(db, mirrorId, ["t3"]);
-    // the wayfinder ref resolves to its ob mirror, through the path the item's own record names
+
     expect(await ticketTitleFor(db, "1124")).toBe("T3 integration P1");
     expect(await spinoffTicketTagsFor(db, "1124")).toEqual(["t3"]);
-    // a recorded item wins over the ref, and an unresolvable ref names nothing rather than guessing
+
     const other = await createItem(db, { type: "task", title: "The item the row records" });
     expect(await ticketTitleFor(db, "1124", other)).toBe("The item the row records");
     expect(await ticketTitleFor(db, "no-such-ref")).toBeNull();
@@ -208,7 +208,7 @@ describe("operating-procedure brief (#3) — points at ob-spinoff", () => {
 
   test("composeBrief appends the REQUIRED directive + the report/heartbeat instructions", async () => {
     const b = composeBrief("617", "617", REPO);
-    expect(b).toContain("Implement 617"); // default head
+    expect(b).toContain("Implement 617");
     expect(b).toContain("Operating procedure (REQUIRED)");
     expect(b).toContain("ob-spinoff");
     expect(b).toContain("Run the `ob-spinoff` skill now and follow it end to end");
@@ -251,7 +251,7 @@ describe("selectProcedure: repo -> skill prefix (#3)", () => {
 describe("context-aware operating procedure (#3)", () => {
   test("an omnislash ticket's brief points at ob-spinoff, NOT cf/cb", async () => {
     const b = composeBrief("157", "157-context-aware-spinoff-brief", "/Users/owner/dev/omnislash");
-    expect(b).toContain("Implement 157"); // default head
+    expect(b).toContain("Implement 157");
     expect(b).toContain("Run the `ob-spinoff` skill now");
     expect(b).toContain(`ob agent heartbeat 157-context-aware-spinoff-brief`);
     expect(b).toContain(
@@ -276,8 +276,8 @@ describe("context-aware operating procedure (#3)", () => {
 });
 
 describe("the launch message is the ticket's own brief (1162)", () => {
-  // The ticket's own shape is the format: its title + the three sections a reader needs to follow a
-  // build. `## Work log` and the frontmatter are the record, NOT the order, and must not leak in.
+
+
   const TICKET = [
     "---",
     "id: 1162",
@@ -310,12 +310,12 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     expect(brief).toContain("## What to build\n\nInline the ticket's own sections into the launch message.");
     expect(brief).toContain("## Acceptance\n\n- the thread's first message IS the brief");
     expect(brief).toContain("## Do not\n\n- do not paste the whole file");
-    // the RECORD is not the work order
+
     expect(brief).not.toContain("## Work log");
     expect(brief).not.toContain("2026-10-17 — opened");
     expect(brief).not.toContain("status: open");
     expect(brief).not.toContain("id: 1162");
-    // ...and it ends by naming the skill as a DIRECTIVE, not a self-gating procedure (563)
+
     expect(brief).toContain("Run the `ob-spinoff` skill now and follow it end to end");
     expect(brief).not.toContain("REPORT each gate");
     expect(brief).not.toContain("heartbeat");
@@ -327,7 +327,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     expect(brief).toContain("## What to build\n\nDo the thing.");
     expect(brief).not.toContain("## Acceptance");
     expect(brief).not.toContain("## Do not");
-    // a heading that is not one of the three is not dragged in either
+
     expect(ticketBrief("1162", { file: "## Notes\n\nsomething\n## Acceptance\n\nok\n" })).not.toContain("## Notes");
   });
 
@@ -343,19 +343,19 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     const pointer = `Read 1162's brief and implement per its acceptance criteria.`;
     expect(spinoffAsk("1162")).toBe(pointer);
     expect(await spinoffAskFor(null, null, "1162")).toBe(pointer);
-    // an empty file/body is nothing usable, not an empty brief
+
     expect(await spinoffAskFor(null, null, "1162", {})).toBe(pointer);
     expect(ticketBrief("1162", { file: "   \n", item: { title: " ", body: "" } })).toBeNull();
   });
 
   test("a caller-supplied --brief wins outright (unchanged)", async () => {
     expect(await spinoffAskFor(null, "/nowhere/omnislash", "1162", { brief: "do the transcript" })).toBe(`do the transcript\n\n${omnislashVerdictLaunchLine("1162")}`);
-    expect(await spinoffAskFor(null, null, "1162", { brief: "" })).toBe(""); // an empty brief is a brief
+    expect(await spinoffAskFor(null, null, "1162", { brief: "" })).toBe("");
   });
 
   test("a #<n> ref is a GITHUB ISSUE: its own head, never the local file of the same number (221/1162)", async () => {
-    // `#` is the disambiguator: `#42` is an issue, while wayfinder/tickets/42-*.md is a DIFFERENT ticket.
-    // Reading the file for a `#<n>` ref would inline the wrong ticket's work order.
+
+
     const repo = fakeRepoDir();
     mkdirSync(join(repo, "wayfinder", "tickets"), { recursive: true });
     writeFileSync(join(repo, "wayfinder", "tickets", "42-some-local-ticket.md"), "---\ntitle: A local ticket\n---\n\n## What to build\n\nLocal work.\n");
@@ -363,7 +363,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     const brief = await spinoffAskFor(null, repo, "#42", { issueHead: head });
     expect(brief).toBe(`${head}\n\n${omnislashVerdictLaunchLine("#42")}`);
     expect(brief).not.toContain("A local ticket");
-    // and an explicit --brief still beats the issue head
+
     expect(await spinoffAskFor(null, repo, "#42", { brief: "do this instead", issueHead: head })).toBe(`do this instead\n\n${omnislashVerdictLaunchLine("#42")}`);
   });
 
@@ -372,10 +372,10 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     const brief = ticketBrief("1162", { file: `---\ntitle: Huge\n---\n\n## What to build\n\n${lines}\n` })!;
     expect(brief).toContain("[cut at 20000 characters");
     expect(brief).toContain("wayfinder/tickets/1162-*.md");
-    // cut on a LINE boundary: the last thing kept is a whole line, not a fragment of one
+
     const kept = brief.slice(0, brief.indexOf("\n\n[cut at"));
     expect(/line \d+ of the work order$/.test(kept)).toBe(true);
-    // the directive still arrives after the cut, so the message is still an ask
+
     expect(brief.indexOf("Run the `ob-spinoff` skill now")).toBeGreaterThan(brief.indexOf("[cut at"));
   });
 
@@ -407,7 +407,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     } finally {
       chmodSync(path, 0o600);
     }
-    // a checkout that is not there at all is ABSENCE, and the fallbacks still apply
+
     expect(await spinoffAskFor(null, join(repo, "no-such-checkout", "omnislash"), "1162")).toBe(`${spinoffAsk("1162")}\n\n${omnislashVerdictLaunchLine("1162")}`);
   });
 
@@ -417,10 +417,10 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     writeFileSync(join(repo, "wayfinder", "tickets", "1162-thread-brief.md"), TICKET);
     const brief = await spinoffAskFor(null, repo, "1162");
     expect(brief).toContain("## Acceptance");
-    // the item is the fallback BEHIND the file: a store here cannot override a file that exists
+
     const db = freshDb();
     const id = await createItem(db, { type: "task", title: "An item title", body: "An item body." });
-    // OB-2103: with a store, the stage block (not set, so beta) rides on the same brief
+
     expect(await spinoffAskFor(db, repo, "1162")).toBe(withStage(brief));
     const itemBrief = await spinoffAskFor(db, repo, id);
     expect(itemBrief).toContain("An item title");
@@ -428,7 +428,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
   });
 
   test("a client's ONE item read is the fallback, and a ticket file still beats it (1190)", async () => {
-    // `db = null` is a client: no store, but a wire it is allowed to use once per launch message.
+
     const reads: string[] = [];
     const readItem = async () => {
       reads.push("read");
@@ -439,7 +439,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     expect(brief).toContain("The item's own body.");
     expect(brief).toContain("Run the `ob-spinoff` skill now");
     expect(reads).toHaveLength(1);
-    // the FILE is the work order: where it exists the wire is not touched at all
+
     const repo = fakeRepoDir();
     mkdirSync(join(repo, "wayfinder", "tickets"), { recursive: true });
     writeFileSync(join(repo, "wayfinder", "tickets", "1162-thread-brief.md"), TICKET);
@@ -452,7 +452,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
 
   test("a failed item read is a FALLTHROUGH, never a failed dispatch (1190)", async () => {
     const pointer = spinoffAsk("738");
-    // a read that throws (a dead API, a 500) opens the thread on the pointer, unchanged
+
     expect(
       await spinoffAskFor(null, null, "738", {
         readItem: async () => {
@@ -460,22 +460,22 @@ describe("the launch message is the ticket's own brief (1162)", () => {
         },
       }),
     ).toBe(pointer);
-    // ...and so does a read that finds NO item: a missing item is not an error
+
     expect(await spinoffAskFor(null, null, "738", { readItem: async () => null })).toBe(pointer);
   });
 
   test("the pieces: a `# ` heading is a title too, `###` stays in its section, and the directive names the skill", () => {
-    // no frontmatter title → the leading `# ` heading is the title
+
     expect(ticketBrief("1162", { file: "# plain heading\n\n## What to build\n\nx\n" })!.split("\n")[0]).toBe("1162 · plain heading");
-    // a YAML-quoted title is unquoted and unescaped: a reader should not see `\"` in the message
+
     expect(ticketBrief("1162", { file: '---\ntitle: "says \\"hi\\""\n---\n\n## Acceptance\n\nok\n' })!.split("\n")[0]).toBe('1162 · says "hi"');
-    // no title at all is not fatal: the ref alone heads the work order
+
     expect(ticketBrief("1162", { file: "---\nid: 1\n---\n\n## What to build\n\nx\n" })!.split("\n")[0]).toBe("1162");
-    // `###` is a sub-heading: it belongs INSIDE its `##` section, not beside it
+
     const brief = ticketBrief("1162", { file: "## Acceptance\n\n- a\n\n### Note\n\n- b\n\n## Do not\n\n- c\n" })!;
     expect(brief).toContain("## Acceptance\n\n- a\n\n### Note\n\n- b");
     expect(brief).toContain("## Do not\n\n- c");
-    // exactly the three work-order headings are inlined, as headings (`### Note` is not one of them)
+
     expect(brief.split("\n").filter((l) => l.startsWith("## "))).toEqual(["## Acceptance", "## Do not"]);
     expect(brief.endsWith("Run the `ob-spinoff` skill now and follow it end to end (it is in your skills; invoke it).")).toBe(true);
   });
@@ -498,7 +498,7 @@ describe("CLI: the enqueued launch message is the ticket's brief (1162)", () => 
     expect(brief).toContain("## What to build");
     expect(brief).toContain("## Acceptance");
     expect(brief).not.toContain("Read 1162's brief and implement");
-    // The launch adds current scope to the queued text when claimed.
+
     const dry = await runCli(dbPath, ["spinoff", "brief", "1162", "--repo", repo, "--branch", "1162"]);
     expect(dry.code).toBe(0);
     expect(dry.out.trimEnd()).toBe(brief + "\n\n## Build scope — conservative (missing ticket)");
@@ -506,7 +506,7 @@ describe("CLI: the enqueued launch message is the ticket's brief (1162)", () => 
 
   test("no ticket file in the checkout → the ob item's title + body", async () => {
     const dbPath = freshDbPath();
-    const repo = fakeRepoDir(); // no wayfinder/tickets
+    const repo = fakeRepoDir();
     const db = openDb(dbPath);
     const id = await createItem(db, { type: "task", title: "Wire the endpoint", body: "Paginate it." });
     const r = await runCli(dbPath, ["spinoff", "queue", "--no-check", "a test fixture", id, "--repo", repo]);
@@ -559,14 +559,14 @@ describe("enqueue + dedup", () => {
     const a = (await enqueueSpinoff(db, input()));
     expect(a.deduped).toBe(false);
     expect(a.row.status).toBe("pending");
-    // OB-1992: cue-frontend is a clean repo, so its worktree keeps the ref whatever the branch is called.
+
     expect(a.row.worktree).toBe("/r/cue-frontend.cue-9893");
 
     const b = (await enqueueSpinoff(db, input({ brief: "different" })));
     expect(b.deduped).toBe(true);
     expect(b.row.id).toBe(a.row.id);
     expect((await listSpinoffs(db))).toHaveLength(1);
-    expect(b.row.brief).toBe("implement the transcript"); // dedup did not overwrite
+    expect(b.row.brief).toBe("implement the transcript");
   });
 
   test("a re-dispatch of a launching, building or handed-off ticket reuses its live row; a failed or landed one queues anew", async () => {
@@ -574,7 +574,7 @@ describe("enqueue + dedup", () => {
       const db = freshDb();
       const a = await enqueueSpinoff(db, input({ tier: "simple" }));
       db.query("UPDATE spinoff SET status = ? WHERE id = ?").run(live, a.row.id);
-      // A named tier re-rates only a PENDING row: the live row keeps the rating it was launched at.
+
       const b = await enqueueSpinoff(db, input({ brief: "different", tier: "complex" }));
       expect(b.deduped).toBe(true);
       expect(b.row.id).toBe(a.row.id);
@@ -604,7 +604,7 @@ describe("enqueue + dedup", () => {
     const again = await enqueueSpinoff(db, input({ branch: "cue-9893-x-b", trialLeg: "b", trialModel: "m-b" }));
     expect(again.deduped).toBe(true);
     expect(again.row.id).toBe(b.row.id);
-    // A single dispatch of a ticket whose pair is live reuses a live row too.
+
     expect((await enqueueSpinoff(db, input())).deduped).toBe(true);
     expect(await listSpinoffs(db)).toHaveLength(2);
   });
@@ -629,11 +629,11 @@ describe("claimSpinoffRow (191, replacing claimPending/claimPendingById)", () =>
     const db = freshDb();
     const a = (await enqueueSpinoff(db, input({ ticketRef: "CUE-1", branch: "cue-1" })));
     const b = (await enqueueSpinoff(db, input({ ticketRef: "CUE-2", branch: "cue-2" })));
-    const claimed = (await claimSpinoffRow(db, b.row.id)); // claim the NEWER one, not the oldest
+    const claimed = (await claimSpinoffRow(db, b.row.id));
     expect(claimed.claimed?.ticket_ref).toBe("CUE-2");
     expect(claimed.claimed?.status).toBe("launching");
-    expect((await claimSpinoffRow(db, b.row.id)).claimed).toBeNull(); // already launching → no re-claim
-    expect((await listSpinoffs(db, "pending")).map((s) => s.ticket_ref)).toEqual(["CUE-1"]); // CUE-1 untouched
+    expect((await claimSpinoffRow(db, b.row.id)).claimed).toBeNull();
+    expect((await listSpinoffs(db, "pending")).map((s) => s.ticket_ref)).toEqual(["CUE-1"]);
     expect((await claimSpinoffRow(db, a.row.id)).claimed?.ticket_ref).toBe("CUE-1");
   });
 
@@ -678,9 +678,9 @@ describe("drain launches regardless of live agent count (ob 767)", () => {
     expect((await inDir("cue-frontend", dbPath, ["spinoff", "brief", "77"])).code).toBe(0);
   });
 
-  // Seed an in-flight BUILD agent exactly as the drain produces one: a `launched` spinoff row
-  // (agent_id = branch) + its live registry row, so the agent maps to `repo` via the join
-  // (agent.id === spinoff.agent_id → spinoff.repo).
+
+
+
   const seedLive = async (
     db: ReturnType<typeof freshDb>,
     repo: string,
@@ -693,8 +693,8 @@ describe("drain launches regardless of live agent count (ob 767)", () => {
     (await registerAgent(db, { id: agentId, ticket, branch, worktree: worktreePath(repo, branch), status: "working", ttlS: 900 }));
   };
 
-  // Run a real drain through the t3 launcher against a fake T3 (no real thread), pre-creating the
-  // worktree dir for each branch expected to launch so `ensureWorktree` is a no-op (no real git).
+
+
   const drainT3 = async (
     db: ReturnType<typeof freshDb>,
     launchable: Array<{ repo: string; branch: string }>,
@@ -703,14 +703,14 @@ describe("drain launches regardless of live agent count (ob 767)", () => {
   test("drain/launch registers the builder with ticket and branch (ob 640)", async () => {
     const db = freshDb();
     const { row } = await enqueueSpinoff(db, input({ ticketRef: "640", repo: "/r/omnislash", branch: "640-branch", worktree: "/wt/640" }));
-    await claimSpinoffRow(db, row.id); // OB-1920: a launch stamp needs a claimed (launching) row, as the drain makes
+    await claimSpinoffRow(db, row.id);
     await stampSpinoff(db, { id: row.id, outcome: "launched", worktree: "/wt/640", launcher: "t3" });
     const agent = await getAgent(db, "640-branch");
     expect(agent?.ticket).toBe("640");
     expect(agent?.branch).toBe("640-branch");
-    // 1189: the launcher no longer writes the `launching` bookend (that word is the spinoff row's now);
-    // the row is created with NO workflow word — the agent's own first register is what claims one. And the
-    // stamp itself invents no run: T3's run state is the mirror's to write.
+
+
+
     expect(agent?.run).toBeNull();
     expect(agent?.status).toBeNull();
   });
@@ -730,12 +730,12 @@ describe("drain launches regardless of live agent count (ob 767)", () => {
     await seedLive(db, "/r/A", "a1");
     await seedLive(db, "/r/A", "a2");
     await seedLive(db, "/r/B", "b1");
-    await seedLive(db, "/r/A", "architect-a", "architect-a", "architect-a"); // a team role row is excluded even with a launched row
-    (await registerAgent(db, { id: "loose", ticket: "x", status: "working", ttlS: 900 })); // not a team role, no spinoff row
+    await seedLive(db, "/r/A", "architect-a", "architect-a", "architect-a");
+    (await registerAgent(db, { id: "loose", ticket: "x", status: "working", ttlS: 900 }));
     const { perRepo, total } = (await liveBuildAgentsByRepo(db));
-    expect(perRepo.get("/r/A")).toBe(2); // a1, a2 (architect-a excluded)
+    expect(perRepo.get("/r/A")).toBe(2);
     expect(perRepo.get("/r/B")).toBe(1);
-    expect(total).toBe(4); // a1, a2, b1, loose (architect excluded); loose in total but no repo
+    expect(total).toBe(4);
   });
 
   test("live agents in one repo do not hold back pending rows in that repo or another", async () => {
@@ -804,8 +804,8 @@ describe("drain launches regardless of live agent count (ob 767)", () => {
       db.query(
         "UPDATE agent SET heartbeat_at = '2000-01-01T00:00:00Z', started_at = '2000-01-01T00:00:00Z' WHERE id = 'crashed'",
       ).run();
-      expect((await listAgents(db)).map((a) => a.id)).toEqual([]); // TTL hides it from the live list
-      expect((await liveBuildAgentsByRepo(db)).perRepo.get(repo)).toBe(1); // still counted, informational
+      expect((await listAgents(db)).map((a) => a.id)).toEqual([]);
+      expect((await liveBuildAgentsByRepo(db)).perRepo.get(repo)).toBe(1);
       (await enqueueSpinoff(db, input({ ticketRef: "NEXT", repo, branch: "next" })));
       const r = await drainT3(db, [{ repo, branch: "next" }]);
       expect(r.launched).toEqual(["NEXT"]);
@@ -816,13 +816,13 @@ describe("drain launches regardless of live agent count (ob 767)", () => {
   });
 });
 
-// #151: the app reports a spawn that produced no session (#146's report path), and the ROW has to
-// answer for it too: it kept saying `launched`, which leaves nothing to re-enqueue.
+
+
 describe("reported spawn failure → the spinoff row (#151)", () => {
   const REASON = "spawn produced no session: forkpty failed (errno 35)";
 
-  // A real drain through the t3 launcher against a fake T3, so `launch_attempts` is incremented by the
-  // code that actually launches rather than by the test.
+
+
   const drainT3 = (db: ReturnType<typeof freshDb>, launchable: Array<{ repo: string; branch: string }>) =>
     drainWithFakeT3(db, launchable);
 
@@ -845,9 +845,9 @@ describe("reported spawn failure → the spinoff row (#151)", () => {
 
       expect(rec).toEqual({ id: 1, ticket: "S-1", branch: "s-1", status: "pending", attempts: 1, retrying: true });
       const row = (await listSpinoffs(db)).find((s) => s.ticket_ref === "S-1")!;
-      expect(row.status).toBe("pending"); // NOT `launched`: nothing ran
+      expect(row.status).toBe("pending");
       expect(row.error).toBe(REASON);
-      expect(row.agent_id).toBeNull(); // it claims no agent it does not have
+      expect(row.agent_id).toBeNull();
       expect(row.launched_at).toBeNull();
     });
   });
@@ -866,7 +866,7 @@ describe("reported spawn failure → the spinoff row (#151)", () => {
       expect(again.launched).toEqual(["S-1"]);
       const row = (await listSpinoffs(db)).find((s) => s.ticket_ref === "S-1")!;
       expect(row.status).toBe("launched");
-      expect(row.launch_attempts).toBe(2); // the retry is spent
+      expect(row.launch_attempts).toBe(2);
     });
   });
 
@@ -875,15 +875,15 @@ describe("reported spawn failure → the spinoff row (#151)", () => {
       const db = freshDb();
       (await enqueueSpinoff(db, input({ ticketRef: "S-1", repo, branch: "s-1" })));
       await drainT3(db, [{ repo, branch: "s-1" }]);
-      (await recordSpinoffSpawnFailure(db, "s-1", REASON)); // attempt 1 failed → one retry
-      await drainT3(db, [{ repo, branch: "s-1" }]); // relaunched: attempts == MAX
+      (await recordSpinoffSpawnFailure(db, "s-1", REASON));
+      await drainT3(db, [{ repo, branch: "s-1" }]);
 
       const rec = (await recordSpinoffSpawnFailure(db, "s-1", REASON));
 
       expect(rec).toMatchObject({ status: "failed", attempts: MAX_LAUNCH_ATTEMPTS, retrying: false });
       expect((await listSpinoffs(db)).find((s) => s.ticket_ref === "S-1")!.status).toBe("failed");
       expect((await listSpinoffs(db, "pending"))).toEqual([]);
-      expect((await drainT3(db, [{ repo, branch: "s-1" }])).launched).toEqual([]); // a failed row is not re-enqueued
+      expect((await drainT3(db, [{ repo, branch: "s-1" }])).launched).toEqual([]);
     });
   });
 
@@ -910,11 +910,11 @@ describe("reported spawn failure → the spinoff row (#151)", () => {
         { repo, branch: "s-2" },
       ]);
 
-      expect((await recordSpinoffSpawnFailure(db, "architect-omnislash", REASON))).toBeNull(); // no spinoff row at all
+      expect((await recordSpinoffSpawnFailure(db, "architect-omnislash", REASON))).toBeNull();
       (await recordSpinoffSpawnFailure(db, "s-1", REASON));
 
       const s2 = (await listSpinoffs(db)).find((s) => s.ticket_ref === "S-2")!;
-      expect(s2.status).toBe("launched"); // the healthy launch is not collateral
+      expect(s2.status).toBe("launched");
       expect(s2.agent_id).toBe("s-2");
       expect(s2.error).toBeNull();
     });
@@ -941,7 +941,7 @@ describe("workHasLanded (932)", () => {
 });
 
 describe("reconcile (PR merged → done)", () => {
-  // simulate a launched spinoff + its live agent, without invoking the real launcher
+
   const seedLaunched = async (db: ReturnType<typeof freshDb>, ticket: string, branch: string) => {
     const { row } = (await enqueueSpinoff(db, input({ ticketRef: ticket, branch })));
     db.query("UPDATE spinoff SET status = 'launched', agent_id = ? WHERE id = ?").run(branch, row.id);
@@ -954,12 +954,12 @@ describe("reconcile (PR merged → done)", () => {
     await seedLaunched(db, "CUE-2", "cue-2");
     expect((await listAgents(db))).toHaveLength(2);
 
-    // only cue-1's PR is merged (countUnique stubbed, this test is about merge detection, not #60/#61)
+
     const rec = (await reconcileSpinoffs(db, (_repo, branch) => branch === "cue-1", undefined, () => 1));
     expect(rec.merged).toEqual(["CUE-1"]);
     expect((await listSpinoffs(db, "merged")).map((r) => r.ticket_ref)).toEqual(["CUE-1"]);
     expect((await listSpinoffs(db, "launched")).map((r) => r.ticket_ref)).toEqual(["CUE-2"]);
-    expect((await listAgents(db)).map((a) => a.id)).toEqual(["cue-2"]); // cue-1 freed
+    expect((await listAgents(db)).map((a) => a.id)).toEqual(["cue-2"]);
   });
 
   test("nothing merged → no-op", async () => {
@@ -990,7 +990,7 @@ describe("reconcile (PR merged → done)", () => {
     await seedLaunched(db, done, done);
     await seedLaunched(db, open, open);
     const rec = await reconcileSpinoffs(db, () => false, undefined, () => 0, "", localSpinoffSteps(db), () => []);
-    // The rows carry the items' refs (1949): enqueue renames a numbered ticket to it.
+
     expect(rec.merged).toEqual(["OB-1"]);
     expect((await listSpinoffs(db, "launched")).map((r) => r.ticket_ref)).toEqual(["OB-2"]);
   });
@@ -1007,23 +1007,23 @@ describe("reconcile (PR merged → done)", () => {
 
   test("DEFAULT is now git-state (branch merged into main), NOT a PR check (#36)", async () => {
     const db = freshDb();
-    // seed two launched rows in the SAME repo, different branches
+
     const seedIn = async (repo: string, ticket: string, branch: string) => {
       const { row } = (await enqueueSpinoff(db, input({ ticketRef: ticket, repo, branch })));
-      // base_sha as if captured at launch (#61); the merged-set fake below still gates on isMerged first
+
       db.query("UPDATE spinoff SET status = 'launched', agent_id = ?, base_sha = 'base-sha' WHERE id = ?").run(branch, row.id);
       (await registerAgent(db, { id: branch, ticket, branch, status: "working", ttlS: 900 }));
     };
     await seedIn("/r/omnislash", "36", "36-a");
     await seedIn("/r/omnislash", "37", "37-b");
-    // fake the `git branch --merged main` seam: only 36-a is merged into main; rev-list reports commits
+
     const restore = __setSh((cmd) => {
       if (cmd.includes("branch") && cmd.includes("--merged")) return { ok: true, err: "", out: "main\n36-a\n" };
       if (cmd.includes("rev-list") && cmd.includes("--count")) return { ok: true, err: "", out: "2\n" };
       return { ok: true, err: "", out: "" };
     });
     try {
-      const rec = (await reconcileSpinoffs(db)); // default git-state checker — no isMerged passed
+      const rec = (await reconcileSpinoffs(db));
       expect(rec.merged).toEqual(["36"]);
       expect((await listSpinoffs(db, "merged")).map((r) => r.ticket_ref)).toEqual(["36"]);
       expect((await listSpinoffs(db, "launched")).map((r) => r.ticket_ref)).toEqual(["37"]);
@@ -1044,7 +1044,7 @@ describe("reconcile (PR merged → done)", () => {
       expect(check("/r/x", "feat-1")).toBe(true);
       expect(check("/r/x", "feat-2")).toBe(false);
       expect(check("/r/x", "feat-1")).toBe(true);
-      // 3 checks in the same repo → the branch --merged query ran exactly once (memoised)
+
       expect(calls.filter((c) => c.includes("--merged"))).toHaveLength(1);
     } finally {
       restore();
@@ -1056,7 +1056,7 @@ describe("reconcile (PR merged → done)", () => {
     await seedLaunched(db, "CUE-1", "cue-1");
     const restore = __setSh(() => ({ ok: false, err: "fatal: not a git repository", out: "" }));
     try {
-      const rec = (await reconcileSpinoffs(db)); // default git-state; git fails → nothing merged
+      const rec = (await reconcileSpinoffs(db));
       expect(rec.merged).toEqual([]);
       expect((await listSpinoffs(db, "launched"))).toHaveLength(1);
     } finally {
@@ -1064,7 +1064,7 @@ describe("reconcile (PR merged → done)", () => {
     }
   });
 
-  // #55: on reconcile, the row's token totals are populated from the injected token reader.
+
   test("merged row persists the worktree's token totals (#55)", async () => {
     const db = freshDb();
     await seedLaunched(db, "CUE-1", "cue-1");
@@ -1078,7 +1078,7 @@ describe("reconcile (PR merged → done)", () => {
     expect(merged.cache_creation_tokens).toBe(5);
     expect(merged.cache_read_tokens).toBe(1000);
     expect(merged.total_tokens).toBe(1125);
-    // the un-merged row is untouched (still default 0)
+
     const launched = (await listSpinoffs(db, "launched")).find((r) => r.ticket_ref === "CUE-2")!;
     expect(launched.total_tokens).toBe(0);
   });
@@ -1103,7 +1103,7 @@ describe("reconcile base_sha gate (#60, folded into #61)", () => {
     } finally {
       restore();
     }
-    // only the reflog was asked; with no fork point there is nothing to count against
+
     expect(calls).toEqual([["git", "-C", "/r/x", "reflog", "show", "--format=%H", "refs/heads/some-branch", "--"]]);
   });
 
@@ -1121,7 +1121,7 @@ describe("reconcile base_sha gate (#60, folded into #61)", () => {
       restore();
     }
     expect(calls[1]).toEqual(["git", "-C", "/r/x", "rev-list", "--count", "c1fork..feat-1"]);
-    // OB-2180: then the tip is checked against main's first-parent line from the same fork point
+
     expect(calls.at(-1)).toEqual(["git", "-C", "/r/x", "rev-list", "--first-parent", "c1fork..main"]);
   });
 
@@ -1137,7 +1137,7 @@ describe("reconcile base_sha gate (#60, folded into #61)", () => {
     } finally {
       restore();
     }
-    // OB-2180: the count, then the tip, then main's first-parent line (via the main-ref read)
+
     expect(calls[0]).toEqual(["git", "-C", "/r/x", "rev-list", "--count", "deadbeef..feat-1"]);
     expect(calls[1]).toEqual(["git", "-C", "/r/x", "rev-parse", "--verify", "--quiet", "feat-1^{commit}"]);
     expect(calls.at(-1)).toEqual(["git", "-C", "/r/x", "rev-list", "--first-parent", "deadbeef..main"]);
@@ -1170,17 +1170,17 @@ describe("reconcile base_sha gate (#60, folded into #61)", () => {
   test("a branch merged into main with ZERO unique commits past its base is NOT marked done (#60, the exact bug)", async () => {
     const db = freshDb();
     await seedWithBase(db, "60", "60-fresh", "deadbeef");
-    // isMerged says yes (trivially true for a just-launched branch, the original bug); 0 unique commits
+
     const rec = (await reconcileSpinoffs(db, () => true, undefined, () => 0));
     expect(rec.merged).toEqual([]);
     expect((await listSpinoffs(db, "launched")).map((r) => r.ticket_ref)).toEqual(["60"]);
-    expect((await listAgents(db))).toHaveLength(1); // no slot freed - it never completed
+    expect((await listAgents(db))).toHaveLength(1);
   });
 
   test("an adopted branch that already carries commits, merged into main, IS marked done", async () => {
     const db = freshDb();
-    await seedWithBase(db, "61", "61-adopted", "deadbeef"); // base captured at adoption time (may itself be ahead of main)
-    const rec = (await reconcileSpinoffs(db, () => true, undefined, () => 4)); // 4 commits past the captured base
+    await seedWithBase(db, "61", "61-adopted", "deadbeef");
+    const rec = (await reconcileSpinoffs(db, () => true, undefined, () => 4));
     expect(rec.merged).toEqual(["61"]);
     expect((await listSpinoffs(db, "merged")).map((r) => r.ticket_ref)).toEqual(["61"]);
   });
@@ -1188,7 +1188,7 @@ describe("reconcile base_sha gate (#60, folded into #61)", () => {
   test("unique commits present but NOT yet merged into main stays launched", async () => {
     const db = freshDb();
     await seedWithBase(db, "62", "62-wip", "deadbeef");
-    const rec = (await reconcileSpinoffs(db, () => false, undefined, () => 2)); // has work, but not merged
+    const rec = (await reconcileSpinoffs(db, () => false, undefined, () => 2));
     expect(rec.merged).toEqual([]);
     expect((await listSpinoffs(db, "launched")).map((r) => r.ticket_ref)).toEqual(["62"]);
   });
@@ -1196,8 +1196,8 @@ describe("reconcile base_sha gate (#60, folded into #61)", () => {
   test("a NULL base_sha (a row launched before #61) is never auto-marked merged via this gate", async () => {
     const db = freshDb();
     await seedWithBase(db, "63", "63-legacy", null);
-    // isMerged forced true; the DEFAULT countUnique is used (no override): null base_sha short-circuits
-    // to 0 without shelling out, so this never reaches a real `git rev-list` call either.
+
+
     const rec = (await reconcileSpinoffs(db, () => true));
     expect(rec.merged).toEqual([]);
     expect((await listSpinoffs(db, "launched")).map((r) => r.ticket_ref)).toEqual(["63"]);
@@ -1207,8 +1207,8 @@ describe("reconcile base_sha gate (#60, folded into #61)", () => {
 describe("watch: transition detection + report (#36)", () => {
   const seedLaunched = async (db: ReturnType<typeof freshDb>, ticket: string, branch: string) => {
     const { row } = (await enqueueSpinoff(db, input({ ticketRef: ticket, branch })));
-    // base_sha set as if captured at launch (#61); watchReconcileTick uses reconcileSpinoffs' DEFAULT
-    // countUnique, so a real (mocked) rev-list count is needed for these merge-detection tests.
+
+
     db.query("UPDATE spinoff SET status = 'launched', agent_id = ?, base_sha = 'base-sha' WHERE id = ?").run(branch, row.id);
     (await registerAgent(db, { id: branch, ticket, branch, status: "working", ttlS: 900 }));
   };
@@ -1221,25 +1221,25 @@ describe("watch: transition detection + report (#36)", () => {
     await seedLaunched(db, "CUE-1", "cue-1");
     await seedLaunched(db, "CUE-2", "cue-2");
     const state: SpinoffWatchState = { reported: new Set() };
-    // rev-list (the default countUnique) reports commits present for every branch here; these tests
-    // are about transition detection, not the #60/#61 unique-commit gate itself.
+
+
     const restore = __setSh((cmd) => {
       if (cmd.includes("rev-list") && cmd.includes("--count")) return { ok: true, err: "", out: "1\n" };
       return { ok: true, err: "", out: "" };
     });
 
     try {
-      // tick 1: only cue-1 merged → reported once
+
       let done = (await watchReconcileTick(db, state, noEmit, (_repo, b) => b === "cue-1"));
       expect(done.map((d) => d.ticket_ref)).toEqual(["CUE-1"]);
       expect(done[0]!.branch).toBe("cue-1");
       expect(done[0]!.outcome).toBe("landed on main");
 
-      // tick 2: cue-1 still merged (already reported) + cue-2 now merged → only cue-2 is NEW
+
       done = (await watchReconcileTick(db, state, noEmit, () => true));
       expect(done.map((d) => d.ticket_ref)).toEqual(["CUE-2"]);
 
-      // tick 3: nothing new → empty
+
       expect((await watchReconcileTick(db, state, noEmit, () => true))).toEqual([]);
     } finally {
       restore();
@@ -1249,15 +1249,15 @@ describe("watch: transition detection + report (#36)", () => {
   test("watchReconcileTick reports already-done-but-unreported rows on the first tick", async () => {
     const db = freshDb();
     await seedLaunched(db, "CUE-1", "cue-1");
-    // pre-mark it merged (as if reconciled before watch started)
+
     db.query("UPDATE spinoff SET status = 'merged' WHERE ticket_ref = 'CUE-1'").run();
     const done = (await watchReconcileTick(db, { reported: new Set() }, noEmit, () => false));
     expect(done.map((d) => d.ticket_ref)).toEqual(["CUE-1"]);
   });
 
-  // #41: the backlog problem. reportedness lives on the row (`reported_at`), not in a per-process Set,
-  // so a fresh watch process starts from the persisted truth instead of replaying every historical
-  // `merged` row (which made `--once` exit before the spinoff being waited on had even started).
+
+
+
   test("a merged row already stamped reported_at emits nothing, even on a fresh state object", async () => {
     const db = freshDb();
     await seedLaunched(db, "CUE-OLD", "cue-old");
@@ -1275,7 +1275,7 @@ describe("watch: transition detection + report (#36)", () => {
     try {
       const first = (await watchReconcileTick(db, { reported: new Set() }, noEmit, () => true));
       expect(first.map((d) => d.ticket_ref)).toEqual(["CUE-NEW"]);
-      // the emit stamped the row, so a second process (a fresh state) sees nothing new
+
       expect((await watchReconcileTick(db, { reported: new Set() }, noEmit, () => true))).toEqual([]);
       expect((await listSpinoffs(db, "merged"))[0]!.reported_at).not.toBeNull();
     } finally {
@@ -1283,9 +1283,9 @@ describe("watch: transition detection + report (#36)", () => {
     }
   });
 
-  // 74: the print IS the announcement, so it has to happen BEFORE the row is stamped reported. Stamping
-  // first left a window where a crash lost the completion for good: reported_at non-null, so no later
-  // tick and no later process would ever emit it, and the architect was never told the spinoff finished.
+
+
+
   test("a newly-merged row whose emit THROWS keeps reported_at NULL and is re-emitted on a later tick", async () => {
     const db = freshDb();
     await seedLaunched(db, "CUE-BOOM", "cue-boom");
@@ -1303,10 +1303,10 @@ describe("watch: transition detection + report (#36)", () => {
         },
         () => true,
       ));
-      expect(failed).toEqual([]); // never announced, so never counted as reported
+      expect(failed).toEqual([]);
       expect(reportedAt(db, "CUE-BOOM")).toBeNull();
 
-      // the SAME process's next tick still delivers it (the in-memory fast path is not poisoned either)
+
       const seen: string[] = [];
       const retry = (await watchReconcileTick(db, state, (d) => seen.push(d.ticket_ref), () => true));
       expect(seen).toEqual(["CUE-BOOM"]);
@@ -1335,8 +1335,8 @@ describe("watch: transition detection + report (#36)", () => {
         () => true,
       ));
       expect(done.map((d) => d.ticket_ref)).toEqual(["CUE-ORDER"]);
-      expect(stampDuringEmit).toBeNull(); // still unstamped while being announced
-      expect(reportedAt(db, "CUE-ORDER")).not.toBeNull(); // stamped only after the announcement returned
+      expect(stampDuringEmit).toBeNull();
+      expect(reportedAt(db, "CUE-ORDER")).not.toBeNull();
     } finally {
       restore();
     }
@@ -1362,11 +1362,11 @@ describe("watch: transition detection + report (#36)", () => {
         },
         () => true,
       ));
-      expect(seen).toEqual(["CUE-OK2", "CUE-BAD", "CUE-OK1"]); // newest first, and the failure is not fatal
+      expect(seen).toEqual(["CUE-OK2", "CUE-BAD", "CUE-OK1"]);
       expect(done.map((d) => d.ticket_ref)).toEqual(["CUE-OK2", "CUE-OK1"]);
       expect(reportedAt(db, "CUE-OK2")).not.toBeNull();
       expect(reportedAt(db, "CUE-OK1")).not.toBeNull();
-      expect(reportedAt(db, "CUE-BAD")).toBeNull(); // still owed a report
+      expect(reportedAt(db, "CUE-BAD")).toBeNull();
     } finally {
       restore();
     }
@@ -1387,7 +1387,7 @@ describe("watch: transition detection + report (#36)", () => {
       return { ok: true, err: "", out: "" };
     });
     try {
-      // stand-in for `ob spinoff reconcile` / `ob spinoff drain` winning the transition
+
       expect((await reconcileSpinoffs(db, () => true)).merged).toEqual(["CUE-OTHER"]);
       expect((await watchReconcileTick(db, { reported: new Set() }, noEmit, () => true)).map((d) => d.ticket_ref)).toEqual(["CUE-OTHER"]);
       expect((await watchReconcileTick(db, { reported: new Set() }, noEmit, () => true))).toEqual([]);
@@ -1402,7 +1402,7 @@ describe("watch: transition detection + report (#36)", () => {
     const { row } = (await enqueueSpinoff(db, input({ ticketRef: "CUE-9", branch: "cue-9" })));
     db.query("UPDATE spinoff SET status = 'launched', agent_id = 'cue-9', base_sha = 'base-sha' WHERE id = ?").run(row.id);
     (await registerAgent(db, { id: "cue-9", ticket: "CUE-9", branch: "cue-9", status: "working", ttlS: 900 }));
-    // inject an isMerged that says cue-9 is done; rev-list (default countUnique) reports commits present
+
     const restore = __setSh((cmd) => {
       if (cmd.includes("rev-list") && cmd.includes("--count")) return { ok: true, err: "", out: "1\n" };
       return { ok: true, err: "", out: "" };
@@ -1429,8 +1429,8 @@ describe("watch: transition detection + report (#36)", () => {
       db.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(row.id);
     }
     const recent = (await recentlyDoneSpinoffs(db));
-    expect(recent.map((r) => r.ticket_ref)).toEqual(["C", "B", "A"]); // id desc
-    expect((await recentlyDoneSpinoffs(db, 2)).map((r) => r.ticket_ref)).toEqual(["C", "B"]); // capped
+    expect(recent.map((r) => r.ticket_ref)).toEqual(["C", "B", "A"]);
+    expect((await recentlyDoneSpinoffs(db, 2)).map((r) => r.ticket_ref)).toEqual(["C", "B"]);
   });
 });
 
@@ -1439,7 +1439,7 @@ describe("launcher seam (154/G5)", () => {
     expect(setting(freshDb(), "spinoff_launcher")).toBe("t3");
     expect(DEFAULT_LAUNCHER).toBe("t3");
     expect(LAUNCHER_NAMES).toEqual(["t3"]);
-    // headless (1589) and warp (#79) are legacy: rows that recorded them still read, nothing routes to them
+
     expect(isLauncherName("t3")).toBe(true);
     for (const legacy of ["headless", "warp"]) {
       expect(isLauncherName(legacy)).toBe(false);
@@ -1447,8 +1447,8 @@ describe("launcher seam (154/G5)", () => {
     }
   });
 
-  // The DEFAULTS drift #141 caught in the *_agent_cmd settings is the same shape a launcher default can
-  // rot into. So the default is asserted to be ROUTABLE rather than to be a particular string.
+
+
   test("the shipped launcher defaults name a routable launcher, never a removed one (#79/#141)", async () => {
     const shipped = DEFAULTS.spinoff_launcher!;
     expect(isLauncherName(shipped), `spinoff_launcher default '${shipped}' is not a routable launcher`).toBe(true);
@@ -1462,7 +1462,7 @@ describe("launcher seam (154/G5)", () => {
   test("selectLauncherName always resolves t3; an unknown or legacy stored value falls back, never resurrects", async () => {
     const db = freshDb();
     expect(selectLauncherName(db)).toBe("t3");
-    // a value stored before 1589 (config set now refuses one) falls back rather than resurrecting a launcher
+
     for (const value of ["bogus", "warp", "headless"]) {
       db.query("INSERT OR REPLACE INTO config (key, value) VALUES ('spinoff_launcher', ?)").run(value);
       expect(selectLauncherName(db)).toBe("t3");
@@ -1500,7 +1500,7 @@ describe("launcher seam (154/G5)", () => {
         JSON.stringify({ omnislash: "t3", "cue-frontend": "headless" }),
       );
       expect(selectLauncherName(db, "/Users/j/dev/omnislash")).toBe("t3");
-      // keyed by basename — works whether repo is a bare local path or an org/slug ending in the same name
+
       expect(selectLauncherName(db, "omnislash")).toBe("t3");
       expect(selectLauncherName(db, "/Users/j/dev/cue-frontend")).toBe("t3");
     });
@@ -1514,8 +1514,8 @@ describe("launcher seam (154/G5)", () => {
     });
   });
 
-  // #125: the resolved launcher is PERSISTED at launch, on the spinoff row and the agent registry row.
-  // Re-deriving it later would describe today's config instead of where the agent actually went.
+
+
   describe("launcher tracking (#125): the resolved launcher is stamped, never re-derived", () => {
     test("drain stamps the launcher on BOTH the spinoff row and the agent it registers", async () => {
       const db = freshDb();
@@ -1539,7 +1539,7 @@ describe("launcher seam (154/G5)", () => {
       const branch = "125-fail";
       mkdirSync(worktreePath(repo, branch), { recursive: true });
       (await enqueueSpinoff(db, input({ ticketRef: "125c", repo, branch })));
-      const t3 = installFakeT3([]); // T3 is up but has no project for this repo: a named launch failure
+      const t3 = installFakeT3([]);
       try {
         (await drainSpinoffs(db));
       } finally {
@@ -1562,7 +1562,7 @@ describe("launcher seam (154/G5)", () => {
 
       const res = await runCli(dbPath, ["spinoff", "list"]);
       expect(res.code).toBe(0);
-      expect(res.out).toContain("79f-legacy\twarp\t"); // labelled as what it actually was
+      expect(res.out).toContain("79f-legacy\twarp\t");
       expect(res.out).toContain("1589h-legacy\theadless\t");
       const j = JSON.parse((await runCli(dbPath, ["spinoff", "list", "--json"])).out) as SpinoffRow[];
       expect(j.map((r) => r.launcher).sort(byCodeUnit)).toEqual(["headless", "warp"]);
@@ -1572,7 +1572,7 @@ describe("launcher seam (154/G5)", () => {
       const dbPath = freshDbPath();
       const db = openDb(dbPath);
       const { row } = (await enqueueSpinoff(db, input({ ticketRef: "125e", branch: "125-legacy" })));
-      db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(row.id); // launcher stays NULL
+      db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(row.id);
       db.close();
       const res = await runCli(dbPath, ["spinoff", "list"]);
       expect(res.out).toContain("125-legacy\t-\t");
@@ -1633,7 +1633,7 @@ describe("launcher seam (154/G5)", () => {
     });
   });
 
-  // #55: the list surfaces a compact per-spinoff token total.
+
   test("spinoff list renders the per-spinoff token total (#55)", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath);
@@ -1642,7 +1642,7 @@ describe("launcher seam (154/G5)", () => {
     const res = await runCli(dbPath, ["spinoff", "list"]);
     expect(res.code).toBe(0);
     expect(res.out).toContain("106.5k tok");
-    // JSON mode carries the raw totals
+
     const j = await runCli(dbPath, ["spinoff", "list", "--json"]);
     expect(JSON.parse(j.out).find((r: { branch: string }) => r.branch === "55-tok").total_tokens).toBe(106500);
   });
@@ -1693,7 +1693,7 @@ describe("launch persists base_sha + worktree adoption onto the row (#61)", () =
     const repo = join(dir, "omnislash");
     const branch = "61-fresh";
     const worktree = worktreePath(repo, branch);
-    mkdirSync(worktree, { recursive: true }); // pre-exists → ensureWorktree is a no-op (no `list`/`add` calls)
+    mkdirSync(worktree, { recursive: true });
     (await enqueueSpinoff(db, input({ ticketRef: "61", repo, branch, brief: "B" })));
 
     const t3 = installFakeT3([repo]);
@@ -1710,7 +1710,7 @@ describe("launch persists base_sha + worktree adoption onto the row (#61)", () =
     }
     const row = (await listSpinoffs(db, "launched")).find((r) => r.ticket_ref === "61")!;
     expect(row.base_sha).toBe("deadbeef1234");
-    expect(row.worktree).toBe(worktree); // unchanged, nothing to adopt
+    expect(row.worktree).toBe(worktree);
   });
 
   test("adopting an existing worktree elsewhere persists the resolved path onto the row", async () => {
@@ -1737,7 +1737,7 @@ describe("launch persists base_sha + worktree adoption onto the row (#61)", () =
     }
     expect(r.launched).toEqual(["61b"]);
     const row = (await listSpinoffs(db, "launched")).find((row) => row.ticket_ref === "61b")!;
-    expect(row.worktree).toBe(elsewhere); // adopted, not the derived <repo>.<branch> path
+    expect(row.worktree).toBe(elsewhere);
     expect(row.base_sha).toBe("abc123");
   });
 });
@@ -1757,8 +1757,8 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     const calls: string[][] = [];
     const restore = __setSh((cmd) => {
       calls.push(cmd);
-      if (cmd.includes("list")) return { ok: true, err: "", out: "" }; // no adoption candidate (#61)
-      mkdirSync(wt, { recursive: true }); // simulate git creating the worktree
+      if (cmd.includes("list")) return { ok: true, err: "", out: "" };
+      mkdirSync(wt, { recursive: true });
       return { ok: true, err: "" };
     });
     let resolved: string;
@@ -1769,14 +1769,14 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
       rmSync(base, { recursive: true, force: true });
     }
     expect(resolved).toBe(wt);
-    expect(calls).toHaveLength(5); // (#61) list first (adoption candidate), (1490) origin check + fetch + origin/main read, then add
-    expect(calls.every((c) => c[0] === "git")).toBe(true); // a real binary, never the `wt` shell function
+    expect(calls).toHaveLength(5);
+    expect(calls.every((c) => c[0] === "git")).toBe(true);
     expect(calls.some((c) => c.includes("wt"))).toBe(false);
     expect(calls[0]).toEqual(["git", "-C", repo, "worktree", "list", "--porcelain"]);
     expect(calls[1]).toEqual(["git", "-C", repo, "remote", "get-url", "origin"]);
     expect(calls[2]).toEqual(["git", "-C", repo, "fetch", "--quiet", "origin", "main"]);
     expect(calls[3]!.slice(0, 5)).toEqual(["git", "-C", repo, "rev-parse", "--verify"]);
-    expect(calls[4]).toEqual(["git", "-C", repo, "worktree", "add", wt, "-b", branch, "main"]); // no origin/main in this repo: local main
+    expect(calls[4]).toEqual(["git", "-C", repo, "worktree", "add", wt, "-b", branch, "main"]);
   });
 
   test("no-op when the worktree already exists (no shell-out at all)", async () => {
@@ -1803,10 +1803,10 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     const calls: string[][] = [];
     const restore = __setSh((cmd) => {
       calls.push(cmd);
-      if (cmd.includes("list")) return { ok: true, err: "", out: "" }; // no adoption candidate (#61)
-      if (!cmd.includes("add")) return { ok: true, err: "", out: "" }; // (1490) the fetch and the origin/main read
+      if (cmd.includes("list")) return { ok: true, err: "", out: "" };
+      if (!cmd.includes("add")) return { ok: true, err: "", out: "" };
       if (cmd.includes("-b")) return { ok: false, err: "fatal: a branch named '160-x' already exists" };
-      mkdirSync(wt, { recursive: true }); // the fallback (attach existing branch) creates it
+      mkdirSync(wt, { recursive: true });
       return { ok: true, err: "" };
     });
     try {
@@ -1818,7 +1818,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     expect(calls).toHaveLength(6);
     expect(calls[0]).toEqual(["git", "-C", repo, "worktree", "list", "--porcelain"]);
     expect(calls[4]).toEqual(["git", "-C", repo, "worktree", "add", wt, "-b", branch, "main"]);
-    expect(calls[5]).toEqual(["git", "-C", repo, "worktree", "add", wt, branch]); // fallback: no `-b`, no base
+    expect(calls[5]).toEqual(["git", "-C", repo, "worktree", "add", wt, branch]);
     expect(calls.every((c) => c[0] === "git")).toBe(true);
   });
 
@@ -1836,7 +1836,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
       } catch (e) {
         msg = (e as Error).message;
       }
-      expect(msg).toContain(`\`git -C ${repo} worktree add ${wt} 160-x\``); // the fallback, the last command run
+      expect(msg).toContain(`\`git -C ${repo} worktree add ${wt} 160-x\``);
       expect(msg).toContain("exit 128");
       expect(msg).not.toContain("git worktree error");
     } finally {
@@ -1870,7 +1870,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     }
   });
 
-  // --- 1490: the base is origin/main as of NOW, not the local main ref ---------------------------------
+
 
   const git = (cwd: string, ...args: string[]) => {
     const p = Bun.spawnSync(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -1891,7 +1891,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     git(repo, "commit", "-m", "init");
     git(repo, "push", "origin", "main");
     const staleSha = git(repo, "rev-parse", "main");
-    // lands push from their own worktree: the checkout's local main never moves
+
     const lander = join(base, "land");
     git(base, "clone", origin, lander);
     for (let i = 0; i < landings; i++) {
@@ -1906,14 +1906,14 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
   test("a stale local main does not set the base: the new worktree starts at origin/main, fetched (1490)", async () => {
     const { base, repo, staleSha, originSha } = staleMainRepo(3);
     try {
-      expect(git(repo, "rev-parse", "main")).toBe(staleSha); // local main is 3 behind...
-      expect(git(repo, "rev-parse", "origin/main")).toBe(staleSha); // ...and so is the remote-tracking ref, until the launch fetches
+      expect(git(repo, "rev-parse", "main")).toBe(staleSha);
+      expect(git(repo, "rev-parse", "origin/main")).toBe(staleSha);
       const row = rowOf({ repo, branch: "1490-x", worktree: worktreePath(repo, "1490-x") });
       const wt = ensureWorktree(row);
       expect(git(wt, "rev-parse", "HEAD")).toBe(originSha);
-      expect(existsSync(join(wt, "l2.txt"))).toBe(true); // the third landing is in the tree
-      expect(git(repo, "rev-parse", "main")).toBe(staleSha); // local main is left alone
-      // the branch has no upstream pinned to origin/main
+      expect(existsSync(join(wt, "l2.txt"))).toBe(true);
+      expect(git(repo, "rev-parse", "main")).toBe(staleSha);
+
       expect(Bun.spawnSync(["git", "-C", wt, "config", "branch.1490-x.merge"]).exitCode).not.toBe(0);
     } finally {
       rmSync(base, { recursive: true, force: true });
@@ -1932,7 +1932,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     }
   });
 
-  // --- 1760: cleanup and landCommitFor measure against origin/main too ----------------------------------
+
 
   test("landCommitFor finds a land that is only on origin/main while local main is stale (1760)", async () => {
     const { base, repo, staleSha } = staleMainRepo(0);
@@ -1955,7 +1955,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
   test("cleanup sweeps a worktree merged into origin/main though local main is stale, and keeps an unmerged one (1760)", async () => {
     const { base, repo } = staleMainRepo(0);
     try {
-      // two branches cut from the stale main; only `1760-landed` is pushed into origin/main
+
       const wtLanded = join(base, "wt-landed");
       const wtOpen = join(base, "wt-open");
       git(repo, "worktree", "add", wtLanded, "-b", "1760-landed");
@@ -1967,36 +1967,36 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
       }
       git(repo, "push", "origin", "1760-landed:main");
       git(repo, "fetch", "origin");
-      expect(git(repo, "rev-parse", "main")).not.toBe(git(repo, "rev-parse", "origin/main")); // local main is stale
+      expect(git(repo, "rev-parse", "main")).not.toBe(git(repo, "rev-parse", "origin/main"));
       const db = freshDb();
       const res = await cleanupWorktrees(db, { repo });
       expect(res.removed.map((e) => e.branch)).toEqual(["1760-landed"]);
       expect(res.skipped.find((e) => e.branch === "1760-open")?.reason).toMatch(/not merged/);
       expect(existsSync(wtLanded)).toBe(false);
-      expect(git(repo, "branch", "--list", "1760-landed")).toBe(""); // branch really deleted (needs -D: HEAD is stale)
+      expect(git(repo, "branch", "--list", "1760-landed")).toBe("");
       expect(git(repo, "branch", "--list", "1760-open")).toContain("1760-open");
-      expect(git(repo, "branch", "--list", "main")).toContain("main"); // local main is never swept
+      expect(git(repo, "branch", "--list", "main")).toContain("main");
       expect(existsSync(wtOpen)).toBe(true);
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
   });
 
-  // --- 1871: reconcile's default checker measures against origin/main too ---------------------------------
+
 
   test("gitMergedChecker reads origin/main when it is ahead of local main, per repo (1871)", () => {
     const calls: string[][] = [];
     const restore = __setSh((cmd) => {
       calls.push(cmd);
       if (cmd.includes("--verify")) return cmd.includes("/r/none") ? { ok: false, err: "", out: "" } : { ok: true, err: "", out: "originsha\n" };
-      if (cmd.includes("--is-ancestor")) return { ok: false, err: "", out: "" }; // origin is NOT behind local main
+      if (cmd.includes("--is-ancestor")) return { ok: false, err: "", out: "" };
       if (cmd.includes("--merged")) return { ok: true, err: "", out: cmd.includes("originsha") ? "feat-1\n" : "main\n" };
       return { ok: true, err: "", out: "" };
     });
     try {
       const check = gitMergedChecker();
-      expect(check("/r/x", "feat-1")).toBe(true); // only origin/main contains it
-      expect(check("/r/none", "feat-1")).toBe(false); // no origin: falls back to local main, which does not
+      expect(check("/r/x", "feat-1")).toBe(true);
+      expect(check("/r/none", "feat-1")).toBe(false);
       expect(calls.find((c) => c.includes("--merged") && c.includes("originsha"))).toBeDefined();
       expect(calls.find((c) => c.includes("--merged") && c.includes("main") && c.includes("/r/none"))).toBeDefined();
     } finally {
@@ -2020,7 +2020,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
       const check = gitMergedChecker();
       expect(check(repo, "1871-landed")).toBe(true);
       expect(check(repo, "1871-open")).toBe(false);
-      // origin absent: local main is the measure, as before
+
       git(repo, "remote", "remove", "origin");
       git(repo, "merge", "--ff-only", "1871-landed");
       const local = gitMergedChecker();
@@ -2034,9 +2034,9 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
   test("a fetch that fails still launches from the last-fetched origin/main and says so (1490)", async () => {
     const { base, repo } = staleMainRepo(1);
     try {
-      git(repo, "fetch", "origin"); // origin/main is now the landed commit
+      git(repo, "fetch", "origin");
       const landed = git(repo, "rev-parse", "origin/main");
-      git(repo, "remote", "set-url", "origin", join(base, "gone.git")); // fetch will fail
+      git(repo, "remote", "set-url", "origin", join(base, "gone.git"));
       const row = rowOf({ repo, branch: "1490-z", worktree: worktreePath(repo, "1490-z") });
       const wt = ensureWorktree(row);
       expect(git(wt, "rev-parse", "HEAD")).toBe(landed);
@@ -2049,13 +2049,13 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     const { base, repo } = staleMainRepo(2);
     try {
       git(repo, "fetch", "origin");
-      // a landing carries its own State: line; the builder has not committed yet
+
       const wt = ensureWorktree(rowOf({ repo, branch: "1490-s", worktree: worktreePath(repo, "1490-s") }));
       expect(readChangedPaths(wt, "1490-s", null)).toEqual([]);
       writeFileSync(join(wt, "mine.txt"), "m");
       git(wt, "add", "-A");
-      git(wt, "commit", "-m", "fix(ob 1490): mine"); // no State: line of its own
-      expect(readCommitState(wt, "1490-s")).toBeNull(); // a range off the stale local main would return a landing's State: line
+      git(wt, "commit", "-m", "fix(ob 1490): mine");
+      expect(readCommitState(wt, "1490-s")).toBeNull();
       expect(readChangedPaths(wt, "1490-s", null)).toEqual(["mine.txt"]);
     } finally {
       rmSync(base, { recursive: true, force: true });
@@ -2068,7 +2068,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
       writeFileSync(join(repo, "unpushed.txt"), "u");
       git(repo, "add", "-A");
       git(repo, "commit", "-m", "chore: unpushed local commit");
-      git(repo, "branch", "1490-a", "main"); // cut from the local main, ahead of (and diverged from) nothing it lacks
+      git(repo, "branch", "1490-a", "main");
       const localMain = git(repo, "rev-parse", "main");
       const wt = join(base, "adopted");
       git(repo, "worktree", "add", wt, "1490-a");
@@ -2083,7 +2083,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
     }
   });
 
-  // --- adoption (#61): a branch already checked out elsewhere is REUSED, not re-`add`ed -------------
+
 
   test("adopts a branch already checked out at a DIFFERENT worktree: reuses that path, never `git worktree add`", async () => {
     const { base, repo, row } = setup();
@@ -2103,8 +2103,8 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
       restore();
       rmSync(base, { recursive: true, force: true });
     }
-    expect(resolved).toBe(elsewhere); // reused, NOT the derived <repo>.<branch> path
-    expect(calls).toHaveLength(1); // only the list query, never attempted `git worktree add` on top
+    expect(resolved).toBe(elsewhere);
+    expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual(["git", "-C", repo, "worktree", "list", "--porcelain"]);
   });
 
@@ -2126,7 +2126,7 @@ describe("ensureWorktree — git-driven, no `wt` dependency (160)", () => {
       restore();
       rmSync(base, { recursive: true, force: true });
     }
-    expect(resolved).toBe(wt); // created fresh, the other worktree carries a different branch
+    expect(resolved).toBe(wt);
     expect(calls[4]).toEqual(["git", "-C", repo, "worktree", "add", wt, "-b", branch, "main"]);
   });
 });
@@ -2144,7 +2144,7 @@ describe("CLI: ob spinoff brief (154/G3)", () => {
 
   test("--json returns { ticket, branch, brief }", async () => {
     const dbPath = freshDbPath();
-    // --repo omnislash: the test's cwd is a subdirectory, which reads as a clean repo (OB-1992).
+
     const j = JSON.parse((await runCli(dbPath, ["spinoff", "brief", "154", "--repo", fakeRepoDir(), "--json"])).out);
     expect(j).toMatchObject({ ticket: "154", branch: "154" });
     expect(j.brief).toContain("Read 154's brief");
@@ -2189,9 +2189,9 @@ describe("CLI: ob spinoff", () => {
     );
     expect(enq.exitCode).toBe(0);
     expect(JSON.parse(new TextDecoder().decode(enq.stdout))).toMatchObject({ ticket: "CUE-9894", deduped: false });
-    // One real `bun` CLI (§ helpers.ts, "a test that SPAWNS declares it"): cold-starting the whole CLI is
-    // the cost this test owns, and at load 160 it ran out bun's flat 5 s at 5.04 s while the enqueue itself
-    // was milliseconds.
+
+
+
   }, spawnBudget(1));
 
   test("bare ob spinoff (no ticket) is a usage error", async () => {
@@ -2269,7 +2269,7 @@ describe("resolveRepo (#61): --repo accepts a slug, not only a filesystem path",
     const devRepo = join(home, "dev", "cue-frontend");
     mkdirSync(join(devRepo, ".git"), { recursive: true });
     try {
-      expect(resolveRepo(db, "acmecorp/cue-frontend", home)).toBe(devRepo); // falls through to ~/dev
+      expect(resolveRepo(db, "acmecorp/cue-frontend", home)).toBe(devRepo);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -2288,7 +2288,7 @@ describe("resolveRepo (#61): --repo accepts a slug, not only a filesystem path",
   });
 });
 
-// --- --repo resolves to a slug on the CLIENT, before dispatch (ob 217) ------
+
 
 describe("repoDispatchSlug (217): a --repo PATH becomes a machine-independent slug here", () => {
   /** A temp $HOME with `dev/<name>/.git` per name, so `resolveRepo`'s ~/dev fallback resolves for real. */
@@ -2367,7 +2367,7 @@ describe("repoDispatchSlug (217): a --repo PATH becomes a machine-independent sl
   test("a T3 worktree whose repo no slug maps back to still REFUSES, naming what to add", async () => {
     const db = freshDb();
     const h = fakeHome();
-    const elsewhere = fakeRepoDir(); // a real checkout, not under ~/dev and not in repo_checkouts
+    const elsewhere = fakeRepoDir();
     const wt = join(h.home, ".t3", "worktrees", "elsewhere", "t3-abc123");
     try {
       linkedWorktree(elsewhere, wt);
@@ -2401,7 +2401,7 @@ describe("repoDispatchSlug (217): a --repo PATH becomes a machine-independent sl
   test("a checkout no slug maps back to REFUSES, naming what to add", async () => {
     const db = freshDb();
     const h = fakeHome();
-    const elsewhere = fakeRepoDir(); // a real checkout, but not under ~/dev and not in repo_checkouts
+    const elsewhere = fakeRepoDir();
     try {
       const res = repoDispatchSlug(db, elsewhere, "/", h.home);
       expect(res.slug).toBeNull();
@@ -2414,8 +2414,8 @@ describe("repoDispatchSlug (217): a --repo PATH becomes a machine-independent sl
 
   test("a second checkout with the same basename REFUSES: the basename slug names the other one here", async () => {
     const db = freshDb();
-    const h = fakeHome("cue-frontend"); // ~/dev/cue-frontend
-    const other = join(h.home, "experiments", "cue-frontend"); // a second checkout with the same basename
+    const h = fakeHome("cue-frontend");
+    const other = join(h.home, "experiments", "cue-frontend");
     mkdirSync(join(other, ".git"), { recursive: true });
     try {
       const res = repoDispatchSlug(db, other, "/", h.home);
@@ -2424,7 +2424,7 @@ describe("repoDispatchSlug (217): a --repo PATH becomes a machine-independent sl
       expect(res.error).toContain(realpathSync(other));
       expect(res.error).toContain(realpathSync(h.path("cue-frontend")));
       expect(res.error).toContain("repo_checkouts");
-      // ... and a repo_checkouts key pointing at it settles it: that key is a slug that resolves back here
+
       await setConfig(db, "repo_checkouts", JSON.stringify({ "mine/cue-frontend": other }));
       expect(repoDispatchSlug(db, other, "/", h.home)).toEqual({ slug: "mine/cue-frontend", error: null });
     } finally {
@@ -2437,8 +2437,8 @@ describe("repoDispatchSlug (217): a --repo PATH becomes a machine-independent sl
     const checkout = fakeRepoDir();
     await setConfig(db, "repo_checkouts", JSON.stringify({ "cue-frontend": checkout }));
     expect(rowRepoPath(db, "cue-frontend")).toBe(checkout);
-    expect(rowRepoPath(db, "/r/cue-frontend")).toBe("/r/cue-frontend"); // never re-resolved
-    expect(rowRepoPath(db, "no-such-repo-xyz")).toBe("no-such-repo-xyz"); // handed back, not thrown
+    expect(rowRepoPath(db, "/r/cue-frontend")).toBe("/r/cue-frontend");
+    expect(rowRepoPath(db, "no-such-repo-xyz")).toBe("no-such-repo-xyz");
   });
 });
 
@@ -2536,7 +2536,7 @@ describe("ob spinoff --repo over the wire (217): nothing machine-local is dispat
     };
     process.env.OMNISLASH_DB = dbPath;
     try {
-      // The good-night lock read a guarded command makes first is not the dispatch.
+
       return { code: await run(argv, { exec }), err, calls: exec.calls.filter((c) => c[0] !== "night") };
     } finally {
       (process.stderr.write as unknown) = origErr;
@@ -2577,8 +2577,8 @@ describe("ob spinoff --repo over the wire (217): nothing machine-local is dispat
   });
 
   test("a dispatched enqueue records the slug verbatim: the server never re-resolves it", async () => {
-    // The server side of the same invocation. It has none of the client's checkouts, so resolving the
-    // value there is exactly the defect; with the hop marker set it records what the client resolved.
+
+
     const dbPath = freshDbPath();
     openDb(dbPath).close();
     const prevHop = process.env.OB_REMOTE_HOP;
@@ -2595,7 +2595,7 @@ describe("ob spinoff --repo over the wire (217): nothing machine-local is dispat
   });
 });
 
-// --- worktree cleanup (217) ------------------------------------------------
+
 
 describe("decideCleanup (217) — pure decision logic", () => {
   const cand = (over: Partial<Parameters<typeof decideCleanup>[0]> = {}) => ({
@@ -2664,21 +2664,21 @@ describe("parseWorktreeList (217) — pure porcelain parse", () => {
   });
 });
 
-// A fixture git seam: answers the read-only queries from an in-memory model and records mutations.
-// NO real git is ever run.
+
+
 interface GitModel {
   repo: string;
   worktrees: Array<{ path: string; branch: string | null; isMain?: boolean }>;
-  merged: string[]; // branches merged into main
-  branches: string[]; // all local branches
-  dirty?: string[]; // worktree paths with uncommitted changes
-  failRemove?: string[]; // worktree paths whose `worktree remove` fails
-  processes?: string[]; // argv[0] of extra processes (ob 138); default = none, table still saw self
+  merged: string[];
+  branches: string[];
+  dirty?: string[];
+  failRemove?: string[];
+  processes?: string[];
   ps?: "ok" | "fail" | "no-self";
-  githubRemote?: boolean; // OB-2141: the checkout has a GitHub remote gh can resolve {owner}/{repo} from
-  prOut?: string; // OB-2141: what the paginated `gh api` merged-PR read prints
-  ghFail?: string; // OB-2141: the gh read fails with this stderr
-  tips?: Record<string, string>; // OB-2141: local branch tip shas
+  githubRemote?: boolean;
+  prOut?: string;
+  ghFail?: string;
+  tips?: Record<string, string>;
 }
 function fakeGit(model: GitModel) {
   const mutations: string[][] = [];
@@ -2688,7 +2688,7 @@ function fakeGit(model: GitModel) {
       if (model.ps === "fail") return { ok: false, err: "ps: no", out: "" };
       return { ok: true, err: "", out: psTable(model.processes ?? [], { sawSelf: model.ps !== "no-self" }) };
     }
-    // status --porcelain <path>  (git -C <path> status --porcelain)
+
     if (cmd.includes("status") && cmd.includes("--porcelain")) {
       const ci = cmd.indexOf("-C");
       const path = cmd[ci + 1]!;
@@ -2710,12 +2710,12 @@ function fakeGit(model: GitModel) {
       return { ok: true, err: "", out: model.branches.join("\n") };
     }
     if (cmd[0] === "gh" && cmd[1] === "api") {
-      reads.push(cmd); // recorded so a test can see the read ran once, with no cap
+      reads.push(cmd);
       if (model.ghFail) return { ok: false, err: model.ghFail, out: "" };
       if (!model.githubRemote) return { ok: false, err: "none of the git remotes configured for this repository point to a known GitHub host", out: "" };
       return { ok: true, err: "", out: model.prOut ?? "" };
     }
-    // mutations
+
     if (cmd.includes("worktree") && cmd.includes("remove")) {
       mutations.push(cmd);
       const path = cmd[cmd.length - 1]!;
@@ -2729,7 +2729,7 @@ function fakeGit(model: GitModel) {
     return { ok: true, err: "", out: "" };
   };
   const restoreSh = __setSh(fake);
-  // OB-2141: the merged-PR read has its own seam; the model answers it through the same fake shell
+
   const restorePr = __setMergedPrRead((repo) => githubMergedPrHeads(repo, fake));
   const restore = () => {
     restorePr();
@@ -2744,9 +2744,9 @@ describe("cleanupWorktrees (217) — classify + sweep with a mocked git seam", (
     repo: REPO,
     worktrees: [
       { path: REPO, branch: "main", isMain: true },
-      { path: `${REPO}.fix-1`, branch: "fix-1" }, // merged + clean → remove
-      { path: `${REPO}.fix-2`, branch: "fix-2" }, // merged + DIRTY → skip
-      { path: `${REPO}.feat-3`, branch: "feat-3" }, // UNMERGED + clean → skip
+      { path: `${REPO}.fix-1`, branch: "fix-1" },
+      { path: `${REPO}.fix-2`, branch: "fix-2" },
+      { path: `${REPO}.feat-3`, branch: "feat-3" },
     ],
     merged: ["main", "fix-1", "fix-2", "dangling-merged"],
     branches: ["main", "fix-1", "fix-2", "feat-3", "dangling-merged", "dangling-unmerged"],
@@ -2763,25 +2763,25 @@ describe("cleanupWorktrees (217) — classify + sweep with a mocked git seam", (
       restore();
     }
 
-    // removed: fix-1 worktree + dangling-merged branch
+
     const removedBranches = res.removed.map((e) => e.branch).sort(byCodeUnit);
     expect(removedBranches).toEqual(["dangling-merged", "fix-1"]);
     expect(res.removed.find((e) => e.branch === "fix-1")!.kind).toBe("worktree");
     expect(res.removed.find((e) => e.branch === "dangling-merged")!.kind).toBe("branch");
 
-    // skipped: fix-2 (dirty), feat-3 (unmerged), dangling-unmerged (unmerged branch). main NOT listed.
+
     const skippedBranches = res.skipped.map((e) => e.branch).sort(byCodeUnit);
     expect(skippedBranches).toEqual(["dangling-unmerged", "feat-3", "fix-2"]);
     expect(res.skipped.find((e) => e.branch === "fix-2")!.reason).toMatch(/uncommitted/);
     expect(res.skipped.find((e) => e.branch === "feat-3")!.reason).toMatch(/not merged/);
     expect(res.skipped.some((e) => e.branch === "main")).toBe(false);
 
-    // actual mutations: worktree remove fix-1, branch -D fix-1, branch -D dangling-merged. NEVER main.
+
     expect(mutations).toContainEqual(["git", "-C", REPO, "worktree", "remove", `${REPO}.fix-1`]);
     expect(mutations).toContainEqual(["git", "-C", REPO, "branch", "-D", "fix-1"]);
     expect(mutations).toContainEqual(["git", "-C", REPO, "branch", "-D", "dangling-merged"]);
     expect(mutations.every((m) => !m.includes("main"))).toBe(true);
-    // no force → only branches proven merged are deleted (-D: `-d` would judge them against a stale HEAD, 1760)
+
     expect(mutations.filter((m) => m.includes("-D")).map((m) => m.at(-1) ?? "").sort()).toEqual(["dangling-merged", "fix-1"]);
   });
 
@@ -2795,7 +2795,7 @@ describe("cleanupWorktrees (217) — classify + sweep with a mocked git seam", (
       restore();
     }
     expect(res.dry_run).toBe(true);
-    expect(mutations).toHaveLength(0); // NOTHING removed
+    expect(mutations).toHaveLength(0);
     expect(res.removed.map((e) => e.branch).sort(byCodeUnit)).toEqual(["dangling-merged", "fix-1"]);
     expect(res.skipped.map((e) => e.branch).sort(byCodeUnit)).toEqual(["dangling-unmerged", "feat-3", "fix-2"]);
   });
@@ -2809,12 +2809,12 @@ describe("cleanupWorktrees (217) — classify + sweep with a mocked git seam", (
     } finally {
       restore();
     }
-    // everything except main is now removed
+
     expect(res.removed.map((e) => e.branch).sort(byCodeUnit)).toEqual(["dangling-merged", "dangling-unmerged", "feat-3", "fix-1", "fix-2"]);
     expect(res.skipped).toHaveLength(0);
     expect(mutations).toContainEqual(["git", "-C", REPO, "worktree", "remove", "--force", `${REPO}.fix-2`]);
     expect(mutations).toContainEqual(["git", "-C", REPO, "branch", "-D", "fix-2"]);
-    expect(mutations.every((m) => !m.includes("main"))).toBe(true); // main still protected under --force
+    expect(mutations.every((m) => !m.includes("main"))).toBe(true);
   });
 
   test("marks the agent-registry row done for each removed branch (ob agents stays truthful)", async () => {
@@ -2829,7 +2829,7 @@ describe("cleanupWorktrees (217) — classify + sweep with a mocked git seam", (
     } finally {
       restore();
     }
-    // fix-1 was removed → its agent row is gone; feat-3 skipped (unmerged) → its agent stays
+
     expect((await listAgents(db)).map((a) => a.id)).toEqual(["feat-3"]);
   });
 
@@ -2843,7 +2843,7 @@ describe("cleanupWorktrees (217) — classify + sweep with a mocked git seam", (
     } finally {
       restore();
     }
-    expect((await listAgents(db)).map((a) => a.id)).toEqual(["fix-1"]); // still there — dry-run didn't clear it
+    expect((await listAgents(db)).map((a) => a.id)).toEqual(["fix-1"]);
   });
 
   test("a detached worktree is skipped (no branch to delete)", async () => {
@@ -3017,22 +3017,22 @@ describe("CLI: ob spinoff cleanup (217) — command wiring, mocked git", () => {
   });
 });
 
-// #135: routing ONE spinoff elsewhere used to mean mutating global config around the dispatch, and
-// because the launcher was resolved at DRAIN rather than at queue time, the obvious
-// set-setting → queue → restore-setting sequence silently handed the row back to the launcher it was
-// trying to avoid: no error, and no sign until the agent ran in the wrong place. These tests pin the
-// resolution ORDER, the row-level recording, and the usage error on an unknown value.
+
+
+
+
+
 describe("spinoff --launcher (#135): a per-row launcher, recorded at queue time", () => {
   test("rowLauncherName: the row wins, then by-repo, then the global; a legacy/unknown row value falls back", async () => {
     const db = freshDb();
     const row = (launcher: string | null) => rowOf({ repo: "/Users/j/dev/omnislash", launcher });
 
-    expect(rowLauncherName(db, row(null))).toBe("t3"); // nothing configured at all
+    expect(rowLauncherName(db, row(null))).toBe("t3");
     await setConfig(db, "spinoff_launcher_by_repo", JSON.stringify({ omnislash: "t3" }));
-    expect(rowLauncherName(db, row(null))).toBe("t3"); // by-repo
-    expect(rowLauncherName(db, row("t3"))).toBe("t3"); // the ROW
-    // a row value that is not a routable launcher is a hand-edited row, or a legacy one (#79/ob 1109/1589),
-    // not a launch to fail: config decides where a re-launch of it would go, and the stored value is untouched
+    expect(rowLauncherName(db, row(null))).toBe("t3");
+    expect(rowLauncherName(db, row("t3"))).toBe("t3");
+
+
     for (const legacy of ["teleport", "warp", "headless"]) expect(rowLauncherName(db, row(legacy))).toBe("t3");
   });
 
@@ -3054,12 +3054,12 @@ describe("spinoff --launcher (#135): a per-row launcher, recorded at queue time"
     const bad = await runCli(dbPath, ["spinoff", "135d", "--launcher", "tmux", "--branch", "135-d"]);
     expect(bad.code).toBe(2);
     expect(bad.err).toContain("must be one of t3");
-    expect((await listSpinoffs(openDb(dbPath), "pending"))).toHaveLength(1); // still just 135c
+    expect((await listSpinoffs(openDb(dbPath), "pending"))).toHaveLength(1);
   });
 
-  // #79/ob 1109/1589: a rejection that only listed the survivor would read as a typo in a value that used
-  // to be correct, so it names the value and says what happened to it, while rows already carrying it are
-  // left alone.
+
+
+
   test("CLI: --launcher warp|headless is a usage error naming t3, and queues nothing (#79, 1589)", async () => {
     const dbPath = freshDbPath();
     for (const legacy of ["warp", "headless"]) {
@@ -3071,15 +3071,15 @@ describe("spinoff --launcher (#135): a per-row launcher, recorded at queue time"
       const queued = await runCli(dbPath, ["spinoff", "queue", "79a", "--launcher", legacy, "--branch", "79-a"]);
       expect(queued.code).toBe(2);
 
-      // `ob agent register --launcher <legacy>` is refused the same way, from the same one rejection
+
       const reg = await runCli(dbPath, ["agent", "register", "--id", "a79", "--launcher", legacy, "--no-lease"]);
       expect(reg.code).toBe(2);
       expect(reg.err).toContain("must be one of t3");
     }
-    expect((await listSpinoffs(openDb(dbPath), "pending"))).toHaveLength(0); // queued nothing
+    expect((await listSpinoffs(openDb(dbPath), "pending"))).toHaveLength(0);
 
-    // and the message is one function, so both surfaces say the same thing
-    expect(launcherRejection("--launcher", "tmux")).not.toContain("retired"); // a typo is not a removal
+
+    expect(launcherRejection("--launcher", "tmux")).not.toContain("retired");
   });
 
   test("drain honours the ROW's launcher over live config (the set-queue-restore race #135 found)", async () => {
@@ -3087,7 +3087,7 @@ describe("spinoff --launcher (#135): a per-row launcher, recorded at queue time"
     const dir = mkdtempSync(join(tmpdir(), "ob-spin-135-row-"));
     const repo = join(dir, "omnislash");
     const branch = "135-row";
-    // config carries a retired value stored before 1589; the ROW says t3 and must win
+
     await setConfig(db, "spinoff_launcher", "warp");
     await setConfig(db, "spinoff_launcher_by_repo", JSON.stringify({ omnislash: "headless" }));
     (await enqueueSpinoff(db, input({ ticketRef: "135", repo, branch, launcher: "t3" })));
@@ -3105,7 +3105,7 @@ describe("spinoff --launcher (#135): a per-row launcher, recorded at queue time"
   });
 });
 
-// --- OB-2141: a squash-merged PR counts as merged ------------------------------------------------------
+
 
 describe("squash-merged PRs count as merged (OB-2141)", () => {
   const REPO = "/r/sq";
@@ -3117,10 +3117,10 @@ describe("squash-merged PRs count as merged (OB-2141)", () => {
     repo: REPO,
     worktrees: [
       { path: REPO, branch: "main", isMain: true },
-      { path: `${REPO}.sq-1`, branch: "sq-1" }, // squash-merged, tip == PR head sha → remove
-      { path: `${REPO}.sq-2`, branch: "sq-2" }, // PR merged, but commits added after → skip
+      { path: `${REPO}.sq-1`, branch: "sq-1" },
+      { path: `${REPO}.sq-2`, branch: "sq-2" },
     ],
-    merged: ["main"], // git ancestry sees neither (a squash is never an ancestor)
+    merged: ["main"],
     branches: ["main", "sq-1", "sq-2", "sq-dangling"],
     tips: { "sq-1": "aaa111", "sq-2": "bbb999", "sq-dangling": "ccc333" },
     githubRemote: true,
@@ -3130,7 +3130,7 @@ describe("squash-merged PRs count as merged (OB-2141)", () => {
 
   test("parseMergedPrHeads reads every page of the paginated read, keeping each sha a reused ref had", () => {
     const heads = parseMergedPrHeads(twoPages([prLine("sq-1", "aaa111"), prLine("sq-1", "aaa000"), "not json", '{"x":1}']));
-    expect(heads.size).toBe(101); // 100 from page one, sq-1 from page two
+    expect(heads.size).toBe(101);
     expect(heads.get("old-0")?.has("old0")).toBe(true);
     expect([...heads.get("sq-1")!].sort()).toEqual(["aaa000", "aaa111"]);
   });
@@ -3178,7 +3178,7 @@ describe("squash-merged PRs count as merged (OB-2141)", () => {
         restore();
       }
     };
-    // git-only baseline: a repo whose PR read returns nothing that matches
+
     const gitOnly = await run({ prOut: "" });
     for (const over of [{ ghFail: "HTTP 502: Bad Gateway\nmore" }, { githubRemote: false }]) {
       const res = await run(over);
@@ -3206,7 +3206,7 @@ describe("squash-merged PRs count as merged (OB-2141)", () => {
   });
 });
 
-// --- OB-2159: a live spinoff row keeps its worktree and branch, whatever git and the other guards say ---
+
 
 describe("cleanupWorktrees (OB-2159): a live spinoff row is never swept", () => {
   const git = (cwd: string, ...args: string[]) => {
@@ -3263,7 +3263,7 @@ describe("cleanupWorktrees (OB-2159): a live spinoff row is never swept", () => 
     test(`a branch with no worktree and a handed-off row is skipped in the branch-only pass${force ? " (--force too)" : ""}`, async () => {
       const { base, repo, wt } = repoWithIdleWorktree();
       try {
-        git(repo, "worktree", "remove", wt); // only the branch is left
+        git(repo, "worktree", "remove", wt);
         const handedOff = { id: 7, status: "ready-for-gate", ref: "OB-7" };
         const res = await cleanupWorktrees(freshDb(), {
           repo,

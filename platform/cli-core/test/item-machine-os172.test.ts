@@ -1,8 +1,8 @@
-// OS-172: the item lifecycle machine is the item check, seen from the two doors a person uses. The CLI exits 1
-// on a refused move (machine or guard) and 2 on a bad `--repair`; the API answers 409 `refused`. A repair
-// writes `repair: <why>` on the trail. The item shadow is gone: a checked move writes no
-// `machine_would_refuse` event. The engine-level cases (both SQLite and Postgres) are in
-// platform/cli-db/test/item-machine-os172.test.ts.
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { eq } from "drizzle-orm";
@@ -50,7 +50,7 @@ describe("ob state refuses what the item machine refuses (OS-172)", () => {
     await withStore(p, async (s) => {
       expect((await getItem(s, id))?.status).toBe("done");
       expect(await decisionsForItem(s, id)).toEqual([]);
-      // The machine is the check now, not a shadow beside it: no disagreement event.
+
       expect(await eventsBetweenFor(s, { source: MACHINE_SHADOW_SOURCE, type: MACHINE_WOULD_REFUSE })).toEqual([]);
     });
   });

@@ -1,6 +1,6 @@
-// A spinoff queued over the API records who dispatched it and the T3 thread it was dispatched from. The user
-// comes from the scoped token alone, never the body; the admin token records none. A row a user dispatched has its
-// readying note sent to that user's thread, never to the team's inbox or sentinel.
+
+
+
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,8 +26,8 @@ function boundUser(user: string, threads: string[]) {
   const u = scopedUser(user);
   return { bearer: u.bearer, entry: { ...u.entry, threads } };
 }
-// alice's list also names threads the store records for others: a binding outranks another user's claim, but not
-// the owner's or a role run's.
+
+
 const alice = boundUser("alice", ["thread-a", "thread-o", "thread-role", "thread-builder", "thread-architect", "thread-moved", "thread-bobs"]);
 const bob = boundUser("bob", ["thread-b"]);
 const carol = scopedUser("carol");
@@ -224,7 +224,7 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
     "a thread recorded on the owner's archived spinoff gets 403; another user's archived one yields to a binding",
     async () => {
       await withScopedApi([alice.entry, bob.entry], async ({ store, call }) => {
-        // An archive table has its live table's columns, which its built type does not carry (schema.ts archiveOf).
+
         const archived = (r: Record<string, unknown>) => r as unknown as { archived_at: string };
         const at = new Date().toISOString();
         await store.q.insert(store.t.archiveSpinoff).values(archived({ dispatcher_thread_id: "thread-moved", archived_at: at }));
@@ -391,7 +391,7 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
     "a row whose builder id names an existing agent does not earn that agent's thread",
     async () => {
       await withScopedApi([carol.entry], async ({ store, call }) => {
-        // On an ob repo the builder id is the branch the caller sends; here an agent row takes the row's id instead.
+
         const ref = await ticket(store, "carol as architect");
         const now = new Date().toISOString();
         await store.q.insert(store.t.agent).values({ id: ref.toLowerCase(), status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
@@ -412,7 +412,7 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
       await withScopedApi([carol.entry], async ({ store, call }) => {
         const ref = await ticket(store, "decoy");
         const now = new Date().toISOString();
-        // The agent row names the ticket, so the agents route finds it in carol's scope.
+
         await store.q.insert(store.t.agent).values({ id: ref.toLowerCase(), ticket: ref, status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
         const { row } = await queue(call, carol.bearer, ref);
         await claim(call, carol.bearer, row.id);
@@ -517,7 +517,7 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
         expect(res.status, res.text).toBe(200);
         expect((await rowOf(store, own.row.id)).t3_thread_id).toBeNull();
         expect(await refused(call, carol.bearer, await ticket(store, "carol from unseen"), "thread-owner-unseen")).toContain("not bound to 'carol'");
-        // A row that never launched is not a builder thread even when its thread got there another way.
+
         await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-owner-unseen" }).where(eq(store.t.spinoff.id, own.row.id));
         expect(await refused(call, carol.bearer, await ticket(store, "carol from unseen 2"), "thread-owner-unseen")).toContain("not bound to 'carol'");
       });

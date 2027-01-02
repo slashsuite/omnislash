@@ -9,16 +9,16 @@ import { CREDENTIALS, credentialInventory, runCredentialCheck, type Probes } fro
 import { inMemoryMasterKey } from "../../../apps/cli/src/secrets.ts";
 import type { BridgeDeps } from "../src/whatsapp/bridge.ts";
 
-// ob 274. Pairing WhatsApp meant tailing the bridge log for an ASCII QR that rotates every ~20 seconds,
-// from a terminal on the box. These tests hold two lines above everything else:
-//
-//   1. The reader NEVER guesses. Six distinct states, and the three that are not a scannable code
-//      ("nothing was ever emitted", "the window closed", "the file is unreadable") stay distinct, because
-//      the fix differs for each and collapsing them is how a page starts lying.
-//   2. Freshness is part of the answer. A code past one rotation is `expired`, never quietly served as
-//      though the phone would take it.
-//
-// Everything is on the injected reader + clock: no test here reads a real bridge store.
+
+
+
+
+
+
+
+
+
+
 
 /** The payload a real emit carries — long, opaque, and unmistakable if it turns up somewhere it must not. */
 const PAYLOAD = "2@aBcDeF0123456789/qRsTuVwXyZ+abcdef==,ghIJklMNopQRstUV/wxyz0123456789==,AbCdEf01==,1";
@@ -76,7 +76,7 @@ describe("reading the QR file (274)", () => {
     expect(qr.state).toBe("unset");
     expect(qr.code).toBeNull();
     expect(qr.detail).toContain("/nowhere/qr.json");
-    // The reader must offer the second explanation too, or an un-patched bridge reads as a linked session.
+
     expect(qr.detail).toContain("patch");
   }, PG_BUDGET);
 
@@ -98,8 +98,8 @@ describe("reading the QR file (274)", () => {
     });
     expect(qr.state).toBe("expired");
     expect(qr.detail).toContain("refuse");
-    // Still returned: the caller decides whether to grey it out, and a card that says "expired" beside
-    // nothing at all is worse than one that shows the stale code it is talking about.
+
+
     expect(qr.code).toBe(PAYLOAD);
   }, PG_BUDGET);
 
@@ -113,22 +113,22 @@ describe("reading the QR file (274)", () => {
     expect(at(QR_LIVE_SECONDS + 1)).toBe("expired");
   }, PG_BUDGET);
 
-  // The window is NOT one number. A real pairing attempt was watched: the first code was good for 60s,
-  // later ones for ~20s. whatsmeow tells the bridge which, the bridge records it, and the reader uses it —
-  // otherwise a 30s guess greys out a code with half its life left, on the one panel whose whole job is
-  // to be trusted about freshness.
+
+
+
+
   test("whatsmeow's own timeout_s decides the window, not a hard-coded guess", async () => {
     const at = (age: number, timeout_s: number) =>
       readWhatsappQr("/s/qr.json", {
         reader: reader(file({ event: "code", code: PAYLOAD, timeout_s, emitted_at: agoIso(age) })),
         now: NOW,
       });
-    // 45s old and good for 60s: live, and the detail says both numbers.
+
     const long = at(45, 60);
     expect(long.state).toBe("live");
     expect(long.detail).toContain("45s ago");
     expect(long.detail).toContain("good for 60s");
-    // The same 45s against a 20s code is expired, and says what it was good for.
+
     const short = at(45, 20);
     expect(short.state).toBe("expired");
     expect(short.detail).toContain("only good for 20s");
@@ -140,11 +140,11 @@ describe("reading the QR file (274)", () => {
         reader: reader(JSON.stringify({ event: "code", code: PAYLOAD, timeout_s, emitted_at: agoIso(25) })),
         now: NOW,
       }).state;
-    // 25s old: past the 20s fallback, so every one of these must read expired rather than trust the file.
+
     for (const bad of [0, -30, 99_999, "60", null, undefined, Number.NaN]) {
       expect(at(bad)).toBe("expired");
     }
-    // And the same age against a real 60s window is live, proving the fallback is not just always-expired.
+
     expect(at(60)).toBe("live");
   }, PG_BUDGET);
 
@@ -182,7 +182,7 @@ describe("reading the QR file (274)", () => {
     const qr = readWhatsappQr("/s/qr.json", { reader: reader(half), now: NOW });
     expect(qr.state).toBe("unreadable");
     expect(qr.code).toBeNull();
-    // A partial file can hold part of a pairing secret, so the detail must not echo what it read.
+
     expect(qr.detail).not.toContain(PAYLOAD.slice(0, 20));
   }, PG_BUDGET);
 
@@ -218,9 +218,9 @@ describe("reading the QR file (274)", () => {
   });
 });
 
-// ── the credential row (274) ──────────────────────────────────────────────────────────────────────
-// The tokens page listed google, linear, github, ha, cloudflare, master-key and whatsapp,
-// but not the one credential that expires on its own every ~20 days.
+
+
+
 
 function probes(over: Partial<Probes> = {}): Probes {
   return {
@@ -254,7 +254,7 @@ describe("WhatsApp is on the credential list (274)", () => {
     const spec = CREDENTIALS.find((c) => c.name === "whatsapp");
     expect(spec).toBeDefined();
     expect(spec!.refresh).toBe("qr");
-    // Not `writable`: there is no value to type in, and a paste box on this row would be a lie.
+
     const lease = await freshPgStore();
     const db = lease.store;
     try {
@@ -294,7 +294,7 @@ describe("WhatsApp is on the credential list (274)", () => {
       )).find((c) => c.name === "whatsapp")!;
       expect(row.present).toBe(true);
       expect(row.presence_detail).toContain("cannot prove the pairing still works");
-      // Read off the bridge's own pairing store, not messages.db.
+
       expect(seen.some((p) => p.endsWith("/whatsapp.db"))).toBe(true);
     } finally {
       await lease.release();
@@ -380,10 +380,10 @@ describe("WhatsApp is on the credential list (274)", () => {
   });
 });
 
-// ── the button's guards (274 follow-up) ───────────────────────────────────────────────────────────
-// The panel was display-only, so nothing on the page could CAUSE a QR. `beginPairing` is the one action
-// that closes that, and what these tests hold is everything it REFUSES: a web button must never restart a
-// working session, and must never move the file that holds one.
+
+
+
+
 
 describe("opening the pairing window (274)", () => {
   test("a DOWN bridge is started: that is the one step that makes whatsmeow emit a code", async () => {
@@ -405,7 +405,7 @@ describe("opening the pairing window (274)", () => {
       expect(res.started).toBe(true);
       expect(res.pid).toBe(9001);
       expect(spawned.length).toBe(1);
-      // Says what happens if the store still holds a good session, rather than promising a QR either way.
+
       expect(res.note).toContain("reconnect");
     } finally {
       await lease.release();
@@ -433,16 +433,16 @@ describe("opening the pairing window (274)", () => {
       if (res.ok) throw new Error("expected a refusal");
       expect(res.reason).toContain("nothing");
       expect(res.reason).toContain("would not produce a QR");
-      // The point of the guard: nothing was spawned, nothing was signalled.
+
       expect(spawned.length).toBe(0);
     } finally {
       await lease.release();
     }
   }, PG_BUDGET);
 
-  // Found by pressing it twice for real: the bridge was up and ACTIVELY emitting, and the refusal told the
-  // reader that starting again changes nothing and their pairing store needed moving aside — nonsense said
-  // over a live QR to somebody holding a phone. "Up but not authenticated" is three different situations.
+
+
+
   test("a bridge already emitting says SCAN THAT, not 'move your pairing store aside'", async () => {
     const lease = await freshPgStore();
     const db = lease.store;
@@ -459,7 +459,7 @@ describe("opening the pairing window (274)", () => {
       if (res.ok) throw new Error("expected a refusal");
       expect(res.reason).toContain("waiting to be paired");
       expect(res.reason).toContain("scan that");
-      // The destructive advice belongs to the dead-session case only.
+
       expect(res.reason).not.toContain("moves the file");
     } finally {
       await lease.release();
@@ -470,9 +470,9 @@ describe("opening the pairing window (274)", () => {
     const lease = await freshPgStore();
     const db = lease.store;
     try {
-      // A stranger that answers connected:true used to read as our healthy bridge, so the window was
-      // refused with "already up and connected". It is not ours at all, and pairing must say so - as a
-      // REASON the panel can render, not a throw.
+
+
+
       const res = await beginPairing(db, {
         bridgeDeps: bridgeDeps({
           listenerPid: () => 9999,
@@ -530,7 +530,7 @@ describe("opening the pairing window (274)", () => {
       });
       expect(res.ok).toBe(false);
       if (res.ok) throw new Error("expected a refusal");
-      // Moving the pairing store aside is the real fix and it is destructive, so it is named, not done.
+
       expect(res.reason).toContain("move");
       expect(res.reason).toContain("terminal");
       expect(spawned.length).toBe(0);

@@ -43,7 +43,7 @@ describe("renderPlist", () => {
   });
 
   test("KeepAlive renders for a persistent job (no schedule); omitted otherwise", () => {
-    // the web dashboard: RunAtLoad + KeepAlive, no interval/calendar → launchd keeps it alive
+
     const web = renderPlist("com.omnislash.web", ["/u/.local/bin/ob", "web"], {
       logPath: "/u/web.log",
       runAtLoad: true,
@@ -53,7 +53,7 @@ describe("renderPlist", () => {
     expect(web).toContain("<key>RunAtLoad</key>\n    <true/>");
     expect(web).not.toContain("StartInterval");
     expect(web).not.toContain("StartCalendarInterval");
-    // periodic jobs must NOT get KeepAlive
+
     const sync = renderPlist("com.omnislash.sync", ["/u/ob", "sync"], { logPath: "/l", interval: 3600 });
     expect(sync).not.toContain("KeepAlive");
   });
@@ -68,7 +68,7 @@ describe("renderPlist", () => {
     expect(p).toContain("<key>Weekday</key>\n      <integer>0</integer>");
     expect(p).toContain("<key>Hour</key>\n      <integer>3</integer>");
     expect(p).not.toContain("StartInterval");
-    expect(p).not.toContain("<key>Day</key>"); // weekly, not monthly day-of-month
+    expect(p).not.toContain("<key>Day</key>");
   });
 });
 

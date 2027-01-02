@@ -42,6 +42,8 @@
     }
   },
   "scripts": {
+    "lint": "cargo +1.99.1 build --release --locked --manifest-path tools/comment-policy/Cargo.toml --target-dir out/comment-policy && ./out/comment-policy/release/comment-policy && bunx moon run :lint",
+    "lint:fix": "bash -c 'cargo +1.99.1 build --release --locked --manifest-path tools/comment-policy/Cargo.toml --target-dir out/comment-policy && ./out/comment-policy/release/comment-policy --fix \"$@\" && bun run lint' --",
     "prepare": "bun scripts/install-git-hooks.ts",
     "knip": "bunx moon run ob-dashboard:generate-routes && knip",
     "audit": "bun audit --ignore=GHSA-67mh-4wv8-2f99"

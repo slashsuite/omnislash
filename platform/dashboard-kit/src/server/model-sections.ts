@@ -31,8 +31,8 @@ function checked(name: string, value: Chain): RouteSpec {
   return spec;
 }
 
-// The CLI's edit helpers validate providers and coverage. Install the aligned specs
-// afterwards because those helpers accept only a shared effort.
+
+
 export function applySection(inputs: RouteInputs, edit: SectionEdit) {
   const server = { ...inputs, file: null };
   const profile = writeProfile(server);

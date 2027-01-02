@@ -5,7 +5,7 @@ import { OB_API_PREFIX } from "./contract.ts";
 import { obApiForStore } from "./server.ts";
 
 function stamped(response: Response): Response {
-  // Redirect headers can be immutable. Wrap the stream without consuming it.
+
   const result = new Response(response.body, response);
   result.headers.set("x-served-by", "omnislash-api");
   return result;

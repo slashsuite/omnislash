@@ -11,10 +11,10 @@ import { cmdReplica } from "../../../apps/cli/src/commands/replica.ts";
 import { runCli } from "../../../apps/cli/test/helpers.ts";
 import { configuredRemoteHost, RemoteConfigUnreadable } from "../../../apps/cli/src/remote.ts";
 
-// OB-1912: configuredRemoteHost used to answer null (= "no server configured") for ANY read error, so a
-// client whose config could not be read silently took the local path and wrote a sqlite the server never
-// saw. Only the four honest "not configured" cases answer null now; everything else throws. No network,
-// no live DB: every database here is a fixture in a fresh temp dir, and the open seam fakes the failures.
+
+
+
+
 
 function dir(): string {
   return mkdtempSync(join(tmpdir(), "ob-1912-"));
@@ -51,8 +51,8 @@ describe("configuredRemoteHost fails closed on a read error (OB-1912)", () => {
 
   test("a query that throws something other than a missing table also throws (SQLITE_BUSY)", () => {
     const dbPath = dbFile();
-    // A real handle whose `config` table is locked away is hard to stage, so the seam returns a handle
-    // whose every statement throws BUSY.
+
+
     const open = () => {
       const db = new Database(":memory:");
       db.prepare = (() => {
@@ -112,7 +112,7 @@ describe("configuredRemoteHost fails closed on a read error (OB-1912)", () => {
 describe("the CLI entry fails closed on an unreadable remote_host (OB-1912)", () => {
   test("a write command against an unreadable DB exits 1 with the named error and writes nothing", async () => {
     const dbPath = join(dir(), "omnislash.sqlite");
-    // Not an sqlite file: opening it succeeds lazily, reading the config fails with "not a database".
+
     writeFileSync(dbPath, "this is not a sqlite database, it is long enough to look like a header\n".repeat(8));
     const before = readFileSync(dbPath);
 

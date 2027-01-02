@@ -12,12 +12,12 @@ import {
 } from "../../../apps/cli/src/secrets.ts";
 import { setProjectSecret } from "../../../apps/cli/src/project-secrets.ts";
 
-// -----------------------------------------------------------------------------
-// OB-1911: the Keychain provider must not mint a new master key when its item is missing.
-// A fresh key would not decrypt the stored ciphertexts and would hide why, so a miss is a
-// named error, and a key is minted only by a write into an empty store. Every case drives a
-// FAKE `security` seam with platform "darwin"; the real binary is never reached.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
 
 const PG_BUDGET = spawnBudget(2);
 const MISSING = /master key is missing from the Keychain/;
@@ -69,7 +69,7 @@ describe("keychainMasterKey on a miss (OB-1911)", () => {
     const key = keychainMasterKey({ platform: "darwin", security: fake.run, mintIfMissing: true }).get();
     expect(key.length).toBe(MASTER_KEY_BYTES);
     expect(fake.adds()).toBe(1);
-    // and it reads back the key it stored
+
     expect(keychainMasterKey({ platform: "darwin", security: fake.run }).get().equals(key)).toBe(true);
     expect(fake.adds()).toBe(1);
   });

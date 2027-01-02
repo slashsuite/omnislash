@@ -72,7 +72,7 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
     if (timer) clearInterval(timer);
     timer = undefined;
     if (fd !== undefined) {
-      try { closeSync(fd); } catch { /* diagnostics cannot change the verdict */ }
+      try { closeSync(fd); } catch {  }
       fd = undefined;
     }
   }
@@ -154,8 +154,8 @@ export function watchPgStalls(step: string, env: NodeJS.ProcessEnv, emit = (line
           if (recordBytes > 4096 || /[\x80-\xff]/.test(part)) skip = true;
           if (!skip) line += part;
           if (!part.endsWith("\n")) continue;
-          // Classify only complete records. The hard limit includes every fragment,
-          // even when a record is dropped or never terminated.
+
+
           if (skip || !accept(line)) remaining -= recordBytes;
           recordBytes = 0;
           if (remaining < 0) break;

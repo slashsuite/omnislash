@@ -1,5 +1,5 @@
-// ob 582: the deploy record -- `ob deploy status` / `ob deploy record` on the direct (sqlite) path.
-// The API half lives in api-deploy-582.test.ts; the db-migration e2e covers the table's migration.
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,7 +78,7 @@ describe("ob deploy status (582)", () => {
 
   test("one row per target: a later record replaces the earlier one", async () => {
     const path = freshDbPath();
-    // OB-1926: "later" is the `at`, not the call order: an older `at` would be a no-op.
+
     await runCli(path, ["deploy", "record", "--target", "live", "--host", "api-host", "--unit", "omnislash-web.service", "--sha", SHA_A, "--result", "ok", "--at", "2026-09-03T12:00:00.000Z"]);
     const rec = await runCli(path, [
       "deploy", "record", "--target", "live", "--host", "api-host", "--unit", "omnislash-web.service",
@@ -153,7 +153,7 @@ describe("ob deploy run over ssh (636)", () => {
     const dir = mkdtempSync(join(tmpdir(), "deploy-request-"));
     try {
       for (const sha of [undefined, "320207e9a1b2"]) {
-        // Run the remote command locally against a temp path, with the start swapped for a no-op.
+
         const cmd = liveDeploySshArgv(HOST, sha)
           .at(-1)!
           .replaceAll("/var/lib/omnislash/deploy-request", `${dir}/deploy-request`)
@@ -169,8 +169,8 @@ describe("ob deploy run over ssh (636)", () => {
   });
 
   describe("--sha pins the deploy (1534)", () => {
-    // Real commit ids are 40 hex; the 582 fixtures above are a character longer and would be rejected by
-    // the pin's validation, which is itself worth knowing.
+
+
     const PIN_A = "320207e9a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
     test("the pin is written to the request file, and nothing else changes", () => {
@@ -358,7 +358,7 @@ describe("ob deploy run over ssh: a host ssh would read as an option", () => {
   });
 });
 
-// The live API deploys this repo, so a pin is kicked as it is: no checkout is read and no git is asked.
+
 describe("ob deploy run --sha kicks any commit id (store path)", () => {
   useEnv({ OMNISLASH_DEPLOY_SSH_HOST: HOST, OMNISLASH_DEPLOY_TARGET: undefined });
   const PIN = "320207e9a1b2c3d4e5f60718293a4b5c6d7e8f90";

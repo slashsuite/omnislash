@@ -20,9 +20,9 @@ import { assembleSuggestContext } from "../src/whatsapp/suggest.ts";
 import { addPerson } from "../../../apps/cli/src/commands/person.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 
-// The panel's web-egress guard (#121). NOTHING here touches the network: these tests build the guard from a
-// seeded local chat, assert what may and may not leave, and then run the GENERATED PreToolUse hook program
-// as its own process to prove it makes the same call the in-process check does.
+
+
+
 
 const CHAT = "27000000004@s.whatsapp.net";
 
@@ -98,19 +98,19 @@ describe("checkSearchQuery - the public thing goes out, the private detail never
     expect(checkSearchQuery("who owns 27000000004", guard).ok).toBe(false);
     expect(checkSearchQuery("27 00 000 0004 whatsapp", guard).ok).toBe(false);
     expect(checkSearchQuery("+27 00 000 0004", guard).ok).toBe(false);
-    // A short number is a normal part of a public query and stays allowed.
+
     expect(checkSearchQuery("restaurants open until 22 00", guard).ok).toBe(true);
     expect(`${MIN_DIGIT_RUN}`).toBe("7");
   });
 
   test("a review-page URL's long numeric id is NOT a phone number - reading the page stays possible", () => {
-    // The exact shape a live search returns; blocking this would kill the "read the actual reviews" case.
+
     const url = "https://www.tripadvisor.co.za/Restaurant_Review-g312665-d7856056-Reviews-Simply_Asia_Paddocks.html";
     expect(checkSearchQuery(url, guard).ok).toBe(true);
     expect(checkSearchQuery(JSON.stringify({ url, prompt: "what do the reviews say" }), guard).ok).toBe(true);
-    // A real number still cannot hide inside a URL - the guarded jid is matched wherever it appears.
+
     expect(checkSearchQuery("https://example.com/?q=27000000004", guard).ok).toBe(false);
-    // Nor can a number sitting next to a URL slip through on the URL's exemption.
+
     expect(checkSearchQuery(`${url} and call 0000000012`, guard).ok).toBe(false);
   });
 
@@ -262,12 +262,12 @@ describe("searchGuardHookProgram - the deny happens BEFORE the query leaves, and
       if (!inProcess.ok) expect(decisions[i]!.reason).toBe(inProcess.reason);
     });
 
-    // One real end-to-end spawn, so the batch above is known to describe the program the hook actually runs
-    // on stdin/stdout - a decision path that stopped being wired in would fail here.
+
+
     const wired = cases.findIndex((c) => !checkSearchQuery(JSON.stringify(c), guard).ok);
     expect(wired).toBeGreaterThanOrEqual(0);
     expect(await runHook(program, "WebSearch", cases[wired])).toEqual(decisions[wired]!);
-  }, spawnBudget(2)); // the batch driver, plus the one end-to-end run that proves the batch describes it
+  }, spawnBudget(2));
 });
 
 describe("selfTestGuardHook - the pre-flight that decides whether web tools may be granted at all", () => {
@@ -286,14 +286,14 @@ describe("selfTestGuardHook - the pre-flight that decides whether web tools may 
     const program = searchGuardHookProgram(guardRules(await guardForSeededChat()));
     const result = await withProgram(program, (path) => selfTestGuardHook(path));
     expect(result.ok).toBe(true);
-  }, spawnBudget(2)); // both canaries have to pass, so both are run
+  }, spawnBudget(2));
 
   test("fails when the runtime cannot run it, so the caller withholds the web tools", async () => {
     const program = searchGuardHookProgram(guardRules(await guardForSeededChat()));
     const result = await withProgram(program, (path) => selfTestGuardHook(path, "/nonexistent/bun"));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason.length).toBeGreaterThan(0);
-  }, spawnBudget(1)); // the first canary already fails, so the self-test stops there
+  }, spawnBudget(1));
 
   test("is not vacuous: a program that rubber-stamps everything FAILS the canary", async () => {
     const rubberStamp = [
@@ -334,5 +334,5 @@ describe("searchGuardHookProgram - attestation", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  }, spawnBudget(2)); // one run per decision, because the log has to show both
+  }, spawnBudget(2));
 });

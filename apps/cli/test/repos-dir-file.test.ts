@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-// A standalone install reads its API base, token and private repos dir from its own ~/.omnislash_* files, with
-// no OMNIBUS_ or OMNISLASH_ env. os.homedir() is fixed for the life of a process, so each case runs in a child
-// whose environment is only HOME and PATH plus what the case adds; the real home is never read.
+
+
+
 
 const SRC = resolve(import.meta.dir, "..", "src");
 const dirs: string[] = [];

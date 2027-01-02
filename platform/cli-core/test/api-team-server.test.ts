@@ -1,6 +1,6 @@
-// A server with the team_server setting on refuses the owner's personal routes (secrets, creds, Google,
-// WhatsApp, Slack) to every caller, the admin token and the unauthenticated Google browser paths included, with
-// the local-only routes' 404 shape. Off by default: a personal install serves them as it always has.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";

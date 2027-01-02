@@ -1,5 +1,5 @@
-// OB-1845: the seam behind an architect's auto-settle opt-out. Fake fetch and fake socket, no live network;
-// the Exit frames are the ones T3 0.1.7 answered with when this route was proven live.
+
+
 import { describe, expect, test } from "bun:test";
 import { T3Error, turnAutoSettleOff, type T3CommandSocket, type T3OrchestrationDeps } from "../../../apps/cli/src/t3/client.ts";
 

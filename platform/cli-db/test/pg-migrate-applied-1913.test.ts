@@ -4,8 +4,8 @@ import { type Migration, PgMigrationError, readMigrations, runMigrations } from 
 import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
-// OB-1913: applied means recorded, per migration, on the postgres chain too. Fixture chains go straight
-// to runMigrations on a throwaway database (the test seam); applyPgMigrations keeps the real journal.
+
+
 
 const PG_BUDGET = spawnBudget(3);
 

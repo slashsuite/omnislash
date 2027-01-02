@@ -6,12 +6,12 @@ import { getTableName } from "drizzle-orm";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import * as schema from "../../../apps/cli/src/db/schema.ts";
 
-// 204: `drizzle-kit generate` diffs schema.ts against the LAST snapshot in migrations/meta, not against
-// the .sql files. When migrations are hand-written without regenerating a snapshot, that last snapshot
-// falls behind and generate emits CREATE TABLE for tables that already exist -- a file that is
-// destructive by collision if anyone applies it. Nothing at runtime notices, because migrate() reads the
-// .sql files, so only a test catches this. These two assertions are the whole guard: the newest journal
-// entry must have a snapshot, and that snapshot must describe today's schema.ts.
+
+
+
+
+
+
 
 const MIGRATIONS_DIR = join(import.meta.dir, "../../../apps/cli/src/db/migrations");
 const META_DIR = join(MIGRATIONS_DIR, "meta");

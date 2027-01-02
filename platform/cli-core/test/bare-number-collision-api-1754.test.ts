@@ -1,5 +1,5 @@
-// OB-1754: OB-1751's bare-number refusal also fires in API mode (how every machine runs ob). The real CLI client
-// talks to the real API server (createObApi) over a SQLite store, through an in-process transport: no network.
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -30,7 +30,7 @@ async function drifted() {
     );
     return { status: res.status, body: await res.text() };
   };
-  // The CLI side has no database in API mode; `dbPath` only keeps runCli's env pointed at a throwaway file.
+
   const cli = (args: string[]) => runCli(freshDbPath(), args, { api: { base: BASE, token: TOKEN, transport } });
   return { db, ps, a, b, cli };
 }

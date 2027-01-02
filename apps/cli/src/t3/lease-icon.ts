@@ -1,7 +1,7 @@
-// OB-2169: the short label a lease marker carries in a thread title (`🔒🌐`, `⏳🔌5101`, `🔒ob-2169-a`).
-//
-// `leaseIcon` is the ONE place an icon is looked up. OB-2170 replaces the built-in table below with the stored,
-// dashboard-edited one; nothing else may read the table or hard-code an icon.
+
+
+
+
 
 /** The built-in icons: an exact resource, or a whole class (the part before the first `:`). */
 const BUILT_IN_ICONS: { readonly exact: Readonly<Record<string, string>>; readonly byClass: Readonly<Record<string, string>> } = {

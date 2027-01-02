@@ -109,8 +109,8 @@ export function rewriteAddProjectArgv(input: {
 }): DispatchRewrite {
   const { command, flags } = input;
   let argv = input.argv;
-  // A flag the command does not read is refused HERE, before anything is sent: the host would refuse it too,
-  // but only after the ssh hop, and the refusal belongs on the caller's own terminal.
+
+
   if (command === "add" || command === "edit") {
     const type = typeof flags.type === "string" ? flags.type : "task";
     const reads = command === "add" ? addReads(flags as unknown as Flags, type, "store") : editReads(flags as unknown as Flags, "store");
@@ -120,9 +120,9 @@ export function rewriteAddProjectArgv(input: {
       return { argv, error: (e as Error).message };
     }
   }
-  // OB-2181: a --body-file names a file on THIS machine. Over ssh the server would read its own copy of
-  // that path, so the text is read here and sent inline as --body=<text> (one argv token, so it cannot be
-  // read as a flag). The check is on the quoted command the ssh hop carries, not the raw text.
+
+
+
   if ((command === "add" || command === "edit") && flags["body-file"] !== undefined) {
     let text: string | undefined;
     try {
@@ -164,22 +164,22 @@ function resolveKind(input: string | undefined): Kind {
   return input as Kind;
 }
 
-// The repo/project name for this invocation. `--repo` is an alias for `--project`;
-// if both are given and differ, --repo wins (documented). Undefined ⇒ fall back to
-// git-remote inference.
+
+
+
 function repoOrProject(ctx: Ctx): string | undefined {
   return ctx.flags.repo ?? ctx.flags.project;
 }
 
 async function resolveProject(ctx: Ctx): Promise<Project | null> {
   const { flags, db } = ctx;
-  // An invalid --kind is still refused by name, though `ob add` no longer registers a project with it.
+
   if (flags.kind) resolveKind(flags.kind);
   const name = repoOrProject(ctx);
   if (name) {
     const existing = await getProject(ctx.store ?? db, name);
     if (existing) return existing;
-    // A project always belongs to a team, so `ob add` never makes one: it names `ob project add`.
+
     throw new UsageError(unknownProjectRefusal(name));
   }
   const inferred = await inferProject(ctx.store ?? db, process.cwd());
@@ -193,16 +193,16 @@ export async function cmdAdd(ctx: Ctx): Promise<void> {
   refuseUnreadFlags("ob add", ctx.flags, addReads(ctx.flags, type, "store"));
   const title = ctx.args[0];
   if (!title) throw new UsageError("add requires a <title>");
-  // Read before anything is created: an unreadable --body-file must not leave a GitHub issue or an item behind.
+
   const body = bodyFromFlags(ctx.flags);
   if (!VALID_TYPES.includes(type)) {
     throw new UsageError(`invalid --type '${type}' (supported: ${VALID_TYPES.join(", ")})`);
   }
-  // Opt-in (221 phase 3): --issue creates a GitHub issue on wayfinder_repo as the source of truth,
-  // then a local ob mirror linked to it (so ob next/status/agents still surface it). Without --issue,
-  // add is byte-for-byte unchanged. --map/--exec become labels on the issue; they're issue-only.
-  // One issue, one item (OB-1929): an explicit --link to an issue another item holds is refused before
-  // anything is created, with the message `ob issue link` gives. --issue makes a NEW issue, so it cannot clash.
+
+
+
+
+
   if (!ctx.flags.issue && ctx.flags.link) {
     const clash = await linkUrlClashMessage(ctx.store ?? ctx.db, ctx.flags.link);
     if (clash) throw new AppError(clash);
@@ -217,8 +217,8 @@ export async function cmdAdd(ctx: Ctx): Promise<void> {
       labels: issueLabels({ map: ctx.flags.map, exec: ctx.flags.exec }),
     });
   }
-  // Tasks/linear_refs belong to a project (inferred or explicit); roadmap/decision/
-  // learning are cross-cutting — project is optional, only resolved if --project given.
+
+
   let project: Project | null = null;
   if (PROJECT_REQUIRED_TYPES.includes(type)) {
     project = await resolveProject(ctx);
@@ -230,9 +230,9 @@ export async function cmdAdd(ctx: Ctx): Promise<void> {
     priority = parsePriority(ctx.flags.priority);
     if (priority === null) throw new UsageError(`invalid --priority '${ctx.flags.priority}' (expected: ${PRIORITY_OPTIONS})`);
   }
-  // --triage flags a handed-over item for the OmniSlash architect's triage inbox (issue #56). --from names
-  // the origin repo; without it, auto-capture the current git repo's root basename ("" when not in a
-  // git repo). A triage item defaults to open, priority none (the natural add defaults).
+
+
+
   const triage = !!ctx.flags.triage;
   const originRepoName = triage ? ctx.flags.from ?? originRepo(process.cwd()) : null;
   const id = await createItem(ctx.store ?? ctx.db, {
@@ -244,8 +244,8 @@ export async function cmdAdd(ctx: Ctx): Promise<void> {
     triage,
     originRepo: originRepoName,
     tags: ctx.flags.tag,
-    // The mirror links to the issue (the source of truth) via the existing item-link mechanism;
-    // an explicit --link is honoured only when there's no issue.
+
+
     linkUrl: issue ? issue.url : ctx.flags.link ?? null,
     roadmap:
       type === "roadmap"
@@ -303,7 +303,7 @@ export async function cmdEdit(ctx: Ctx): Promise<void> {
     const project = await resolveProject(ctx);
     fields.projectId = project ? project.id : null;
   }
-  // OS-26: a priority change is recorded on the trail with `--note` and `--holder`.
+
   await editItem(ctx.store ?? ctx.db, id, fields, decisionOptsOf(ctx));
   await emitItem(ctx, id);
 }
@@ -326,7 +326,7 @@ export async function cmdTag(ctx: Ctx): Promise<void> {
   const assignProject = ctx.flags.repo !== undefined || ctx.flags.project !== undefined;
   if (assignProject) assertGenericEdit(row);
   await addTags(ctx.store ?? ctx.db, id, tags);
-  // `--repo`/`--project` records the repo alongside the classification, in one command.
+
   if (assignProject) {
     const project = await resolveProject(ctx);
     await editItem(ctx.store ?? ctx.db, id, { projectId: project ? project.id : null });

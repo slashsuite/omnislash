@@ -6,10 +6,10 @@ import { nowIso } from "../db.ts";
 import { getCursorFor, setCursorFor } from "../settings.ts";
 import type { Store } from "../db/store.ts";
 
-// The "last standup" boundary (086/088): the moment of the last delivered standup. Generation covers
-// activity SINCE it (so you don't re-report), and marking posted advances it to the end of the window that
-// standup actually covered, i.e. its generation moment, not the posting moment (so a day off still leaves
-// the next standup covering everything since your real last post). Generation never advances it.
+
+
+
+
 const STANDUP_CURSOR = "standup_last";
 
 export async function lastStandupAt(store: Store): Promise<string | null> {
@@ -21,15 +21,15 @@ export async function standupSince(store: Store): Promise<string> {
   return (await getCursorFor(store, STANDUP_CURSOR)) ?? new Date(Date.now() - 24 * 3600 * 1000).toISOString();
 }
 
-// Standup store (086): the generated standup + the user's edit, one row/day. The scheduled skill run
-// writes `generated_md` (save); the dashboard writes `edited_md` (set); posting marks it posted.
-// Effective text = edited_md ?? generated_md.
+
+
+
 
 export interface StandupRow {
   date: string;
   generated_md: string | null;
   edited_md: string | null;
-  status: string; // generated | edited | posted
+  status: string;
   generated_at: string | null;
   edited_at: string | null;
   posted_at: string | null;

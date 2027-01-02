@@ -50,7 +50,7 @@ export function recordSteering(db: Database | Store, deps: { directory: StaffDir
   return jasperWrite(asStore(db), deps, caller, {
     name: "steering." + move, target: releaseId, texts: {}, decision: move, releaseId,
   }, async (s, stamp) => {
-    // Lock the release against concurrent decisions and stage changes, as for package snapshots.
+
     const r = s.t.initiativeRelease;
     const [active] = await s.q.update(r).set({ stage: sql`${r.stage}` })
       .where(and(eq(r.id, releaseId), eq(r.stage, 5), eq(r.state, "active"))).returning({ id: r.id });

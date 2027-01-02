@@ -1,7 +1,7 @@
-// OB-1809 -- `ob deploy run` from an API client: POST /deploys/run, with ssh only as a named last resort.
-//
-// Hermetic: the client goes through a stub transport, the server's systemctl is a fake, and ssh is a fake. Nothing
-// reaches systemd or the network. The script's half of the pin is driven for real in ob-deploy-pin-1534.test.ts.
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, statSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,7 +44,7 @@ describe("the client: ob deploy run", () => {
 		const r = await runCli(freshDbPath(), ["deploy", "run"], { api: s.api, deploySsh: neverSsh });
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("omnislash deploy kicked");
-		// The good-night lock is read first (this stub's answer carries no lock), then the one kick.
+
 		expect(s.calls.map((c) => [c.method, c.url])).toEqual([
 			["GET", `${BASE}${OB_API_PREFIX}/night`],
 			["POST", `${BASE}${OB_API_PREFIX}/deploys/run`],
@@ -76,7 +76,7 @@ describe("the client: ob deploy run", () => {
 				const s = stub(() => new Error("no request"));
 				const r = await runCli(freshDbPath(), ["deploy", "run", "--sha", bad, ...extra], { api: s.api, deploySsh: neverSsh });
 				expect(r.code).toBe(2);
-				// Only the good-night lock read went out, and its failure only warned.
+
 				expect(s.calls.map((c) => c.method + " " + c.url)).toEqual([`GET ${BASE}${OB_API_PREFIX}/night`]);
 			}
 		}
@@ -90,7 +90,7 @@ describe("the client: ob deploy run", () => {
 			expect(r.err).toContain("may have started");
 			expect(r.err).toContain("ob deploy status");
 			expect(r.err).toContain("ob deploy run --ssh");
-			// One kick: the other call is the good-night lock read, which failed the same way and only warned.
+
 			expect(s.calls.filter((c) => c.url.endsWith("/deploys/run"))).toHaveLength(1);
 			expect(s.calls).toHaveLength(2);
 		}
@@ -120,7 +120,7 @@ describe("the client: ob deploy run", () => {
 		expect(r.code).toBe(1);
 		expect(r.err).toContain(`ssh to ${SSH_HOST} failed`);
 		expect(r.err).toContain("could not record it");
-		// Not knowing what serves, it must not overwrite the live row with sha "unknown".
+
 		expect(s.calls.some((c) => c.method === "POST")).toBe(false);
 	});
 });
@@ -137,7 +137,7 @@ describe("the client: ob deploy run --ssh with no host", () => {
 	});
 });
 
-// The live API deploys this repo, so a pin is never checked against a local checkout: any commit id kicks.
+
 describe("the client: ob deploy run --sha kicks any commit id", () => {
 	useEnv({ OMNISLASH_DEPLOY_SSH_HOST: SSH_HOST });
 	test("a pin that only this repo has is kicked, with no checkouts read and no git asked", async () => {
@@ -253,7 +253,7 @@ describe("the server: POST /deploys/run", () => {
 		}
 		expect(ran.every((a) => a[1] === "is-active")).toBe(true);
 		expect(existsSync(requestFile)).toBe(false);
-		// A failed last run is not a running one.
+
 		expect((await api({ state: "failed" })(post({}))).status).toBe(200);
 	});
 
@@ -269,7 +269,7 @@ describe("the server: POST /deploys/run", () => {
 			expect(message).toContain("sudo: a password is required");
 			expect(message).toContain("provision step");
 			expect(message).toContain("Recorded refused for omnislash");
-			expect(readFileSync(requestFile, "utf8")).toBe(`${SHA}\n`); // a timed-out start may still be queued: it must not lose its pin
+			expect(readFileSync(requestFile, "utf8")).toBe(`${SHA}\n`);
 			const rows = await listDeploys(store);
 			expect(rows.find((d) => d.target === "omnislash")).toMatchObject({ sha: "serving", result: "refused" });
 			expect(rows.find((d) => d.target === "live")).toMatchObject({ sha: "theirs", result: "ok" });
@@ -351,7 +351,7 @@ describe("the server: POST /deploys/run", () => {
 
 	test("failure between durable claim and request publication consumes the identity", async () => {
 		const id = crypto.randomUUID();
-		// Only the temporary name with the random suffix exceeds the filesystem component limit.
+
 		requestFile = join(dir, "x".repeat(250));
 		expect((await api()(correlated(id))).status).toBe(409);
 		expect(existsSync(requestFile)).toBe(false);

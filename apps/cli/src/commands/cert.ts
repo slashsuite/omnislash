@@ -17,33 +17,33 @@ import {
   type WebTlsPaths,
 } from "../web-tls.ts";
 
-// -----------------------------------------------------------------------------
-// `ob cert` (220): the LAN certificate the dashboard serves.
-//
-// WHY LET'S ENCRYPT AND NOT A SELF-SIGNED CERTIFICATE, since a self-signed one needs no ACME client, no
-// DNS provider and no renewal at all: because the page this exists for is the tokens page (219), and a
-// self-signed certificate teaches "click through the warning" on the one page that holds every
-// credential. That habit is worth less than the encryption is worth. A phone is the other half of it:
-// the dashboard is opened from a phone, and installing a private CA on iOS is a profile, a Settings
-// dive and a trust toggle per device, redone whenever the CA is rotated.
-//
-// WHY DNS-01, since the box is not reachable from the internet: because DNS-01 is the challenge that
-// does not need it. HTTP-01 and TLS-ALPN-01 both require Let's Encrypt to CONNECT INWARDS to port 80 or
-// 443, which would mean opening the house to the internet to secure a service that never leaves it, and
-// ob 184's tunnel deliberately carries ssh for three named targets and nothing else. DNS-01 proves the
-// name by writing a TXT record through the Cloudflare API, outbound only, and the credential for it
-// (`cloudflare-api-token`) is already in the encrypted store for the domain the house already runs.
-//
-// WHY AN EXTERNAL ACME CLIENT AND NOT ACME IN THIS CODEBASE: an ACME implementation is JWS signing,
-// nonce handling, order polling, retry and account-key custody, all of it security-critical and all of
-// it a solved problem. lego is one Go binary, packaged in Debian, driven entirely by argv and two
-// environment variables. The seam is `lego_bin`, so a newer upstream binary can be dropped in without a
-// code change.
-//
-// WHAT NEVER HAPPENS HERE: no DNS record is created by ob (lego writes and deletes the _acme-challenge
-// TXT itself), no A record is published (the name resolves through Pi-hole Local DNS, LAN only), and
-// the private key never leaves the box, never enters the database and never enters the backup artifact.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Where lego keeps its own account key + issued material. Its layout, not ours; we copy out of it. */
 export function legoPaths(dir: string, domain: string): { accountDir: string; certPath: string; keyPath: string } {
@@ -85,12 +85,12 @@ export function legoArgs(opts: LegoOptions): string[] {
   const args = ["--accept-tos", "--email", opts.email, "--domains", opts.domain, "--dns", "cloudflare", "--path", opts.accountDir];
   if (opts.staging) args.push("--server", STAGING_CA);
   if (opts.haveCert) {
-    // lego renews when FEWER than `--days` remain, so --force is expressed as a window wider than any
-    // certificate's lifetime rather than as a separate flag. One documented behaviour instead of two,
-    // and it cannot be a flag this version of lego does not have.
+
+
+
     args.push("renew", "--days", String(opts.force ? FORCE_RENEW_DAYS : opts.renewDays));
-    // The timer fires daily and most days there is nothing to do; without this every box on the
-    // internet running the same client would hit the CA in the same minute.
+
+
     args.push("--no-random-sleep");
   } else {
     args.push("run");
@@ -343,9 +343,9 @@ async function certStatus(ctx: Ctx, now: Date = new Date()): Promise<void> {
 async function certRenew(ctx: Ctx): Promise<void> {
   const cfg = await certConfig(ctx);
   if (!cfg) {
-    // The renewal is a DECLARED job (218), so it runs wherever the fleet runs, including a laptop that
-    // has no certificate and wants none. On such a machine there is nothing to renew and that is not a
-    // failure: exiting non-zero here would raise a JOB FAILING alert every day for a working laptop.
+
+
+
     print("TLS is not configured on this machine (no `tls_domain`); nothing to renew.");
     return;
   }
@@ -369,10 +369,10 @@ async function certRenew(ctx: Ctx): Promise<void> {
   const cfToken = await cloudflareToken(ctx);
   const proc = Bun.spawnSync({
     cmd: [cfg.legoBin, ...args],
-    // The token exists in this child's environment and nowhere else: not in a file, not in a unit, not
-    // in an argument and so not in `ps`, and nothing here echoes it. The tradeoff, stated the way ob 186
-    // stated it for the GitHub token: while lego runs, root and the `ob` user can read it out of
-    // /proc/<pid>/environ. That is the exposure any credential a process actually uses has.
+
+
+
+
     env: { ...process.env, CF_DNS_API_TOKEN: cfToken },
     stdout: "inherit",
     stderr: "inherit",
@@ -387,7 +387,7 @@ async function certRenew(ctx: Ctx): Promise<void> {
       `${cfg.legoBin} reported success but left no material at ${lego.certPath}. Nothing was installed`,
     );
   }
-  // The resolver's installed pair (OB-1933): the same answer `ob cert status` and the backup use.
+
   const installed = (await installedTlsPathsFor(ctx.store ?? ctx.db)) ?? installedCertPaths(cfg.dir);
   const { keyChanged, certChanged } = installPair(installed, readFileSync(lego.certPath, "utf8"), readFileSync(lego.keyPath, "utf8"));
   const changed = certChanged || keyChanged;

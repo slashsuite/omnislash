@@ -1,5 +1,5 @@
-// OS-210: `ob review run <ticket>` runs the gate, one round-1 reader, escalates only when round 1 calls for it, and
-// records each leg's verdict and tokens (read back from review-legs.jsonl by the run id).
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,7 +80,7 @@ function deps(outputs: Record<string, string>, over: Partial<ReviewRunDeps> = {}
     probe: async (reader, model) => (probes.push(reader), model),
     gate: async () => green(),
     leg: async (reader, brief, outPath, legEnv) => {
-      // the seat (`opus-2` for a second Opus seat) keys the canned output; the reader is what review-leg.ts runs
+
       const leg = legEnv.OB_REVIEW_SEAT ?? reader;
       ran.push({ leg, reader, brief });
       writeFileSync(outPath, outputs[leg] ?? "");
@@ -120,17 +120,17 @@ describe("verdicts", () => {
   });
 
   test("OS-247: escalation adds one Opus reader, never neon or any non-Opus reader", () => {
-    // the default: opus alone, no fallback; escalation is a second Opus seat
+
     expect(planLegs(readers, 5)).toEqual({
       first: { leg: "opus", model: "claude-opus-5-5" },
       extra: [{ leg: "opus-2", reader: "opus", model: "claude-opus-5-5" }],
     });
-    // a non-Opus reader in the range is skipped; another configured Opus reader is preferred to a second seat
+
     const two = withRange(readers, { from: 4, to: 6 }, ["opus", "flash"]);
     expect(planLegs(two, 5).extra.map((e) => e.leg)).toEqual(["opus-2"]);
     const big = withReader(readers, "opus-big", "claudeAgent:claude-opus-5-5");
     expect(planLegs(big, 5).extra).toEqual([{ leg: "opus-big", model: "claudeAgent:claude-opus-5-5" }]);
-    // a non-Opus round-1 reader escalates to an Opus reader, and to nobody when none is configured
+
     const flashFirst = withRange(readers, { from: 4, to: 6 }, ["flash"]);
     expect(planLegs(flashFirst, 5).extra).toEqual([{ leg: "opus", model: "claude-opus-5-5" }]);
     const noOpus = withRange(withReader(withReader(readers, "opus", "antigravity:x"), "neon", "antigravity:gemini-4-neon"), { from: 4, to: 6 }, ["flash"]);
@@ -210,12 +210,12 @@ describe("reviewRun", () => {
     expect(new Set(ran.map((x) => x.brief)).size).toBe(1);
     expect(r.escalated).toBe(true);
     expect(r.reason).toContain("1 wrong");
-    // each seat reads back only its own attempt's tokens, though both ran the reader `opus` in the same run
+
     expect(r.legs.map((l) => [l.leg, l.phase, l.tokens?.input])).toEqual([
       ["opus", "round1", 100],
       ["opus-2", "escalation", 100],
     ]);
-    // the tokens are this run's only: another run's record for the same leg is not summed in
+
     expect(readLegRecords(env).every((x) => x.run === r.run)).toBe(true);
   });
 
@@ -227,11 +227,11 @@ describe("reviewRun", () => {
   });
 
   test("--answers runs the rebuttal round on only the legs that returned findings", async () => {
-    // two Opus readers on the range: round 1 is opus, escalation is opus-big (clean), so opus-2 never runs
+
     readers = withRange(withReader(readers, "opus-big", "claude-opus-5-5"), { from: 4, to: 6 }, ["opus", "opus-big"]);
     const first = deps({ opus: "wrong: OPUS-FINDING\nscore: 5/10", "opus-big": "score: 9/10" });
     await reviewRun("OS-1", {}, first.d);
-    // a rebuttal round of that answers opus alone: opus-big returned no finding, so it is not rerun
+
     writeFileSync(join(dir, "answers1.md"), "## opus\nfixed: x\n");
     const solo = deps({ opus: "accepted\nscore: 9/10" });
     expect((await reviewRun("OS-1", { answers: join(dir, "answers1.md") }, solo.d)).legs.map((l) => l.leg)).toEqual(["opus"]);
@@ -256,7 +256,7 @@ describe("reviewRun", () => {
       ["opus-2", "rebuttal", 0, 1],
     ]);
     expect(second.ran.map((x) => x.leg)).toEqual(["opus", "opus-2"]);
-    // the second seat's rebuttal runs the reader opus again, under its own seat
+
     expect(second.ran.find((x) => x.leg === "opus-2")!.reader).toBe("opus");
   });
 
@@ -302,7 +302,7 @@ test("review-leg.ts stamps each attempt with OB_REVIEW_RUN_ID, so the driver can
   await runAcrossFallbacks("opus", ["opus"], async () => ({ code: 0, out: "", err: "" }), () => {}, env, { record: (r) => bare.push(r), diff: null, readers: defaultReviewReaders() });
   expect(bare[0]!.run).toBeUndefined();
   expect(bare[0]!.seat).toBeUndefined();
-  // OS-247: a second seat stamps its seat, so its tokens are read back apart from the first seat's
+
   const seat: LegRecord[] = [];
   await runAcrossFallbacks("opus", ["opus"], async () => ({ code: 0, out: "", err: "" }), () => {}, { ...env, OB_REVIEW_RUN_ID: "r", OB_REVIEW_SEAT: "  opus-2 " }, {
     record: (r) => seat.push(r),
@@ -310,7 +310,7 @@ test("review-leg.ts stamps each attempt with OB_REVIEW_RUN_ID, so the driver can
     readers: defaultReviewReaders(),
   });
   expect(seat[0]).toMatchObject({ leg: "opus", seat: "opus-2", run: "r" });
-  // OS-248: a seat equal to the leg, or blank, stamps nothing
+
   for (const s of ["opus", "   "]) {
     const same: LegRecord[] = [];
     await runAcrossFallbacks("opus", ["opus"], async () => ({ code: 0, out: "", err: "" }), () => {}, { ...env, OB_REVIEW_SEAT: s }, {
@@ -428,7 +428,7 @@ case "$*" in
 esac
 echo '{"status":"SUCCESS","response":"REVIEW_READY"}'`);
     d.gate = async () => (calls.push("red"), green(false));
-    // Keep Bun’s platform-specific transpiler cache out of the scratch-leak check.
+
     env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
     const before = readdirSync(dir);
     await expect(reviewRun("APP-12", {}, d)).rejects.toThrow("gate is red");

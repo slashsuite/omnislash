@@ -3,13 +3,13 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// OB-1982: runHeadless once passed the prompt as one argv string, and Linux caps one argv string at
-// 128 KiB (MAX_ARG_STRLEN), so a long WhatsApp day summary failed to spawn with E2BIG. The prompt
-// goes on stdin to `claude -p`, as OB-1981 did for the review legs.
-//
-// Bun resolves a spawned command against the PATH the process STARTED with, so mutating
-// process.env.PATH inside the test does not move `claude`. The test therefore runs a tiny driver
-// under a PATH that starts with the fake, and the driver is what calls runHeadless.
+
+
+
+
+
+
+
 
 const HEADLESS_RUN = join(
   import.meta.dir,
@@ -22,11 +22,11 @@ const HEADLESS_RUN = join(
   "headless-run.ts",
 );
 
-// ~224 KB, the same order as the 215 KB brief that broke OB-1981.
+
 const BIG_PROMPT = `Summarise this day:\n${"message line 0123456789abcdef\n".repeat(8000)}`;
 
-// OS-254: each test makes its own scratch dir, so no other test's cleanup can remove the fake bin
-// between module load and the run, and each test removes only its own dir.
+
+
 let scratch: string;
 let bin: string;
 let report: string;
@@ -82,8 +82,8 @@ async function drive(prompt: string, extraEnv: Record<string, string> = {}) {
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      // OS-280: runHeadless spawns with cwd: homedir(). An inherited HOME that another test file
-      // pointed at a since-deleted dir made posix_spawn fail with ENOENT, so pin HOME to this scratch.
+
+
       HOME: scratch,
       OB_1982_REPORT: report,
       OB_1982_STDIN: received,
@@ -103,7 +103,7 @@ async function drive(prompt: string, extraEnv: Record<string, string> = {}) {
 
 describe("runHeadless sends the prompt on stdin (OB-1982)", () => {
   test("a 224 KB prompt resolves with the fake's stdout and arrives whole on stdin", async () => {
-    // Over the 128 KiB MAX_ARG_STRLEN cap, which is the size that used to fail with E2BIG.
+
     expect(Buffer.byteLength(BIG_PROMPT)).toBeGreaterThan(128 * 1024);
 
     const { result, err, code } = await drive(BIG_PROMPT);
@@ -119,7 +119,7 @@ describe("runHeadless sends the prompt on stdin (OB-1982)", () => {
   });
 
   test("a non-zero exit still throws headless run exited <code> with the stderr text", async () => {
-    // The fake exits without reading stdin, so a 224 KB write to a closed pipe is covered too.
+
     const { result } = await drive(BIG_PROMPT, { OB_1982_EXIT: "3" });
     expect(result).toEqual({ ok: false, message: "headless run exited 3: fake claude refused" });
   });

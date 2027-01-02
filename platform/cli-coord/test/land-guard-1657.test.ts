@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkLand, nightDecision, renderReport } from "../src/land-guard.ts";
 
-// 1657: the 1636 shape. A builder forks main at A. Main then gains M1 (deletes Cue) and M2 (edits a chart).
-// The builder squashes with `git reset --soft main`, which keeps ITS stale tree, so the commit re-adds Cue
-// and reverts the chart. The proper road, `git merge --squash` in a worktree cut from main, does not.
+
+
+
 
 let repo: string;
 
@@ -39,8 +39,8 @@ let prevObBin: string | undefined;
 let M2: string;
 
 beforeEach(() => {
-  // The CLI asks `ob night status` first. A binary that is not there is an unread lock, which warns and goes on, so
-  // the developer's own good-night lock never decides these cases.
+
+
   prevObBin = process.env.OB_BIN;
   process.env.OB_BIN = "/nonexistent/ob-for-land-guard-tests";
   repo = mkdtempSync(join(tmpdir(), "land-guard-1657-"));
@@ -79,7 +79,7 @@ describe("land guard (1657)", () => {
     git("checkout", "-q", "main");
     git("merge", "-q", "--ff-only", squash);
 
-    // Land guard runs on the commit about to be pushed, against what it lands on.
+
     const r = checkLand({ repo, head: squash, against: M2 });
     expect(r.ok).toBe(false);
     expect(r.reverts.map((v) => v.commit)).toEqual(expect.arrayContaining([M1, M2]));
@@ -94,13 +94,13 @@ describe("land guard (1657)", () => {
 
   test("with the branch and its captured base_sha, the same squash also reads as touching paths outside the builder's diff", () => {
     git("checkout", "-q", "1636");
-    // The row's base_sha is the fork point (A); the branch's own diff from there is rapl.sh + README only.
+
     git("reset", "-q", "--soft", "main");
     const squash = commit("feat(ob 1636): power publisher");
     const r = checkLand({ repo, head: squash, against: M2, branch: squash, base: A, allowRevert: [M1, M2] });
     expect(r.reverts).toEqual([]);
-    // squash is the branch tip here, as after 1636 rewrote its own ref: diff(A, tip) hides nothing from main..squash
-    // except main's own commits, which are exactly cue/ and the chart.
+
+
     expect(r.outside.sort()).toEqual(["cue/a.ts", "cue/b.ts", "docs/chart.md"]);
     expect(r.ok).toBe(false);
   });
@@ -160,8 +160,8 @@ describe("land guard (1657)", () => {
   });
 });
 
-// OB-2176: a PR branch that is merely behind main still holds the pre-image of what main changed after the fork,
-// but GitHub's squash is three-way from merge-base(main, head) and keeps main's side there. Not a revert.
+
+
 describe("land guard on a branch behind main (OB-2176)", () => {
   test("main changed X after the fork, the branch changed only Y: no revert, nothing outside", () => {
     const r = checkLand({ repo, head: "1636", against: M2, branch: "1636", base: A });
@@ -171,7 +171,7 @@ describe("land guard on a branch behind main (OB-2176)", () => {
     expect(r.mainOnly).toBe(3);
     expect(r.ok).toBe(true);
     expect(renderReport(r)).toContain("3 path(s) only main changed, not the PR's");
-    // --squash is the same reading without the scope check (a PR land in a clean repo).
+
     const s = checkLand({ repo, head: "1636", against: M2, squash: true });
     expect(s.reverts).toEqual([]);
     expect(s.ok).toBe(true);
@@ -249,8 +249,8 @@ describe("land guard subject check (1666)", () => {
     expect(good.stdout).toContain("Conventional Commit");
   });
 
-  // OB-1670 (#80): a PR squash takes its subject from `gh pr merge --subject`, not from the branch head, so
-  // the builder checks the subject it will pass rather than whatever its last commit happened to say.
+
+
   test("--subject checks the squash subject the PR merge will carry, not the head's", () => {
     const cli = join(import.meta.dir, "../src/land-guard.ts");
     git("merge", "--squash", "1636");

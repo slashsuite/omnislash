@@ -1,6 +1,6 @@
-// OB-2083: `setQueueOrder` on Postgres. READ COMMITTED lets two orders in one project both number a band from the
-// same stale read; the project row lock makes them queue up, so the band always ends dense (1..n, no duplicate).
-// Real local cluster over a unix socket (the ob 325 harness), no network, no live DB.
+
+
+
 import { expect, test } from "bun:test";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
@@ -20,7 +20,7 @@ test(
       await registerTestProject(stores[0]!, { name: "alpha", kind: "side" });
       const ids: string[] = [];
       for (let i = 0; i < 6; i++) ids.push(await createItem(stores[0]!, { type: "task", title: `t${i}`, projectId: "alpha", priority: 3 }));
-      // Interleave moves from both connections, all into one band.
+
       await Promise.all([
         ...ids.slice(0, 3).map((id, i) => setQueueOrder(stores[i % 2]!, id, { top: true })),
         ...ids.slice(3).map((id, i) => setQueueOrder(stores[(i + 1) % 2]!, id, { top: true, priority: 3 })),

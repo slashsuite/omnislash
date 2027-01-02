@@ -1,24 +1,24 @@
 #!/usr/bin/env bun
-// Run ONE skeptical-review leg under a read-only tool profile.
-//
-//   bun review-leg.ts <a reader from `ob review readers`|a model id `ob models get` prints> < brief.md
-//
-// A reader name runs on the model `ob review readers --json` gives it, and on its fallback reader (the route's
-// chain) after a credit or quota error. A model id (claude-*, claudeAgent:<model>, antigravity:<model>, codex:<model>) runs on
-// that model, once. This script names no model of its own (OS-295). OpenCode is no longer a review runner: an
-// `opencode:`, `opencode/` or `opencode-go/` id is refused by name, never run.
-//
-// The brief arrives on stdin; the reader's findings go to stdout. Readers used to be read-only by
-// instruction only: in one review a reader leg shell-executed `ob spinoff cleanup` through an
-// unescaped backtick, and in another a reader left edits in six files. `delegate_task` cannot pick a
-// tool profile (T3 gives a Claude child no tool list), so the legs launch here instead:
-//   - Antigravity legs (`antigravity:<model>`) run `agy --sandbox --output-format json`
-//     with `--settings` allowing only read-only tools/commands and denying writes, reading the brief
-//     from a temp file under `$TMPDIR` via a short `-p` prompt, printing `response` as
-//     plain text and recording `usage` tokens.
-//   - Codex runs ephemeral read-only exec with MCP servers disabled, reading findings and usage from JSONL.
-//   - Claude legs run `claude -p --restricted` (no user/project settings, no MCP) in `dontAsk`
-//     mode with only Read/Grep/Glob/Bash, Bash narrowed to the same allowlist.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { readFileSync, realpathSync, statSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -156,9 +156,9 @@ function readerFallback(readers: ReviewReaders | null, leg: string): string | un
 /** What runs `ob review readers --json`: exit code and stdout. A seam so tests need no ob. */
 export type ReadersRunner = () => { code: number; out: string; err?: string };
 
-// OS-238: the `ob` on PATH, never this checkout's CLI source: run bare, the source has none of the store or API
-// settings the `ob` launcher supplies, so the read failed on every run and the leg quietly used built-in models.
-// OB_REVIEW_OB overrides the command (tests).
+
+
+
 function runObReaders(env: Record<string, string | undefined> = process.env): { code: number; out: string; err: string } {
   const cmd = env.OB_REVIEW_OB ? [env.OB_REVIEW_OB] : ["ob"];
   const r = Bun.spawnSync([...cmd, "review", "readers", "--json"], { stdout: "pipe", stderr: "pipe", timeout: 30_000 });
@@ -191,7 +191,7 @@ export function loadReaderSetting(
   env: Record<string, string | undefined> = process.env,
   run: ReadersRunner = () => runObReaders(env),
 ): LoadedReaders | null {
-  // The test preload sets this, so a spawned leg in a test never starts an `ob` of its own.
+
   if (env.OB_REVIEW_READERS_SKIP === "1") return null;
   let result: { code: number; out: string; err?: string };
   try {
@@ -218,7 +218,7 @@ export function loadReaderSetting(
  * the readers name nor a model id, or its model is malformed: `legCommand` turns that into the error.
  */
 export function resolveLeg(leg: string, readers: ReviewReaders | null = null): ResolvedLeg | undefined {
-  // OS-206: a retired reader (deepseek, luna) or a model id naming one is refused, never run.
+
   const fromSetting = readerModel(readers, leg);
   const refused = retiredReviewMessage(leg, fromSetting ?? leg);
   if (refused) throw new Error(refused);
@@ -267,7 +267,7 @@ export function legAttempts(leg: string, readers: ReviewReaders | null = null, n
     try {
       resolved = resolveLeg(next, readers);
     } catch (e) {
-      // A fallback that is refused (retired, or on a removed runner) is skipped; the leg itself still runs.
+
       console.error(`review-leg: ${leg}: fallback '${next}' skipped: ${(e as Error).message}`);
       continue;
     }
@@ -280,13 +280,13 @@ export function legAttempts(leg: string, readers: ReviewReaders | null = null, n
   return out;
 }
 
-// Characters no allowed argument may hold: whitespace (so no newline), the shell's control, redirect,
-// substitution and escape characters, and brackets.
+
+
 const AGY_NOT = "\\s;|&<>$`\\\\(){}";
-// Any argument of a non-git read command (quotes allowed: with `$` and backtick refused they expand nothing).
+
 const AGY_ARG = `[^${AGY_NOT}]+`;
-// A git argument: no quotes (a quoted "--output=x" would hide the flag), and no `--o...` long flag, since git
-// takes any unique prefix of `--output` (`--out=x`) and `--output` writes a file. `--oneline` goes with it.
+
+
 const AGY_GIT_NOT = `${AGY_NOT}'"`;
 const AGY_GIT_ARG = `(?:[^-${AGY_GIT_NOT}][^${AGY_GIT_NOT}]*|-[^-o${AGY_GIT_NOT}][^${AGY_GIT_NOT}]*|--[^o${AGY_GIT_NOT}][^${AGY_GIT_NOT}]*|--)`;
 
@@ -371,7 +371,7 @@ export function legCommand(leg: string, readers: ReviewReaders | null = null): L
       "Write",
       "NotebookEdit",
       ...DENIED_COMMANDS.map((c) => `Bash(${c}:*)`),
-      // `git diff --output=<file>` writes.
+
       "Bash(git * --output*)",
     ],
     env: {},
@@ -404,9 +404,9 @@ export function legSpawn(
   const briefDir = mkdtempSync(join(baseTmp, "ob-review-brief-"));
   const briefPath = join(briefDir, "brief.md");
   writeFileSync(briefPath, brief, "utf8");
-  // No `--add-dir`: with any added dir agy's terminal leaves the checkout and relative paths miss (OS-210's
-  // live run); `read_file(*)` reads the brief where it is. The prompt names the read-only commands, since any
-  // other command ends the leg with no output.
+
+
+
   const prompt =
     `Read ${briefPath} in full and follow every instruction in it. Return only the findings and score requested by the brief. ` +
     `The checkout under review is ${cwd}; read files with your file-read tool. A shell command may only be one of ` +
@@ -534,9 +534,9 @@ export async function runAcrossFallbacks(
       start: now().toISOString(),
       diff,
       brief_bytes: opts.briefBytes ?? 0,
-      // OS-210: `ob review run` reads this leg's tokens back by its run id.
+
       ...(env.OB_REVIEW_RUN_ID?.trim() ? { run: env.OB_REVIEW_RUN_ID.trim() } : {}),
-      // OS-247: a second seat of the same reader (`opus-2`) names itself, so its tokens are read back apart.
+
       ...(env.OB_REVIEW_SEAT?.trim() && env.OB_REVIEW_SEAT.trim() !== leg ? { seat: env.OB_REVIEW_SEAT.trim() } : {}),
     };
     inFlight = base;
@@ -565,7 +565,7 @@ export async function runAcrossFallbacks(
         log,
       );
       inFlight = null;
-      // agy prints its JSON only when it finishes, so a killed agy attempt has no partial text to point at.
+
       const partial = base.kind === "codex" ? "no partial output" : base.kind === "antigravity" ? "no partial output (agy prints only when it finishes)" : "partial output above";
       log(`review-leg: ${leg} timed out after ${legTimeoutS(env)}s; ${partial}`);
       return { code: TIMEOUT_EXIT, attempt };
@@ -593,8 +593,8 @@ export async function runAcrossFallbacks(
     );
     inFlight = null;
     if (!credit) return { code: result.code, attempt };
-    // OS-299: a reader's credit error is a credit hit on the active models profile, as a spinoff's is on the profile
-    // it launched on (spinoff-credit.ts), whatever the provider. A model id given by hand belongs to no profile.
+
+
     if (opts.profile && readerModel(opts.readers ?? null, attempt) !== undefined) {
       try {
         (opts.creditHit ?? ((p: string, at: Date) => recordCreditHit(p, at, env)))(opts.profile, now());
@@ -680,7 +680,7 @@ async function spawnLeg(
   let timedOut = false;
   let killer: ReturnType<typeof setTimeout> | undefined;
   const timer = setTimeout(() => {
-    // A child that already exited (its output still draining) finished inside its time: not a timeout.
+
     if (proc.exitCode !== null || proc.signalCode !== null) return;
     timedOut = true;
     proc.kill("SIGTERM");
@@ -694,7 +694,7 @@ async function spawnLeg(
   ]);
   try {
     const code = await proc.exited;
-    // A killed child's grandchild can keep the pipe open; a timed-out leg does not wait on it past DRAIN_MS.
+
     if (timedOut) await Promise.race([streams, new Promise((r) => setTimeout(r, DRAIN_MS))]);
     else await streams;
     return { code, out: out.text, err: err.text, signal: proc.signalCode == null ? null : String(proc.signalCode), timedOut };
@@ -705,8 +705,8 @@ async function spawnLeg(
   }
 }
 
-// Trust may be recorded on the repository root even when the leg starts in a subdirectory.
-// Override it for this invocation only, before loading either the server list or the review.
+
+
 function codexConfig(): string[] {
   const projects = [];
   for (let dir = process.cwd(); ; dir = dirname(dir)) {
@@ -755,7 +755,7 @@ export function finishCodexRun(run: LegRun, stdout: { write: (s: string) => unkn
       if (event.type === "turn.completed") {
         completed = true;
         const usage = event.usage;
-        // Responses input_tokens includes cached_input_tokens.
+
         if (Number.isSafeInteger(usage?.input_tokens) && Number.isSafeInteger(usage?.output_tokens))
           tokens = { input: usage.input_tokens, output: usage.output_tokens, reasoning: usage.reasoning_output_tokens ?? 0 };
       }
@@ -801,18 +801,18 @@ export function finishAntigravityRun(
     const reason = detail ? `agy status ${status ?? "missing"}: ${detail.trim()}` : `agy exited ${run.code} with status ${status ?? "missing"}`;
     if (detail) log(`review-leg: ${reason}`);
     else if (run.code === 0) log(`review-leg: ${reason}`);
-    // The failed line copies the child's stderr; an agy that put its reason in the JSON gets it there (OS-182).
+
     return { ...run, code, err: run.err.trim() ? run.err : reason, out: "", rawOut: run.out, tokens };
   }
   const response = typeof parsed.response === "string" ? parsed.response : "";
   const text = response.length > 0 && !response.endsWith("\n") ? `${response}\n` : response;
   if (run.code === 0 && text.trim().length === 0) {
-    // A command outside the allow list ends the headless turn: SUCCESS, an empty response and `denied_actions`
-    // (OS-210's live run). That is a failed leg, never a clean one with nothing to say.
-    // Name every denied action with all the fields agy gave, so the refused command can be found (OS-286).
+
+
+
     const deniedList: unknown[] = Array.isArray(parsed.denied_actions) ? parsed.denied_actions : [];
     const denied = deniedList.length;
-    // agy's JSON names no command; the conversation id finds the refused one in agy's conversation store.
+
     const conv = typeof parsed.conversation_id === "string" && parsed.conversation_id.trim() ? ` (conversation ${parsed.conversation_id.trim()})` : "";
     const reason = denied > 0
       ? `agy refused ${denied} action(s) outside the read-only allow list and returned no findings${conv}: ${deniedList.map((a) => JSON.stringify(a)).join(" ")}`
@@ -824,7 +824,7 @@ export function finishAntigravityRun(
     stdout.write(text);
     countOutput("out", Buffer.byteLength(text));
   }
-  // Only a leg that exited 0 prints its text, so only then does `out` carry it (out_bytes matches what was printed).
+
   return { ...run, out: run.code === 0 ? text : "", rawOut: run.out, tokens };
 }
 
@@ -839,8 +839,8 @@ export function failedLegLine(leg: string, code: number, childErr: string, timed
   return `review-leg: ${leg} failed: exit ${code}: ${first ?? "no stderr"}`;
 }
 
-// Bind the checked launch to this runner, the configured provider/model (including effort)
-// and the executable it resolved. Keep paths and provider output inside the runner.
+
+
 function launchIdentity(leg: string, readers: LoadedReaders | null) {
   const model = readerModel(readers, leg);
   if (!model) throw new Error("missing reader");
@@ -853,8 +853,8 @@ function launchIdentity(leg: string, readers: LoadedReaders | null) {
   return { hash, executable, argv };
 }
 
-// Internal protocol for review run. Never enter fallback, credit or attempt accounting.
-// The parent owns the process group deadline, including synchronous configuration lookups.
+
+
 async function probe(leg: string, model: string, deadline: number, scratch: string): Promise<number> {
   let readers;
   try {
@@ -877,7 +877,7 @@ async function probe(leg: string, model: string, deadline: number, scratch: stri
     JSON.stringify({ agentMode: "", permissions: { allow: [], deny: ["command(*)", "read_file(*)", "write_file(*)"] } }), "-p", prompt);
   else argv.splice(argv.indexOf("--tools"), Infinity, "--tools", "", "--no-session-persistence");
   argv[0] = executable;
-  // Leave time to reap the direct child before the outer group deadline.
+
   const remaining = deadline - Date.now() - 50;
   if (remaining <= 0) return TIMEOUT_EXIT;
   const child = Bun.spawn(argv, { cwd: scratch, stdin: agy ? "ignore" : new Blob([prompt]), stdout: "pipe", stderr: "ignore" });
@@ -910,7 +910,7 @@ if (import.meta.main) {
     console.error("usage: bun review-leg.ts <a reader from `ob review readers`|a model id `ob models get` prints> < brief.md");
     process.exit(2);
   }
-  // The readers the owner chose (review_readers), read once for this leg.
+
   let readers: LoadedReaders | null;
   try {
     readers = loadReaderSetting();
@@ -920,7 +920,7 @@ if (import.meta.main) {
     console.error(`review-leg: ${leg} failed: exit 1: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
-  // A retired reader (OS-206), an unknown one or a provider no leg runs fails here, by name, before any brief is read.
+
   let resolvedLeg: ResolvedLeg | undefined;
   try {
     resolvedLeg = resolveLeg(leg, readers);
@@ -939,7 +939,7 @@ if (import.meta.main) {
     console.error("review-leg: empty brief on stdin");
     process.exit(2);
   }
-  // A caller's timeout still leaves a record of the attempt it cut short, and the child goes with it.
+
   let child: { kill: (signal?: number | NodeJS.Signals) => void } | null = null;
   let briefDir: string | null = null;
   const cleanup = () => {
@@ -956,23 +956,23 @@ if (import.meta.main) {
       process.exit(code);
     });
   }
-  // The last attempt's run, so a failed leg can name its child's first stderr line.
+
   let last: LegRun | null = null;
-  // A leg that fails on a credit or quota error retries on its route's fallback reader, when one is set.
-  // Output streams through as it comes (or `response` is printed from `agy` JSON) and a copy is kept so the error can be read.
+
+
   let result: { code: number };
   try {
     result = await runAcrossFallbacks(
       leg,
-      // OB_REVIEW_NO_FALLBACK=1 (set by `ob review run`, OS-247): one attempt, no reader stands in for another.
+
       legAttempts(leg, readers, process.env.OB_REVIEW_NO_FALLBACK === "1"),
       async (attempt) => {
         const { argv, env } = legCommand(attempt, readers);
         const isCodex = argv[0] === "codex";
         if (isCodex) argv.splice(-1, 0, ...codexMcpOverrides());
         const isAgy = argv[0] === "agy";
-        // A fixed session id lets the Claude leg's token use be read from its transcript afterwards,
-        // without changing what it prints. Antigravity returns usage in its JSON payload.
+
+
         const sessionId = argv[0] === "claude" ? crypto.randomUUID() : null;
         const spawn = legSpawn(sessionId ? [...argv, "--session-id", sessionId] : argv, brief, process.env);
         briefDir = spawn.briefDir ?? null;
@@ -987,7 +987,7 @@ if (import.meta.main) {
           }
         }
         try {
-          // Each attempt has a wall-clock limit, so a wandering leg ends instead of running until killed.
+
           const run = await spawnLeg(spawn.cmd, spawn.stdin, {
             env: { ...process.env, ...env },
             timeoutS: legTimeoutS(),
@@ -1008,7 +1008,7 @@ if (import.meta.main) {
       { briefBytes: Buffer.byteLength(brief), readers, profile: readers?.profile ?? null },
     );
   } catch (e) {
-    // A spawn that threw (the tool is not installed) is a failed leg too, and says why.
+
     result = { code: 1 };
     last = { code: 1, out: "", err: e instanceof Error ? e.message : String(e) };
   }

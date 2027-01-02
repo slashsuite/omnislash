@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import machine from "../../../../docs/role-state-machine.json" with { type: "json" };
 import { BASE_PLACEMENT, inFlight, isPartial, landed, machineStamp, PHASE_STATES, placeOpen, placeRow, type MachineItem } from "./machine.ts";
 
-// OS-165: the Machine page's placement of in-flight spinoff rows on the role machine, and its live stamp.
+
 
 const ROLE_STATES = new Set(machine.states.map((s) => s.id));
 const base = { phase: null, builderStatus: null, spike: false } as const;
@@ -55,7 +55,7 @@ describe("placeRow (OS-165, section 7 of the role machine doc)", () => {
     for (const verdict of ["State: needs-human - is the wording right?", "needs-human", "State: landable"]) {
       expect(placeRow({ ...base, status: "ready-for-gate", verdict })).toBe("handed_off");
     }
-    // Only the sentinel puts it on the owner's merge call, by the phase.
+
     expect(placeRow({ ...base, status: "ready-for-gate", phase: "owner_merge_call", verdict: "needs-human" })).toBe("owner_merge_call");
     expect(placeRow({ ...base, status: "ready-for-gate", phase: "gating", verdict: "needs-human" })).toBe("gating");
   });
@@ -132,7 +132,7 @@ describe("inFlight (OS-165)", () => {
     ];
     const open = [...items, item({ id: "i5", ref: "OS-5" })];
     expect([...landed(rows, open)]).toEqual(["i1"]);
-    // A trial is landed when either leg merged.
+
     const trial = [row({ id: 1, status: "merged", trial_leg: "a" }), row({ id: 2, status: "failed", error: "abandoned: lost the trial", trial_leg: "b" })];
     expect([...landed(trial, items)]).toEqual(["i1"]);
   });
@@ -148,7 +148,7 @@ describe("machineStamp (OS-165)", () => {
     expect(machineStamp(spinoffs, [{ id: "os-1", status: "needs-human" }], "s1", "d1")).not.toBe(before);
     expect(machineStamp(spinoffs, agents, "s2", "d1")).not.toBe(before);
     expect(machineStamp([{ id: 1, status: "pending", verdict: "State: needs-human - x" }], agents, "s1", "d1")).not.toBe(before);
-    // OS-241: an `ob spinoff check` touches no item; the decisions stamp is what moves.
+
     expect(machineStamp(spinoffs, agents, "s1", "d2")).not.toBe(before);
     expect(machineStamp(spinoffs, agents, "s1", "d1")).toBe(before);
   });

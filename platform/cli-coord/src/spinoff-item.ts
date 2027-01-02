@@ -146,8 +146,8 @@ export async function ticketItemIdFor(db: Database | Store, ticketRef: string): 
     const claim = await ticketPathClaim(db, ticketRef);
     if (claim.kind === "item") return claim.itemId;
     if (claim.kind !== "none") return null;
-    // 1949: getItem resolves a `PS-12` ref (or an alias a move left) to its item, so answer with the
-    // item's id rather than echoing the ref back.
+
+
     return (await getItem(db, ticketRef.trim()))?.id ?? null;
   } catch {
     return null;
@@ -220,8 +220,8 @@ export async function rowItemId(db: Database | Store, row: SpinoffRowRef): Promi
   if (claim.kind === "item") return claim.itemId;
   if (claim.kind !== "none") return null;
   if (row.item_id) return row.item_id;
-  // The same resolution dispatch uses, so a row's identity can never be something dispatch would not have
-  // bound it to. It re-asks the path (one more LIKE on this leg only) and then the bare id.
+
+
   return ticketItemIdFor(db, row.ticket_ref);
 }
 
@@ -260,7 +260,7 @@ export async function spinoffRowsServingItem<T extends SpinoffRowRef>(
 ): Promise<ServingRows<T>> {
   const itemId = item.id;
   const pathRefs = itemTicketPathRefs(item);
-  // 1949: a row is named by the item's `<KEY>-<seq>` (or a ref a move left), not only its bare id.
+
   const ownRefs = new Set((await equivalentRefs(db, itemId).catch(() => [itemId])).map((r) => r.toUpperCase()));
   const isOwnRef = (ref: string): boolean => ownRefs.has(ref.trim().toUpperCase());
   const serving: T[] = [];
@@ -273,13 +273,13 @@ export async function spinoffRowsServingItem<T extends SpinoffRowRef>(
       serving.push(row);
       continue;
     }
-    // It resolves to ANOTHER item: that item's row, not this one's — not a miss, and nothing to report.
+
     if (resolved !== null) continue;
-    // Nothing resolved. The one case that still belongs to this item is the bare-id fallback, and it is
-    // taken only on a CONFIRMED absence: a row that records nothing whose ref IS this item's id serves it
-    // (the `ob add` numbering, where the ref and the item share a name). `rowItemId` answers null for a ref
-    // two items name and for a read that failed as well, so the claim is re-asked here rather than read
-    // off that null — and anything still standing is carried out as UNRESOLVED, to be named, not dropped.
+
+
+
+
+
     if (row.item_id == null && isOwnRef(row.ticket_ref)) {
       const claim = await ticketPathClaim(db, row.ticket_ref);
       if (claim.kind === "none") {

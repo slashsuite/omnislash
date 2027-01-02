@@ -133,7 +133,7 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
   expect(changed.check.gaps).toEqual(["C-1 needs IO review"]);
   await check("C-1", changed.items.find(i => i.key === "C-1")!.id);
   expect((await read()).check.pass).toBe(true);
-  // A temporarily inaccessible document can return with its old condition intact.
+
   const other = await createItem(s, { type: "reference", title: "Other notice", projectId: "intake" });
   await move("outside");
   const conflictProbe = observeDocument(s, doc);
@@ -183,8 +183,8 @@ export function observeDocument(store: Store, id: string, beforeRead?: (tx: Stor
   const history: string[] = [];
   function wrap(s: Store, transaction: boolean): Store {
     const q = Object.create(s.q) as Store["q"];
-    // Embedded counts are part of the scoped select. Only a standalone
-    // count executes its own thenable.
+
+
     q.$count = (table, filters) => {
       const count = s.q.$count(table, filters);
       if (table !== s.t.event) return count;
@@ -237,7 +237,7 @@ export function observeDocument(store: Store, id: string, beforeRead?: (tx: Stor
         return builder;
       },
     });
-    // PostgreSQL supplies a new handle inside each transaction.
+
     return { ...s, q, txn: (what, body) => s.txn(what, tx => body(wrap(tx, true))) };
   }
   function rejected(lock: boolean, count = 1) {

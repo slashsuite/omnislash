@@ -1,9 +1,9 @@
-// A builder's handoff stores its readying note in the target role's inbox (kind `handoff`), then delivers it into
-// that role's run, starting one when none is open (OS-56). An inbox that cannot be written (an older server answering
-// 404) never stops the note: it goes to the seat thread as it did before.
-//
-// The same fakes the team-handoff tests use: a fake T3 seam that records every send, a git stub, and a throwaway
-// SQLite store. Over the API, the CLI's requests go through `createObApi` on that same store, in process.
+
+
+
+
+
+
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -113,7 +113,7 @@ describe("ob spinoff handoff stores its note in the role's inbox and delivers it
     expect(rows[0]).toMatchObject({ team: "slash", role: "sentinel", kind: "handoff", ref, from_actor: ref, read_by: "role-run-1" });
     expect(rows[0]!.client_key).toStartWith("ob-ready-");
     expect(fake.sends[0]!.message).toContain(rows[0]!.body);
-    // The note's own first line leads, so `ob close` still finds and withdraws it once the ticket lands (1205).
+
     expect(isReadyingNoteFor(fake.sends[0]!.message, ref)).toBe(true);
   });
 
@@ -217,7 +217,7 @@ describe("ob spinoff handoff over the API", () => {
     expect((await runCli(dbPath, args)).code).toBe(0);
     const original = messages(db)[0]!.client_key;
     expect((await runCli(dbPath, ["untag", ref, "needs-owner", "for-owner"])).code).toBe(0);
-    // A report conflict voids approval. Restore the hold before returning the work.
+
     expect((await runCli(dbPath, ["tag", ref, "for-owner"])).code).toBe(0);
     db.close();
     const reopened = openDb(dbPath);

@@ -1,7 +1,7 @@
-// Component tests (happy-dom). Named *.vitest.tsx so the repo-root `bun test` never matches them; `vitest run` includes them (vite.config.ts).
+
 // @vitest-environment happy-dom
-// OS-241: every state's tickets are listed by ref and title under its count, each opens the item drawer, and a
-// click in a state's box of the graph (OS-308: /machine) names that state.
+
+
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boxOfClick, StateTickets } from "../components/StateTickets.tsx";
@@ -26,7 +26,7 @@ describe("StateTickets (OS-241)", () => {
     expect(drilling.textContent).toContain("2");
     expect(screen.getByRole("button", { name: /^Owner answers a planning question/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Builder builds/ })).toBeTruthy();
-    // A state with no tickets gets no list.
+
     expect(screen.queryByRole("button", { name: /^Brief passed, waiting for the architect/ })).toBeNull();
     fireEvent.click(drilling);
     expect(onToggle).toHaveBeenCalledWith("drilling", true);
@@ -36,7 +36,7 @@ describe("StateTickets (OS-241)", () => {
     expect(screen.getByRole("button", { name: "OS-1 First open" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "OS-2 Second open" }));
     expect(onOpenTicket).toHaveBeenCalledWith("i2");
-    // The other states stay closed.
+
     expect(screen.queryByRole("button", { name: "OS-3 Owner decides" })).toBeNull();
   });
 });

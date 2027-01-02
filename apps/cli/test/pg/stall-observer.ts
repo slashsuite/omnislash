@@ -1,8 +1,8 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, writeSync } from "node:fs";
 import type { Cluster } from "./cluster.ts";
 
-// Separate process-local allowances. Charge child acknowledgements before spawn,
-// even if the child never starts. All records are fixed ASCII under 48 bytes.
+
+
 const budgets = { runner: 128 * 1024, observer: 128 * 1024 };
 type Runner = "enter" | "acquired" | "ready" | "error" | "test" | "drain" | "between" | "shutdown" | "finished";
 type Observer = "attempt" | "busy" | "clock" | "spawn" | "pipe" | "exit" | "disarm" | "reuse";
@@ -22,13 +22,13 @@ function progress(source: "runner" | "observer", phase: Runner | Observer, ordin
     try {
       if (fstatSync(fd).isFile()) {
         const written = writeSync(fd, line);
-        // A partial marker must not absorb the next stall sample.
+
         if (written > 0 && written < line.length) writeSync(fd, "\n");
       }
     } finally {
       closeSync(fd);
     }
-  } catch { /* Independent of stall sampling and test outcomes. */ }
+  } catch {  }
   return !exhausted;
 }
 
@@ -77,7 +77,7 @@ function category(error: unknown): Result {
     if (code === "ETIMEDOUT" || code === "57014") return "timeout";
     if (code === "ECONNRESET" || code === "ERR_POSTGRES_CONNECTION_CLOSED") return "connection";
   } catch {
-    // Even a throwing getter must leave the original exception intact.
+
   }
   return "error";
 }
@@ -106,8 +106,8 @@ export function clusterEvent(pid: number, event: "stop" | "exit" | "signal", cod
   if (pid === observedPid) emit?.(event, "end", code);
 }
 
-// A slow migration keeps its follow-up schedule while later leases come and go.
-// Reuse that interpreter, and reap a closing one before starting the next lease.
+
+
 let retiring: Promise<void> | undefined;
 let armLease: ((phase: LeasePhase, cluster?: Fixture) => () => void) | undefined;
 export type LeasePhase = Exclude<Phase, "migration">;
@@ -117,8 +117,8 @@ export async function observeLease(phase: LeasePhase, cluster?: Fixture) {
   return armLease ? armLease(phase, cluster) : startObserver(cluster, phase);
 }
 
-// Both sides sample Linux boot time. Anchor the parent's high-resolution relative stamps once,
-// even if it never gets a second turn on the event loop. /proc/uptime has 10 ms resolution.
+
+
 export function observe(cluster?: Fixture) {
   return startObserver(cluster, "migration");
 }
@@ -154,7 +154,7 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       armLease = undefined;
       attach = undefined;
       observedPid = undefined;
-      try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* already closed */ }
+      try { void Promise.resolve(sink.end()).catch(() => {}); } catch {  }
       retiring = reaped.then(() => {
         if (!clockRejected) mark(reason);
         retiring = undefined;
@@ -177,8 +177,8 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
       else send("heartbeat", "end");
     }, 250).unref();
     void child.exited.then(
-      // The boot clock can reach the final deadline before the relative clock
-      // (10 ms uptime resolution plus the accepted 25 ms anchor read).
+
+
       (code) => close(code === 0 && elapsed() + 35 >= Math.max(limit, leaseLimit) - 1000 ? "disarm" : "exit"),
       () => close("exit"),
     );
@@ -219,7 +219,7 @@ function startObserver(cluster: Fixture | undefined, phase: Phase) {
   }
 }
 
-// Only aggregates cross the socket. Keep checkpointer processes out of client totals.
+
 export const activityQuery = `WITH activity AS (
   SELECT *, state = 'active' AND query ~* '^[[:space:]]*CREATE[[:space:]]+DATABASE([[:space:]]|$)' AS creating
   FROM pg_stat_activity WHERE pid <> pg_backend_pid()
@@ -241,9 +241,9 @@ SELECT count(*) AS total,
   (SELECT count(*) FROM activity WHERE backend_type='checkpointer') AS checkpointers
 FROM activity WHERE backend_type='client backend'`;
 
-// A separate interpreter keeps sampling even during a synchronous Bun stall. No DB client,
-// config files, subprocesses or TCP fallback. Only send a trust startup packet after checking
-// the kernel's peer credentials on the connected socket. Never forward interpreter errors.
+
+
+
 export const observer = String.raw`
 import os, sys, time, select, signal, socket, struct, json, stat, re, collections
 signal.alarm(35)

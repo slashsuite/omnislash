@@ -20,9 +20,9 @@ describe("inFlightPrs derivation", () => {
     prSynced(db, "2026-07-10T00:00:00Z", { pr: "o/r#1", title: "draft one", is_draft: true });
     prSynced(db, "2026-07-11T00:00:00Z", { pr: "o/r#2", title: "waiting", is_draft: false });
     prSynced(db, "2026-07-12T00:00:00Z", { pr: "o/r#3", title: "addressing", is_draft: false });
-    comment(db, "o/r#3", 1, 0, "human"); // after-ready human → addressing
-    comment(db, "o/r#2", 1, 1, "bot"); // bot must not flip #2
-    comment(db, "o/r#2", 0, 0, "pre"); // pre-ready must not flip #2
+    comment(db, "o/r#3", 1, 0, "human");
+    comment(db, "o/r#2", 1, 1, "bot");
+    comment(db, "o/r#2", 0, 0, "pre");
     prSynced(db, "2026-07-13T00:00:00Z", { pr: "o/r#4", title: "merged", is_draft: false, merged_at: "2026-07-14T00:00:00Z" });
 
     const byPr = Object.fromEntries(inFlightPrs(db).map((p) => [p.pr, p.state]));
@@ -69,9 +69,9 @@ describe("CLI: ob status", () => {
     expect(res.out).toContain("Status — what's happening now");
   });
 
-  // 1189: `manual-review` is a RETIRED word — unwritable, but old rows hold it and `ob status` still reads
-  // it into the "needs review" section, alongside the LIVE word that replaced it (`needs-human`). The
-  // retired row is seeded the way an old binary would have left it.
+
+
+
   test("the 'needs review' section reads a retired `manual-review` row AND a live `needs-human` one (058/1189)", async () => {
     const dbPath = freshDbPath();
     await runCli(dbPath, ["agent", "register", "--id", "worker", "--ticket", "CUE-1", "--status", "working"]);
@@ -85,13 +85,13 @@ describe("CLI: ob status", () => {
 
     const s = JSON.parse((await runCli(dbPath, ["status", "--json"])).out);
     expect(s.needs_review.map((a: { id: string }) => a.id).sort()).toEqual(["cue-9893", "parked"]);
-    expect(s.agents).toHaveLength(3); // agents keeps the full set for the JSON contract
+    expect(s.agents).toHaveLength(3);
 
     const human = (await runCli(dbPath, ["status"])).out;
     expect(human).toContain("Needs review");
     expect(human).toContain("unsure on pagination");
     expect(human).toContain("which wording?");
-    // neither parked agent is lumped into the working-agents list
+
     const agentsSection = human.slice(human.indexOf("\nAgents"));
     expect(agentsSection).not.toContain("cue-9893");
     expect(agentsSection).not.toContain("parked");
@@ -99,7 +99,7 @@ describe("CLI: ob status", () => {
 
   test("Recently completed spinoffs surface in status (#36) — text section + --json", async () => {
     const dbPath = freshDbPath();
-    // OB-2130: `queue`, the enqueue-only form: a launching dispatch with no T3 project is now refused before the row exists
+
     await runCli(dbPath, ["spinoff", "queue", "36", "--repo", fakeRepoDir(), "--branch", "36-done", "--brief", "x", "--no-check", "a test fixture", "-q"]);
     const db = openDb(dbPath);
     db.query("UPDATE spinoff SET status = 'merged' WHERE ticket_ref = '36'").run();

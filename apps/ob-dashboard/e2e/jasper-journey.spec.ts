@@ -29,13 +29,13 @@ async function exclude(item: Locator) {
 }
 
 test("Test request reaches approved scope after a send back and a refused package", async ({ browser }, info) => {
-  // Three runs per device took 26.7–27.2s on desktop and 25.3–25.4s on phone.
+
   test.setTimeout(55_000);
   const now = Date.now();
   const date = (offset: number) => new Date(now + offset * 86400000).toISOString().slice(0, 10);
   const today = date(0), due = date(30);
   const width = info.project.name === "phone" ? 390 : 1440;
-  // Keep the full hex test ID unique without putting long numbers in screened text or email.
+
   const id = info.testId.replace(/\d/g, digit => "ghijklmnop"[Number(digit)]!);
   const seed = (command: string, ...args: string[]) => execFileSync("bun", [SEED_SCRIPT, command, id, ...args],
     { env: cliEnv(), encoding: "utf8" });

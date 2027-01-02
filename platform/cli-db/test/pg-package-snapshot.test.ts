@@ -23,7 +23,7 @@ test("Frozen release packages serialize with other freezes and planning edits on
       await startBlockedFreeze();
     });
     expect((await pending!).n).toBe(10);
-    // A shared document lock could serialize the pair even with no release lock.
+
     const doc = await createItem(writer, { type: "reference", title: "Other package" });
     const pair = await Promise.all([
       freeze(),

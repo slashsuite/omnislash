@@ -7,16 +7,16 @@ import { HANDLERS } from "../../../apps/cli/src/cli.ts";
 import { print } from "../../../apps/cli/src/output.ts";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 
-// 149: `ob lease status --json` was observed returning EMPTY stdout under full-suite load. The caller
-// parsed it and reported a JSON parse error against itself, so the failure looked like the caller's bug.
-// Two real causes, both in openDb(): `PRAGMA journal_mode = WAL` ran BEFORE `PRAGMA busy_timeout`, so a
-// concurrent WAL recovery raised SQLITE_BUSY_RECOVERY with a 0ms retry budget; and two processes racing
-// to apply migration 0000 to the same fresh DB left the loser throwing "table item already exists".
-// openDb() was called OUTSIDE run()'s try/catch, so either escaped as an uncaught throw: exit 1, a raw
-// Bun stack on stderr, nothing on stdout.
-//
-// These tests pin the GUARANTEE rather than the cause: a `--json` invocation either prints parseable
-// JSON or exits non-zero with a reason on stderr, never both silent and successful.
+
+
+
+
+
+
+
+
+
+
 
 const INDEX = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 const temps: string[] = [];
@@ -33,9 +33,9 @@ afterEach(() => {
   }
 });
 
-// The read commands with REAL scripted consumers: the daemon and `ob spinoff drain` both
-// parse these. Every one is exercised against an EMPTY DB, because an empty result set is
-// precisely where "print nothing" hides.
+
+
+
 const CONSUMED_READS: string[][] = [
   ["lease", "status"],
   ["agents"],
@@ -66,7 +66,7 @@ describe("--json is never both silent and successful (149)", () => {
       const r = await runCli(db, [...args, "--json"]);
       expect(JSON.parse(r.out)).toEqual([]);
     }
-    // `ob focus` with nothing set is the same shape of empty: an object with a null field, never silence.
+
     const focus = await runCli(db, ["focus", "--json"]);
     expect(JSON.parse(focus.out)).toEqual({ focus_project: null });
   });
@@ -127,8 +127,8 @@ async function obProcess(dbPath: string, args: string[]): Promise<Ran> {
 }
 
 describe("concurrent ob processes on one DB still each emit parseable JSON (149)", () => {
-  // The exact shape of the original failure: many `ob` processes opening the SAME fresh DB at once, so
-  // they race both the WAL switch and migration 0000. Before the fix this failed within the first batch.
+
+
   test("24 concurrent `ob lease status --json` against a fresh DB all succeed", async () => {
     const db = tempDbPath();
     const runs = await Promise.all(Array.from({ length: 24 }, () => obProcess(db, ["lease", "status", "--json"])));

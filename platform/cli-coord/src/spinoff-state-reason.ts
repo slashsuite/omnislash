@@ -38,9 +38,9 @@ const GATE_SENTENCE =
 /** Cut `text` to `max` characters at a word boundary, with an ellipsis; text that already fits is unchanged. */
 export function cutAtWord(text: string, max = STATE_REASON_MAX): string {
   if (text.length <= max) return text;
-  const room = max - 1; // one character for the ellipsis
+  const room = max - 1;
   const head = text.slice(0, room + 1);
-  // Cut at the last space inside the window; if the character after the window is a space, the window ended on a word.
+
   const space = head.endsWith(" ") ? room : head.lastIndexOf(" ");
   const cut = space > 0 ? head.slice(0, space) : text.slice(0, room);
   return `${cut.replace(/[\s,;:.\-—]+$/, "")}…`;
@@ -69,7 +69,7 @@ function sentences(text: string): string[] {
 function reasonFromText(text: string): string | null {
   const flat = text.replace(/\s+/g, " ").trim();
   if (!flat) return null;
-  // The new shape: one short line that is not a gate result. Taken whole, so "e.g." inside it is no boundary.
+
   if (flat.length <= STATE_REASON_MAX && !GATE_SENTENCE.test(flat)) return cutAtWord(flat.replace(/\.$/, ""));
   const first = sentences(flat).find((s) => !GATE_SENTENCE.test(s));
   return first ? cutAtWord(first.replace(/\.$/, "")) : null;

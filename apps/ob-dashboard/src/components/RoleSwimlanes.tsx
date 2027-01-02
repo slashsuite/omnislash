@@ -3,16 +3,16 @@ import type { CSSProperties } from "react";
 import { useMemo } from "react";
 import { type LaneKind, type LaneState, ROLE_NAMES, type RoleTicket, roleColour, roleLanes, STAGE_NAMES } from "../lib/role-machine.ts";
 
-// OS-187: the role state machine with the tickets in flight on it. OS-261: drawn as persona swimlanes (OS-308: on
-// the Overview page; the Machine page draws the same machine as uislash's StateMachine graph, RoleMachine.tsx), one lane per
-// persona (owner, muse, architect, builder, reviewer, sentinel, system) and one column per stage (Idea, Plan, Build,
-// Ship, Done). Each state is a card in its persona's lane and its stage's column: its label, how many tickets sit on
-// it, the first of them, and every move out of it in plain words, dotted in the colour of the persona that makes it.
-// Moves are listed, not drawn as arrows: 39 arrows across seven lanes cross each other into a tangle.
-//
-// Wide (a container of 56rem or more) it is a grid, lanes down and stages across. Narrow (a phone) it is one column,
-// stage by stage, each card under its persona's name. One tree for both: the grid places each part through CSS
-// variables, so nothing is drawn twice. Pure: the tickets are the prop.
+
+
+
+
+
+
+
+
+
+
 
 /** How many of a card's tickets are shown by ref; the rest are a `+N`. */
 const SHOWN = 6;
@@ -145,7 +145,7 @@ export function RoleSwimlanes({
   return (
     <figure aria-label="Persona swimlanes" className="@container m-0">
       <div className="grid gap-2 @4xl:grid-cols-[6.5rem_repeat(5,minmax(0,1fr))] @4xl:gap-x-2 @4xl:gap-y-0">
-        {/* The lane bands and names: wide only, behind the cells of their row. */}
+        { }
         {lanes.map((role, i) => (
           <div key={`band-${role}`} aria-hidden="true" style={at(i + 2, "1 / -1")} className={`hidden rounded-md @4xl:block ${PLACED} ${i % 2 === 0 ? "bg-slate-50" : ""}`} />
         ))}

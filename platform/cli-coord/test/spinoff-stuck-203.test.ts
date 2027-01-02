@@ -1,5 +1,5 @@
-// OS-203: a row stuck at `launching` (the launch timed out after T3 made the thread) and a row still
-// `pending` on a ticket that closed before it launched are settled by reconcile, never relaunched.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,7 +66,7 @@ describe("stuck launching rows settle (OS-203)", () => {
     const db = freshDb();
     const open = await createItem(db, { type: "task", title: "squashed", status: "open" });
     await seedLaunching(db, open, 900, "base0");
-    // Newest first, as `git log` reads them: the landing commit sits above the row's base.
+
     await reconcile(db, [
       { sha: "abc", subject: "fix(OB-1): the build", body: "State: landable" },
       { sha: "base0", subject: "chore: before the dispatch", body: "" },
@@ -81,18 +81,18 @@ describe("stuck launching rows settle (OS-203)", () => {
     const worktree = mkdtempSync(join(tmpdir(), "ob-stuck-203-"));
     dirs.push(worktree);
     db.query("UPDATE spinoff SET worktree = ? WHERE id = ?").run(worktree, id);
-    // OS-300: the builder's live thread on that worktree, which the stamp records so the row is never threadless.
+
     const t3 = installFakeT3(["/r/omnislash"]);
     restoreT3 = t3.restore;
     t3.threads.push({ threadId: "thread-ob1", projectId: "proj-0", title: "OB-1 built", status: "running", worktreePath: worktree, branch: "OB-1", settled: false, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: "run-1", latestRunId: "run-1" });
-    // The branch's own log (`main..branch`) carries the builder's verdict, and the branch left main at fork1.
+
     restoreSh = __setSh((argv) => {
       if (argv.includes("log")) return { ok: true, err: "", out: "fix(OB-1): the build\n\nState: landable\n" };
       if (argv.includes("merge-base")) return { ok: true, err: "", out: "fork1\n" };
       return { ok: true, err: "", out: "" };
     });
-    // origin/main carries an OLDER landing commit for the same ticket (an earlier dispatch, before fork1):
-    // it must not land this row, whose own work has not reached main.
+
+
     await reconcile(db, [
       { sha: "fork1", subject: "chore: main when the branch left it", body: "" },
       { sha: "old1", subject: "fix(OB-1): part 1", body: "State: landable" },
@@ -113,7 +113,7 @@ describe("stuck launching rows settle (OS-203)", () => {
     const worktree = mkdtempSync(join(tmpdir(), "ob-stuck-300-"));
     dirs.push(worktree);
     db.query("UPDATE spinoff SET worktree = ? WHERE id = ?").run(worktree, id);
-    restoreT3 = installFakeT3([]).restore; // no T3 project for the checkout, so threadForRow throws
+    restoreT3 = installFakeT3([]).restore;
     restoreSh = __setSh((argv) => {
       if (argv.includes("log")) return { ok: true, err: "", out: "fix(OB-1): the build\n\nState: landable\n" };
       if (argv.includes("merge-base")) return { ok: true, err: "", out: "fork1\n" };

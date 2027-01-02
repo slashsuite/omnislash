@@ -1,13 +1,13 @@
-// ob 324 — the REAL Postgres schema as a source the ob 325 harness can build a database from.
-//
-// 325 left this seam open in schema-source.ts and named phase 4 as the caller: "`apply` becomes the real
-// migration chain [...] and `id` becomes the migration journal's last tag." This is that, and nothing
-// more — the harness keeps its fixture as the DEFAULT so 325's own cost measurements stay comparable and
-// its tests keep the table shapes they were written against. A test that wants the real schema asks for
-// it explicitly (see pg-consumers-324.test.ts).
-//
-// The chain is applied exactly the way `applyMigrations` applies the SQLite one: journal order, then one
-// statement per `--> statement-breakpoint` chunk (the ob 223 rule, which survived the move).
+
+
+
+
+
+
+
+
+
+
 import { timed } from "./stall-observer.ts";
 import type { SQL } from "bun";
 import { readFileSync } from "node:fs";
@@ -50,7 +50,7 @@ async function applyRecordedChain(sql: SQL): Promise<void> {
 }
 
 const REAL_SCHEMA: PgSchemaSource = {
-	// The journal's last tag, so a new migration invalidates a cached template automatically.
+
 	get id() {
 		const entries = [...journal().entries].sort((a, b) => a.idx - b.idx);
 		return `pg-chain-${entries[entries.length - 1]?.tag ?? "empty"}`;

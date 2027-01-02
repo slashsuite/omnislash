@@ -1,6 +1,6 @@
-// The cross-project reads (`next`, `status`, `inflight`) with a home and a team server: both are asked at once and
-// the answers are shown together, each row named by its server, home's first. A server that fails is named on stderr
-// and the command exits 1 with the other's rows; nothing falls back from one server to the other.
+
+
+
 import { AppError } from "../errors.ts";
 import { print, renderLabelledItems, type LabelledItem } from "../output.ts";
 import { criticalOnlyNext } from "../usage-gate.ts";
@@ -84,7 +84,7 @@ export async function mergedNext(ctx: ApiCtx): Promise<void> {
 	const servers = serversOf(ctx);
 	const both = await readBoth(servers, (client) => client.next());
 	const tagged: LabelledItem[] = both.ok.flatMap(({ label, value }) => value.items.map((item) => ({ ...item, server: label })));
-	// The usage line is this machine's, so it prints once over both queues.
+
 	const items = criticalOnlyNext(tagged, ctx.mode);
 	if (ctx.mode === "human" || ctx.mode === "table") {
 		const lock = await homeLock(servers, both);
@@ -101,7 +101,7 @@ export async function mergedStatus(ctx: ApiCtx): Promise<void> {
 	const servers = serversOf(ctx);
 	const both = await readBoth(servers, (client) => client.status());
 	const reports = both.ok.map(({ label, value }) => ({ label, report: value.status as StatusReport }));
-	// T3 is this machine's, and its threads are home's builders, so they attach to home's report only.
+
 	const home = reports.find(({ label }) => label === "home");
 	if (home) await attachT3Threads(home.report, apiT3RowSource(servers.client("home")));
 	const lock = await homeLock(servers, both);

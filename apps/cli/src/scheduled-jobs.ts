@@ -1,10 +1,10 @@
-// OS-310: the scheduled job record (`ob schedule`). A job sends a prompt to a team role, or runs a shell command, on
-// a schedule (see ./schedule.ts). This module stores the jobs and their runs, and (OS-311) claims the due ones:
-// `tickScheduledJobs` enqueues a due role job's prompt into `role_inbox` and hands a due command job to the caller,
-// which runs it on its own machine and records the outcome with `finishScheduledJobRun`. Nothing here runs a command.
-//
-// Every write is checked before anything is stored: the name, the schedule (an invalid one is refused and nothing
-// is written), one target, and for a role job the team and role by `ob send`'s rules.
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, desc, eq, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
@@ -306,7 +306,7 @@ export async function listScheduledJobRuns(db: Database | Store, ref: string, li
 }
 
 
-// --- OS-311: due evaluation and claim -------------------------------------------------------------------------
+
 
 /** The most of a command's output a run keeps: its last 4000 characters. */
 export const OUTPUT_TAIL_MAX = 4000;
@@ -466,7 +466,7 @@ export async function tickScheduledJobs(db: Database | Store, input: ScheduleTic
     .from(t)
     .where(and(eq(t.enabled, 1), isNotNull(t.next_run_at), lte(t.next_run_at, stamp)))
     .orderBy(asc(t.next_run_at), asc(t.id))) as Row[]).map(toJob);
-  // A team whose projects are moving to another server keeps its jobs due: a firing now would be left behind.
+
   const moving = new Set((await listProjects(s)).filter((p) => projectStatusOf(p) === "moving").map((p) => p.team_name));
   for (const job of due) {
     if (job.team !== null && moving.has(job.team)) {
@@ -475,8 +475,8 @@ export async function tickScheduledJobs(db: Database | Store, input: ScheduleTic
     }
     try {
       await tickJob(s, job, now, host, input.night_locked === true, out);
-    } catch (err) {      // A job whose own write failed (a database timeout) is left as it was, due for the next pass; the jobs already
-      // claimed in this pass are still returned, so none is claimed and then lost.
+    } catch (err) {
+
       out.failed.push({ job_id: job.id, name: job.name, due_at: job.next_run_at!, error: errText(err) });
     }
   }
@@ -519,7 +519,7 @@ async function tickJob(s: Store, job: ScheduledJob, now: Date, host: string, nig
           role: job.role!,
           from: SCHEDULE_FROM,
           kind: "message",
-          // The prompt starts the first line: a role brief lists each unread message by its first line.
+
           body: `Scheduled job '${job.name}' (due ${dueAt}): ${job.prompt}`,
           clientKey: scheduleClientKey(job.id, dueAt),
         });
@@ -528,9 +528,9 @@ async function tickJob(s: Store, job: ScheduledJob, now: Date, host: string, nig
       });
       if (fired) out.fired.push({ job_id: job.id, name: job.name, team: job.team!, role: job.role!, due_at: dueAt, ...fired });
     } catch (err) {
-      // The firing rolled back. A refusal (a role nobody can receive, a team gone) is recorded as failed and moved
-      // on, so a bad job is one failed run per window, never an error on every pass. Anything else (a database
-      // timeout) goes to the pass's catch, which leaves the job due: a once job is never disabled by a hiccup.
+
+
+
       if (!(err instanceof AppError)) throw err;
       await failJob(s, job, now, errText(err), out, next);
     }
@@ -613,7 +613,7 @@ function lastLine(text: string): string {
 }
 
 
-// --- OS-312: health, for the dashboard's /schedules page, alert rule 13 and `ob jobs` --------------------------
+
 
 /** How many failed finished runs in a row raise alert rule 13 for an enabled job. */
 export const SCHEDULE_FAILURE_ALERT = 2;
@@ -626,7 +626,7 @@ export function failureStreak(runs: readonly ScheduledJobRun[]): { consecutive_f
   let count = 0;
   let latest: number | null = null;
   for (const r of runs) {
-    // A run still going, or a skipped one (good night, no build in flight), says nothing about whether the job works.
+
     if (r.status === "running" || r.status === "skipped") continue;
     if (r.status !== "failed") break;
     count++;

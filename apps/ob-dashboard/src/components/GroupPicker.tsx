@@ -2,8 +2,8 @@ import type { ChangeEvent } from "react";
 import { Select } from "@slashsuite/ui-react";
 import type { GroupProject, ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 
-// The Queue and Timeline pages inherit the active team from the header's Team selector and drill into one
-// project of that scope (or any project when All teams is active) via this Project selector.
+
+
 
 const ALL_PROJECTS = "";
 

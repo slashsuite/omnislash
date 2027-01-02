@@ -1,5 +1,5 @@
-// ob 1757 -- a fake Gmail drafts seam shared by the cli-sources and cli-core tests: records every create
-// and send, so a test can assert that nothing was sent.
+
+
 import type { GmailAttachmentBody, GmailDraft, GmailDraftClient, GmailDraftListResponse, GmailMessage, GmailSendAs } from "../src/google.ts";
 
 export class FakeDraftClient implements GmailDraftClient {
@@ -45,8 +45,8 @@ export class FakeDraftClient implements GmailDraftClient {
     return Promise.resolve({ id: `sent-${id}`, threadId: "t1" });
   }
   gmailListDrafts(opts: { maxResults?: number; pageToken?: string; includeSpamTrash?: boolean }): Promise<GmailDraftListResponse> {
-    // Newest first, like Gmail. OB-1752: like Gmail, a draft labelled TRASH is left out unless `includeSpamTrash`
-    // is set, though `gmailGetDraft` still returns it. A fake that lists everything hid this for a release.
+
+
     const visible = [...this.drafts.values()].reverse().filter((d) => opts.includeSpamTrash || !d.message?.labelIds?.includes("TRASH"));
     const all = visible.slice(0, opts.maxResults ?? 100);
     return Promise.resolve({ drafts: all.map((d) => ({ id: d.id, ...(d.message ? { message: { id: d.message.id } } : {}) })) });

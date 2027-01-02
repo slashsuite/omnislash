@@ -1,5 +1,5 @@
-// OS-146: Playwright's webServer. Builds a fresh world (a migrated temp SQLite store seeded with SEED_ROUTES, and
-// this host's models file) and serves the BUILT app on it, the way serve.ts serves production, on loopback.
+
+
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -11,8 +11,8 @@ import { serveStore } from "./serve-store.ts";
 import { seed } from "./seed.ts";
 import { cliEnv, DB_PATH, E2E_DIR, MODELS_FILE, MODELS_FILE_TEXT, PORT } from "./world.ts";
 
-// First, so the store and the server functions read this world (SQLite here, this models file) through the same
-// env the CLI does, whatever store the shell that started Playwright points at.
+
+
 Object.assign(process.env, cliEnv());
 delete process.env.OMNISLASH_API;
 
@@ -21,7 +21,7 @@ mkdirSync(dirname(MODELS_FILE), { recursive: true });
 writeFileSync(process.env.OMNISLASH_MASTER_KEY_FILE!, randomBytes(32).toString("base64"), { mode: 0o600 });
 writeFileSync(MODELS_FILE, MODELS_FILE_TEXT);
 
-const store = sqliteStoreFor(openDb(DB_PATH, { create: true })); // a fresh path: openDb creates and migrates it
+const store = sqliteStoreFor(openDb(DB_PATH, { create: true }));
 await seed(store);
 const domain = "example.test";
 await setConfig(store, "jasper_signin_domain", domain);

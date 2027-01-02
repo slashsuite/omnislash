@@ -3,7 +3,7 @@ import type { Store } from "./db/store.ts";
 
 const registered = new WeakSet<NonNullable<Store["sqlite"]>>();
 
-// SQLite stops at 1,000 levels and can round real numbers differently from JSON.parse.
+
 function registerJournalMatch(db: NonNullable<Store["sqlite"]>) {
   if (registered.has(db)) return;
   db.function("scoping_json_match", { deterministic: true, directOnly: true },
@@ -22,8 +22,8 @@ function registerJournalMatch(db: NonNullable<Store["sqlite"]>) {
 
 function postgresField(s: Store, key: string) {
   const { payload } = s.t.event;
-  // JSON.parse accepts escaped NUL and unpaired surrogates that PostgreSQL cannot decode.
-  // None can be part of a record key. Substitute only for matching, retaining the original payload.
+
+
   const escapes = String.raw`\\u(0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
   const safe = sql`regexp_replace(${payload}, ${escapes}, ${String.raw`\\ufffd`}, 'g')`;
   return sql`(case when pg_input_is_valid(${payload}, 'json') then ${safe}::json end -> ${key}::text)`;
@@ -39,7 +39,7 @@ export function eventRelease(s: Store) {
   return sql`case when instr(${payload}, char(0)) = 0 then scoping_release(${payload}) end`;
 }
 
-// Journal payloads are nullable text. Guard parsing inside CASE, independent of predicate order.
+
 export function eventField(s: Store, key: "release" | "snapshot" | "checkId", value: string | number) {
   const { payload } = s.t.event;
   if (s.kind === "postgres") {
@@ -48,7 +48,7 @@ export function eventField(s: Store, key: "release" | "snapshot" | "checkId", va
     return sql`case when json_typeof(${field}) = 'number' and pg_input_is_valid(${field}::text, 'float8')
       then ${field}::text::float8 = ${value} end`;
   }
-  // Match JSON.parse's last key and distinguish numbers from booleans in SQLite.
+
   registerJournalMatch(s.sqlite!);
   const exact = sql`scoping_json_match(${payload}, ${key}, ${value})`;
   const match = typeof value === "number"
@@ -68,7 +68,7 @@ export function refusalFilter(s: Store, release: string, snapshot: string, froze
     eventField(s, "release", release), eventField(s, "snapshot", snapshot));
 }
 
-// Writers hold the release row lock through the edit. Unlocked reads are advisory.
+
 export async function scopingEdit(s: Store, releaseId: string): Promise<{ editable: boolean; frozen: boolean }> {
   const { packageSnapshot: f, initiativeRelease: r, event: e } = s.t;
   const [latest] = await s.q

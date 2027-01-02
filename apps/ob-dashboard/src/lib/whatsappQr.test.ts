@@ -7,9 +7,9 @@ import {
   type WhatsappQrView,
 } from "./whatsappQr.ts";
 
-// 274. The pairing panel is the one place on the tokens page that SHOWS a secret instead of hiding one,
-// so what these tests hold is the two rules that make that defensible: it is never on screen when nothing
-// is pairing, and it never presents a code as scannable when the phone would refuse it.
+
+
+
 
 function view(over: Partial<WhatsappQrView> = {}): WhatsappQrView {
   return {
@@ -29,16 +29,16 @@ describe("when the pairing panel is on screen at all (274)", () => {
     expect(qrPanel(view({ state: "unset" }), { linked: true }).show).toBe(false);
   });
 
-  // The gap that made the panel unusable: not linked and no QR file is exactly the moment somebody comes
-  // to this page to pair, and the panel used to render NOTHING there — no card, no button, no explanation.
+
+
   it("shows, with a button, when the session is not linked and there is no QR yet", () => {
     const panel = qrPanel(view({ state: "unset" }), { linked: false });
     expect(panel.show).toBe(true);
     expect(panel.showStart).toBe(true);
     expect(panel.headline).toContain("Not linked");
-    // The reader's own sentence hedges ("either the session is linked, or the bridge predates the patch")
-    // because a file cannot know. Here the panel DOES know, and a card headed "Not linked" above a
-    // sentence guessing it probably is linked is the page contradicting itself in two lines.
+
+
+
     expect(panel.detail).not.toBeNull();
     expect(panel.detail).toContain("no stored WhatsApp pairing");
   });
@@ -72,8 +72,8 @@ describe("when the Start pairing button is offered (274)", () => {
   });
 
   it("offers it on a paired read the credential row says is not linked (OB-1942)", () => {
-    // `paired` is what the bridge last WROTE. It survives a logout, and the bridge never reports one, so a
-    // paired file on an unlinked session is exactly the case where Start is the only way forward.
+
+
     expect(qrPanel(view({ state: "paired" }), { linked: false }).showStart).toBe(true);
   });
 
@@ -136,8 +136,8 @@ describe("the poll cadence (274)", () => {
     expect(qrPanel(view({ state: "expired" })).pollMs).toBe(QR_POLL_LIVE_MS);
   });
 
-  // OB-1942: the panel hid itself for the healthy linked case but kept re-reading a pairing secret off disk
-  // every 20 seconds, forever. There is nothing left to look for there.
+
+
   it("stops polling once the panel is hidden because the session is linked", () => {
     expect(qrPanel(view({ state: "unset" }), { linked: true }).pollMs).toBeNull();
   });

@@ -23,7 +23,7 @@ const history = [
 ];
 const readHistory = "SELECT * FROM discovery_decision ORDER BY release_id, version";
 
-// Only synthetic literals. Use the same statements on both engines.
+
 function insert(row: Record<string, unknown>) {
   const values = Object.values(row).map(value => value === null ? "NULL" : typeof value === "string"
     ? `'${value.replaceAll("'", "''")}'` : String(value));

@@ -69,7 +69,7 @@ test("a competing project registration cannot capture the first Scoping save", a
     const target = await emptyScoping(s, directory, "live");
     const competitor = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
     try {
-      // Commit the competing registration between preflight and the locked recheck.
+
       let calls = 0;
       await expect(saveScoping(s, { async employment() {
         if (++calls === 2) await competitor.q.insert(competitor.t.project).values({

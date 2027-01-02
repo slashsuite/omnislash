@@ -1,7 +1,7 @@
-// OB-1921: the launch claim. A claim lease that cannot be taken leaves the row queued; a `launching` row
-// whose claim lease is gone is reclaimed once it is older than the claim TTL; a running launch heartbeats
-// its claim so it is not reclaimed underneath itself; `launch_attempts` is counted once per attempt, at
-// the claim, on every path; and a row with no `base_sha` still auto-lands once its branch has merged.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -113,8 +113,8 @@ describe("a running launch heartbeats its claim (OB-1921)", () => {
     const seen = await withClaimHeartbeat(
       () => steps.heartbeatClaim(claimed),
       async () => {
-        expireClaim(db, row.id); // the launch has run past one whole TTL ...
-        await sleep(60); // ... and the beats keep coming: OB-1922 takes the lapsed claim again, fresh
+        expireClaim(db, row.id);
+        await sleep(60);
         return reclaimSpinoffs(db);
       },
       10,
@@ -165,7 +165,7 @@ describe("a running launch heartbeats its claim (OB-1921)", () => {
     await localSpinoffSteps(db).heartbeatClaim(claimed);
     const hold = (await recordedHold(db, spinoffClaimKey(row.id)))!;
     expect(hold.holder).toBe(row.branch);
-    expect(new Date(hold.since!).getTime()).toBeGreaterThan(Date.now() - 5_000); // a fresh lease, not the old one revived
+    expect(new Date(hold.since!).getTime()).toBeGreaterThan(Date.now() - 5_000);
     expect(await reclaimSpinoffs(db)).toEqual([]);
   });
 

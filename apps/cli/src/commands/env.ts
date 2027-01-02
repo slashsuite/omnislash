@@ -15,9 +15,9 @@ import {
   projectSecretsList,
 } from "../api/handlers.ts";
 
-// `ob env`. One command, two backends: over the API the client calls the project secret routes; with
-// no API the same handlers.ts functions run against the local store as "admin", so a local read is audited as
-// an admin-token read is. The server decides what a caller may see; this file only formats.
+
+
+
 
 /** The five calls `ob env` makes, whichever side of the wire the store is on. */
 export interface EnvBackend {
@@ -110,7 +110,7 @@ export async function runEnv(r: EnvRun): Promise<number | undefined> {
     const n = needName();
     const version = parseVersion(r.flags.version);
     const res = await r.backend.read(project, version === undefined ? { name: n } : { name: n, version });
-    // Verbatim, as `ob secret get` prints it: no renderer, no --json envelope, nothing else on stdout.
+
     printRaw(`${res.value}\n`);
     return undefined;
   }
@@ -134,7 +134,7 @@ export async function runEnv(r: EnvRun): Promise<number | undefined> {
     return undefined;
   }
 
-  // run: everything after `run` is the child's argv (parseArgs puts the tokens after `--` there).
+
   const argv = r.args.slice(1);
   if (argv.length === 0) throw new UsageError("env run requires a command: ob env run --project <p> -- <cmd> [args...]");
   const listed = await r.backend.list(project);
@@ -145,7 +145,7 @@ export async function runEnv(r: EnvRun): Promise<number | undefined> {
     );
   }
   const secrets: Record<string, string> = {};
-  // One read per name, so each one is an audited read like any other. Nothing is written or cached.
+
   for (const s of listed.secrets) secrets[s.name] = (await r.backend.read(project, { name: s.name })).value;
   return await envSeams.runChild(argv, { ...process.env, ...secrets });
 }

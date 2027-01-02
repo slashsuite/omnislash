@@ -52,7 +52,7 @@ function writeAtomic(path: string, contents: string): void {
     try {
       unlinkSync(tmp);
     } catch {
-      // temp may never have been created
+
     }
     throw err;
   }

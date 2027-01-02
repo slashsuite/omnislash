@@ -32,7 +32,7 @@ describe("github-issues pure helpers (221 phase 3)", () => {
   test("parseIssueRef: only the explicit #<n> form → number; bare/other → null", async () => {
     expect(parseIssueRef("#35")).toBe(35);
     expect(parseIssueRef("  #7 ")).toBe(7);
-    expect(parseIssueRef("35")).toBeNull(); // bare number = existing ob/wayfinder path
+    expect(parseIssueRef("35")).toBeNull();
     expect(parseIssueRef("CUE-1234")).toBeNull();
     expect(parseIssueRef("#")).toBeNull();
     expect(parseIssueRef("#35a")).toBeNull();
@@ -86,16 +86,16 @@ describe("ob add --issue (mirror + GitHub issue via injected client)", () => {
       "--json",
     ]);
     expect(r.code).toBe(0);
-    // the issue create got title + body + the composed labels on wayfinder_repo (default)
+
     expect(captured).toHaveLength(1);
     expect(captured[0]!.title).toBe("wire the frobnicator");
     expect(captured[0]!.body).toBe("do the thing");
     expect(captured[0]!.repo).toBe("owner/acme");
     expect(captured[0]!.labels).toEqual(["wayfinder:task", "map:monorepo", "exec:agent"]);
-    // output carries the local id + the issue number/url
+
     const out = JSON.parse(r.out);
     expect(out).toMatchObject({ issue: 42, url: "https://github.com/owner/acme/issues/42" });
-    // the local mirror exists and links to the issue
+
     const db = openDb(dbPath);
     const item = await getItem(db, out.id);
     expect(item).not.toBeNull();
@@ -146,7 +146,7 @@ describe("ob spinoff #<issue> ref resolution (via injected fetch)", () => {
     expect(resolved!.branch).toBe("35-add-issue-support");
     expect(resolved!.head).toContain("GitHub issue #35: Add issue support");
     expect(resolved!.head).toContain("Acceptance: it works.");
-    // a bare / non-# ref is not an issue ref
+
     expect(await resolveIssueRef(db, "154")).toBeNull();
     expect(await resolveIssueRef(db, "CUE-1")).toBeNull();
   });
@@ -183,7 +183,7 @@ describe("ob spinoff #<issue> ref resolution (via injected fetch)", () => {
     expect(r.out).toContain("GitHub issue #7: Doc the thing");
     expect(r.out).toContain("write README");
     expect(r.out).not.toContain("Operating procedure");
-    // dry-run — nothing queued
+
     expect(JSON.parse((await runCli(dbPath, ["spinoff", "list", "--json"])).out)).toHaveLength(0);
   });
 
@@ -196,7 +196,7 @@ describe("ob spinoff #<issue> ref resolution (via injected fetch)", () => {
     const dbPath = freshDbPath();
     const r = await runCli(dbPath, ["spinoff", "queue", "--no-check", "a test fixture", "154", "--repo", fakeRepoDir(), "--json"]);
     expect(r.code).toBe(0);
-    expect(called).toBe(false); // bare number never triggers a GitHub fetch
+    expect(called).toBe(false);
     expect(JSON.parse(r.out)).toMatchObject({ ticket: "154" });
   });
 });

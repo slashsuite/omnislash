@@ -34,8 +34,8 @@ afterEach(() => {
 
 const source = (name: string) => readFileSync(join(import.meta.dir, "../../../ops/deploy/publisher", name), "utf8");
 
-// Replace only the socket connection in a disposable helper. Exercise http.client's
-// real request serialization, header parsing and bounded body reads.
+
+
 const fake = `
 import io, os, stat
 from pathlib import Path

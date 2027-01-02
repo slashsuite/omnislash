@@ -126,7 +126,7 @@ export function expandVisionPairFlags(argv: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
-    // After a bare `--` every token belongs to a wrapped command (`ob lease run <key> -- <command>`).
+
     if (token === "--") {
       out.push(...argv.slice(i));
       break;

@@ -1,17 +1,17 @@
-// ob 1552 — the builder rates its own tier when it hands off.
-//
-// The rating is the one signal only the builder has: it just did the work, so it knows whether a cheaper
-// tier would have done it. It feeds the tier mix (1548) and the bake-off (1551), which is why it is
-// recorded rather than merely printed, and why a REPEAT handoff records its own rating: each attempt is
-// one observation.
-//
-// Pinned here, in the order the ticket asks for it:
-//
-//   * the trail row: `tier-fit: <rating> (ran <tier> on <model>) — <why>`, on the same decisions trail
-//     `--note` writes, with NO migration and no new column;
-//   * the readying note: the architect reads the same line (or an honest "unreported");
-//   * omitted: the handoff still works, and prints a one-line hint that it was omitted;
-//   * bad value: a usage error that stamps nothing.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -111,7 +111,7 @@ describe("the tier-fit goes on the ticket's decisions trail (1552)", () => {
     const line = "tier-fit: lower (ran simple on claude-haiku-5-5) — a flag and a trail row";
     expect(result.tierFit).toBe(line);
     const trail = await decisionsForItem(db, itemId);
-    // Two rows, both the same move: the handoff itself (1515, no note here) and the rating beside it.
+
     expect(trail).toHaveLength(2);
     expect(trail[0]!.note).toBe(line);
     expect(trail[0]!.from).toBe("building");
@@ -128,7 +128,7 @@ describe("the tier-fit goes on the ticket's decisions trail (1552)", () => {
     const result = await markSpinoffReady(db, row, {});
 
     expect(result.tierFit).toBeNull();
-    // The handoff is still a decision (1515); what it does not carry is a rating.
+
     const trail = await decisionsForItem(db, itemId);
     expect(trail.map((d) => d.note)).toEqual([null]);
   });
@@ -177,7 +177,7 @@ describe("the readying note carries the rating (1552)", () => {
   });
 });
 
-// --- the command path ------------------------------------------------------------------
+
 
 function fakeGit(): void {
   restores.push(

@@ -1,27 +1,27 @@
-// ob 352 -- THE SHARED CONTRACT between the API server (phase A, this ticket) and the `ob` client that
-// calls it (phase B, ob 353).
-//
-// Both halves import THIS file. That is the whole point of it: a client and a server that agree only by
-// coincidence is the class of bug this repo keeps paying for, and it is the one bug an HTTP boundary
-// makes invisible -- a field renamed on one side arrives as `undefined` on the other, and `undefined`
-// renders as an empty column rather than as an error.
-//
-// Nothing here has a runtime dependency. Every import is `import type`, so this module erases entirely at
-// build time and can be pulled into either side without dragging bun:sqlite, drizzle or the store in.
-//
-// Design: PURPOSE-BUILT endpoints. Each one is a verb ob already has, taking
-// structured values and returning a typed result. Three shapes were rejected deliberately and must not be
-// drifted back toward:
-//   - generic CRUD over tables (`PATCH /items/:id {status:"done"}`) -- it makes the CLIENT responsible for
-//     what closing an item MEANS: the linked GitHub issue, the event record.
-//   - store-level query/mutate over HTTP -- SQL over the wire, a far wider surface to secure, and it puts
-//     the schema in the client's hands.
-//   - `POST /rpc/<command>` with argv -- remote command execution with a token in front, no typed
-//     contract, and an API nobody can reason about without reading the CLI.
-//
-// ARGUMENT PARSING STAYS IN THE CLI. The API takes values, never argv: `--priority high` is parsed on the
-// laptop into `{ priority: "high" }` and VALIDATED again here, because a server that trusts its client is
-// a server with no contract at all.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { ItemView } from "../output.ts";
 import type { ItemDetail } from "../detail.ts";
 import type { StatusSnapshot } from "../commands/status.ts";
@@ -90,11 +90,11 @@ export const OB_API_PREFIX = "/api/ob";
 /** The header the bearer token travels in. It NEVER travels in a query string or a path (D5). */
 export const OB_API_AUTH_HEADER = "authorization";
 
-// --- the errors a client has to be able to tell apart -------------------------------------------------
-//
-// A code rather than a status alone, because several distinct refusals share a status: a 400 from a bad
-// priority name and a 400 from an illegal state transition want different handling on the client, and
-// string-matching an English message is how that goes wrong.
+
+
+
+
+
 
 const OB_API_ERROR_CODES = [
   /** No token, or the wrong one. The two are DELIBERATELY indistinguishable (D5). */
@@ -137,7 +137,7 @@ export interface ObApiErrorBody {
   };
 }
 
-// --- slow routes (1616) -------------------------------------------------------------------------------
+
 
 /**
  * Routes that legitimately run for minutes: an ingest on the API host (a Gmail backfill, a GitHub sweep) or a
@@ -153,7 +153,7 @@ export function apiTimeoutFor(route: string, baseMs: number): number {
   return (OB_API_SLOW_ROUTES as readonly string[]).includes(path) ? baseMs * SLOW_ROUTE_TIMEOUT_FACTOR : baseMs;
 }
 
-// --- the endpoints ------------------------------------------------------------------------------------
+
 
 export interface ObApiRoute {
   method: "GET" | "POST" | "DELETE";
@@ -197,8 +197,8 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/items/:id/close", family: "items", what: "close it, mirroring onto its linked GitHub issue", scoped: "write" },
   { method: "POST", path: "/items/:id/reopen", family: "items", what: "reopen it, mirroring onto its linked GitHub issue", scoped: "write" },
   { method: "POST", path: "/items/:id/state", family: "items", what: "start / ready / block / unblock / set a state", scoped: "write" },
-  // OB-1762: the native app's item sheet. One call, and the answer is the FRESH detail, so the sheet redraws
-  // without a second round trip (the dashboard's transitionItem / setTodayRank, over HTTP).
+
+
   { method: "POST", path: "/items/:id/transition", family: "items", what: "start / ready / block / unblock / close / reopen, answering the fresh item detail (OB-1762)", scoped: "write" },
   { method: "POST", path: "/items/:id/rank", family: "items", what: "rank into Today (or the next slot; clear: true removes it), answering the fresh item detail (OB-1762)", scoped: "write" },
   { method: "POST", path: "/items/:id/order", family: "items", what: "place it in its project's queue: top, before or after another item; a move across a priority band sets the priority, answering the fresh item detail (OB-2083)", scoped: "write" },
@@ -235,7 +235,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/secrets/remove", family: "secrets", what: "delete one secret" },
   { method: "GET", path: "/creds", family: "creds", what: "the credential inventory: presence, age, last verdict" },
   { method: "POST", path: "/creds/check", family: "creds", what: "run one credential's live check, or every checkable one" },
-  // ob 360: the spinoff QUEUE. Every launch stays on the client; none of these opens a tab.
+
   { method: "GET", path: "/spinoffs", family: "spinoffs", what: "the launch queue's rows (?status=)", scoped: "read" },
   { method: "POST", path: "/spinoffs", family: "spinoffs", what: "enqueue a launch", scoped: "write" },
   { method: "POST", path: "/spinoffs/check", family: "spinoffs", what: "record a measure-twice verdict: both score sheets in, the server computes and records it (OB-1825)", scoped: "write" },
@@ -259,43 +259,43 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/spinoffs/trial", family: "spinoffs", what: "one model-trial operation: start, status, stop, a pair's open/attach/void, record, report (OB-1991)" },
   { method: "POST", path: "/spinoffs/reclaim", family: "spinoffs", what: "take back rows claimed by a drain that never stamped them" },
   { method: "POST", path: "/spinoffs/cleanup-guard", family: "spinoffs", what: "the holds and agent row covering ONE worktree/branch a sweep wants to remove", scoped: "write" },
-  // `ob config` over the API: the config table the SERVER keeps, so a client flips a setting like
-  // `spinoff_engine` without a database path. The client's OWN pointer is not a config key (see the
-  // client handler's `remote_host` refusal).
+
+
+
   { method: "GET", path: "/config", family: "config", what: "the config table (?key= for one key)" },
   { method: "POST", path: "/config", family: "config", what: "set one config value, or unset it with value:null" },
-  // `ob issue` (169 + 389): pairing is DATA and is served. `landed`/`drift` SPLIT like spinoff:
-  // pairing + store facts over the API; git runs on THIS machine. `reconcile` and `add --issue` use
-  // the GitHub credential on the API host, so they are served rather than refused.
+
+
+
   { method: "GET", path: "/issues", family: "issues", what: "the ob item <-> GitHub issue pairs" },
   { method: "POST", path: "/issues/link", family: "issues", what: "pair an existing item with an existing issue" },
   { method: "POST", path: "/issues/unlink", family: "issues", what: "clear whichever reference an item holds (issue or Linear)" },
   { method: "GET", path: "/issues/pairing", family: "issues", what: "store facts landed/drift need: pairs, spinoffs, unlinked ids, tracker repo" },
   { method: "GET", path: "/issues/github", family: "issues", what: "the wayfinder-labelled GitHub issues (credential stays on the host)" },
   { method: "GET", path: "/issues/reconcile", family: "issues", what: "candidate unlinked ob<->issue pairs (?limit=)" },
-  // `ob triage` (375): the cross-architect inbox as DATA. `reject` closes the item SERVER-side (clear +
-  // `done`); the client never closes -- exactly what the local command's `reject` does.
+
+
   { method: "GET", path: "/triage", family: "triage", what: "the triage inbox: items awaiting triage, newest first" },
   { method: "POST", path: "/triage/:id/clear", family: "triage", what: "clear the triage flag, keeping the item open" },
   { method: "POST", path: "/triage/:id/reject", family: "triage", what: "close the item through the same door as /close (validated, on the trail, mirrored, spinoff rows landed); any close clears the flag" },
-  // `ob whatsapp` (366): search/recent are ingested messages in Postgres.
+
   { method: "GET", path: "/whatsapp/search", family: "whatsapp", what: "FTS over ingested WhatsApp messages (?q=&limit=)" },
   { method: "GET", path: "/whatsapp/recent", family: "whatsapp", what: "most-recent ingested WhatsApp messages (?limit=&since=)" },
-  // OB-1809: the rest of `ob whatsapp`. The bridge runs on this host, so these reach it from anywhere. The send's
-  // human gate stays on the caller's terminal, and the route refuses a body without the literal confirm:true.
+
+
   { method: "POST", path: "/whatsapp/send", family: "whatsapp", what: "send through this host's bridge; refused unless the body carries confirm:true, set only after a human confirmed the exact text and recipient (OB-1809)" },
   { method: "POST", path: "/whatsapp/prefs", family: "whatsapp", what: "set one chat's hide/show/ai-off/ai-on/favorite/unfavorite and answer its prefs (OB-1809)" },
   { method: "GET", path: "/whatsapp/prefs/hidden", family: "whatsapp", what: "the hidden chats (OB-1809)" },
   { method: "GET", path: "/whatsapp/prefs/favorites", family: "whatsapp", what: "the favourite chats (OB-1809)" },
-  // `ob gmail` / `ob cal` / `ob agenda` (415): store reads plus sync ON THE HOST using secret `google`.
-  // `ob google auth` (420) is the DESKTOP half: loopback RUNS on THIS machine, persist via POST /secrets.
-  // 1305 adds the HOSTED half: /google/auth + /google/callback are the only BROWSER routes (no bearer --
-  // the one-time `state` is their guard) and persist through the same secret path, so a phone can finish
-  // a re-auth. /google/auth-url mints through the same state store for `ob google auth-url`.
+
+
+
+
+
   { method: "GET", path: "/gmail/search", family: "gmail", what: "FTS over ingested email (?q=&limit=)" },
   { method: "GET", path: "/gmail/list", family: "gmail", what: "most-recent ingested email (?limit=&since=)" },
   { method: "POST", path: "/gmail/sync", family: "gmail", what: "poll Gmail on the API host using secret google" },
-  // 1757: a DRAFT is all an agent can make; sending an existing draft needs `confirm: true` (a human's --confirm).
+
   { method: "GET", path: "/gmail/messages/:id", family: "gmail", what: "read one Gmail message: headers, text body, attachment list (1680)" },
   { method: "GET", path: "/gmail/messages/:id/attachments", family: "gmail", what: "a message's attachments with bytes (?name= for one) (1680)" },
   { method: "POST", path: "/gmail/drafts", family: "gmail", what: "create a Gmail DRAFT, optionally with attachments and a Send-as `from` (never sends)" },
@@ -309,15 +309,15 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/google/auth", family: "google", what: "302 to Google consent for a state minted by auth-url (browser; the state is the guard)" },
   { method: "GET", path: "/google/callback", family: "google", what: "verify+burn state, exchange the code, store secret google (browser)" },
   { method: "POST", path: "/google/auth-url", family: "google", what: "mint a state and return the authorize URL (`ob google auth-url`)" },
-  // 416: already Postgres-servable. Purpose-built endpoints, not POST /rpc.
+
   { method: "GET", path: "/projects", family: "projects", what: "the project table", scoped: "read" },
   { method: "POST", path: "/projects", family: "projects", what: "register a project (refuses a name that exists with a different kind/remote)" },
   { method: "POST", path: "/projects/:name/edit", family: "projects", what: "change a project's remote and/or kind" },
   { method: "DELETE", path: "/projects/:name", family: "projects", what: "remove a project row (?force=true past open items)" },
-  // A shared project's secrets. The secret's NAME goes in a POST body, never the URL (the 357 rule); `:p`
-  // is the only parameter. A token reaches them with the `env` family plus the project; outside its projects
-  // the answer is the unknown-project 404. The read is a POST, so it is marked `write`: the gate admits only a
-  // GET on a `read` route (the `/spinoffs/serving` precedent). It still writes nothing but its audit event.
+
+
+
+
   { method: "GET", path: "/projects/:p/secrets", family: "env", what: "a project's secret NAMES, current versions and who wrote them -- never a value", scoped: "read" },
   { method: "POST", path: "/projects/:p/secrets/read", family: "env", what: "decrypt one project secret (current, or a version retired under 24h ago); audited", scoped: "write" },
   { method: "POST", path: "/projects/:p/secrets/set", family: "env", what: "store a NEW project secret as version 1 (an existing name is 409: rotate it)", scoped: "write" },
@@ -398,36 +398,36 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/standup/set", family: "standup", what: "save edited standup markdown" },
   { method: "POST", path: "/standup/posted", family: "standup", what: "mark today's standup posted and advance the cursor" },
   { method: "GET", path: "/slack/unread", family: "slack", what: "most-recent ingested Slack messages (?limit=). No poll." },
-  // 456: remaining DATA commands.
+
   { method: "GET", path: "/people", family: "people", what: "the person registry" },
   { method: "POST", path: "/people", family: "people", what: "register a person" },
   { method: "GET", path: "/people/show", family: "people", what: "one person by id, handle, or name (?q=&reveal=)" },
   { method: "POST", path: "/people/set", family: "people", what: "update a person's fields" },
   { method: "POST", path: "/people/rm", family: "people", what: "delete a person by id" },
   { method: "GET", path: "/whois", family: "whois", what: "resolve a handle to a person (?handle=)" },
-  // OB-1808: `db`, `backup` and `cert` run ON the API host, as a job a client polls, because they
-  // shell out for minutes and must not hold a request open. The client names a kind, never an argv.
+
+
   { method: "POST", path: "/host-jobs", family: "host-jobs", what: "start a host job, or return the identical one already running (OB-1808)" },
   { method: "GET", path: "/host-jobs", family: "host-jobs", what: "recent host jobs, newest first, without output (OB-1808)" },
   { method: "GET", path: "/host-jobs/:id", family: "host-jobs", what: "one host job: status, exit code and, once finished, its scrubbed output (OB-1808)" },
   { method: "GET", path: "/host-jobs/:id/files", family: "host-jobs", what: "tar.gz of the tree a succeeded host job wrote; 409 while it runs, 404 when it has none" },
   { method: "GET", path: "/db/snapshots/:name", family: "db", what: "download one snapshot from the host's rotated history (OB-1808)" },
-  // OB-2271: `ob tournament`, persona tournaments. ob validates and stores; it never decides a winner.
+
   { method: "GET", path: "/tournaments", family: "tournaments", what: "every tournament with its candidate and match counts (?repo=; OB-2271)" },
   { method: "POST", path: "/tournaments", family: "tournaments", what: "start a tournament: subject, repo, criteria, ref (OB-2271)" },
   { method: "GET", path: "/tournaments/:id", family: "tournaments", what: "one tournament with its candidates, matches and calls, finalists and pick (OB-2271)" },
   { method: "POST", path: "/tournaments/:id/candidates", family: "tournaments", what: "register a candidate or update its label, images, revises (OB-2271)" },
   { method: "POST", path: "/tournaments/:id/matches", family: "tournaments", what: "record a match file (the parsed JSON); replace=true overwrites one by name (OB-2271)" },
   { method: "POST", path: "/tournaments/:id/pick", family: "tournaments", what: "record the owner's pick of a candidate (OB-2271)" },
-  // OB-2276: GitHub webhooks, `ob ci main` and `ob github hooks`. The webhook carries no bearer token: GitHub's
-  // X-Hub-Signature-256 over the body, keyed on the github-webhook-secret secret, is its guard.
+
+
   { method: "POST", path: "/github/webhook", family: "github", what: "GitHub's webhook receiver: no bearer, X-Hub-Signature-256 required; 202, 200 for ping or a redelivery (OB-2276)" },
   { method: "GET", path: "/ci/main", family: "ci", what: "each project's latest completed push run on main per workflow (?project=; OB-2276)" },
   { method: "POST", path: "/ci/main/notify", family: "ci", what: "the catch-up: tell each red run on main the receiver missed, and each recovery (OB-2276)" },
   { method: "GET", path: "/github/hooks", family: "github", what: "per project, whether its webhook to the receiver exists and is right; changes nothing (OB-2276)" },
   { method: "POST", path: "/github/hooks", family: "github", what: "create or fix each project's webhook to the receiver (OB-2276)" },
-  // OB-2097: `ob overnight`, the overnight decision log. A night is a run doc per project per date, a decision a
-  // `decision` item; the project is resolved on the caller's machine and always sent.
+
+
   { method: "POST", path: "/overnight/start", family: "overnight", what: "create the night's run doc from the template, or return the existing one (OB-2097)" },
   { method: "POST", path: "/overnight/decide", family: "overnight", what: "record a decision with what, why, doubt, undo; --night joins it to a run (OB-2097)" },
   { method: "POST", path: "/overnight/summary", family: "overnight", what: "append a bullet to one section of a night's summary (OB-2097)" },
@@ -436,7 +436,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/overnight/backfill", family: "overnight", what: "set each imported wayfinder decision's decided_at to its night; dry_run only reports (OS-216)" },
   { method: "POST", path: "/review-misses", family: "review-misses", what: "record a review-miss class" },
   { method: "GET", path: "/review-misses/top", family: "review-misses", what: "ranked review-miss classes (?scope=&limit=)" },
-  // OS-310: scheduled jobs (`ob schedule`). Admin only: a job runs a prompt or a shell command later.
+
   { method: "GET", path: "/schedules", family: "schedules", what: "the enabled scheduled jobs by name (?all=true includes paused ones; OS-310)" },
   { method: "POST", path: "/schedules", family: "schedules", what: "create a scheduled job; next_run_at is computed, and an invalid schedule is a 400 that writes nothing" },
   { method: "GET", path: "/schedules/:ref", family: "schedules", what: "one scheduled job by name or id, with its newest runs (?runs=)" },
@@ -445,13 +445,13 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "DELETE", path: "/schedules/:ref", family: "schedules", what: "delete a scheduled job and its runs" },
   { method: "POST", path: "/schedules/tick", family: "schedules", what: "claim the due jobs for {host, now?, night_locked?}: role jobs are enqueued into role_inbox, command jobs for the host returned to run; the server runs nothing (OS-311)" },
   { method: "POST", path: "/schedules/runs/:runId/finish", family: "schedules", what: "record how a claimed command run ended: {status: succeeded|failed, exit_code, output_tail} (OS-311)" },
-  // The good-night lock (`ob night`). Every client reads it, a builder's scoped token included; only the admin token
-  // starts or ends it. The client computes `until` in its own timezone, so the server never parses a wall time.
+
+
   { method: "GET", path: "/night", family: "night", what: "the good-night lock: {lock, recorded}; lock is null when there is none, it ended early or its end is past", scoped: "read" },
   { method: "POST", path: "/night/start", family: "night", what: "start the good-night lock until {until} (ISO) from {host}, or move one that is on later; an earlier end is a 409" },
   { method: "POST", path: "/night/end", family: "night", what: "end the good-night lock early: {why, project} goes on the project's Decisions trail; no why while it is on is a 409" },
-  // Machine holds for flake work (`ob flake`). Every client reads them, a builder's scoped token included, so a
-  // dispatch, a claim and a launch prompt see them; only the admin token holds or lifts.
+
+
   { method: "GET", path: "/flake/holds", family: "flake", what: "the machines held for flake work: {holds}", scoped: "read" },
   { method: "POST", path: "/flake/hold", family: "flake", what: "hold {machine} for flake work for {reason}, with {aliases} and {by}; replaces the hold on the same machine" },
   { method: "POST", path: "/flake/lift", family: "flake", what: "lift the flake hold on {machine}: {lifted, hold_was}" },
@@ -462,7 +462,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/test-users", family: "test-users", what: "register a test user and store its secret (host keychain)" },
   { method: "GET", path: "/test-users/show", family: "test-users", what: "one test user (?label=)" },
   { method: "POST", path: "/test-users/check", family: "test-users", what: "existence-check a test-user secret" },
-  // OB-1765 (OB-1760 phase 0d): the native WhatsApp screen's reads. Read-only; sends stay confirm-gated and local.
+
   { method: "GET", path: "/whatsapp/status", family: "whatsapp", what: "the current WhatsApp Status tray, or a history page when ?before= is set (?limit=&before=&sender=; OB-1765)" },
   { method: "GET", path: "/whatsapp/chats", family: "whatsapp", what: "the chat list: the latest message per chat, newest first (?limit=&hidden=; OB-1765)" },
   { method: "GET", path: "/whatsapp/thread", family: "whatsapp", what: "one chat's thread page, oldest to newest, paging upward with ?before= (?chat_jid=&limit=&before=)" },
@@ -543,19 +543,19 @@ export function describeRoutes(): string[] {
  * is not the place to ask, so a future client cannot quietly acquire a second way to run them.
  */
 export const OB_API_LOCAL_ONLY: Readonly<Record<string, string>> = {
-  // ob 360: `spinoff` is SPLIT, not local. Its queue (rows, the ticket, the leases) is data and is served
-  // under /spinoffs; the worktree and the agent spawn stay on the machine in front of the human. It is NOT
-  // listed here any more precisely because the previous classification sent people to this host, which
-  // holds neither the checkouts nor the launcher -- the one machine that cannot do the job.
+
+
+
+
   daemon: "writes this machine's launchd plists",
   web: "starts the dashboard on the API host",
-  // 456: person/whois/…/sync are DATA and ARE served.
+
   vision: "mlx-vlm compare of local screenshot files on THIS machine (468; nothing leaves the machine)",
-  // 1102/1120: `t3` is SPLIT, like `spinoff`. `doctor`/`login` drive THIS machine's T3 Code server and
-  // its own MCP credential file (~/.omnislash/t3-mcp-credential.json), which a remote API host has neither
-  // of, so they RUN here -- but a team role's idempotency is an agent-registry row (`architect-<team>` and the
-  // rest carry the thread id) plus the team itself, which are tracker DATA, so its database half goes over the API. Not listed here any more for the
-  // same reason `spinoff` is not: the classification is per-half, and the handler owns both.
+
+
+
+
+
   models: "the models file is local to the machine that launches (~/.config/ob/models.jsonc, OB-1969); nothing reads it over the API",
   "api-token": "writes the scoped API tokens file on THIS machine (~/.ob_api_tokens.json, OS-178); a token is never sent over HTTP",
   skills: "reads and repoints the skill links in ~/.claude/skills on THIS machine (OS-182)",
@@ -564,7 +564,7 @@ export const OB_API_LOCAL_ONLY: Readonly<Record<string, string>> = {
   "project-move": "reads and writes the database of the server it runs on, to move whole projects to another server",
 };
 
-// --- /config ------------------------------------------------------------------------------------------
+
 
 interface ConfigEntry {
   key: string;
@@ -586,16 +586,16 @@ export interface ConfigSetResponse {
   value: string | null;
 }
 
-// --- /issues ------------------------------------------------------------------------------------------
-//
-// ob 169 + 389: the DATA half of `ob issue` (list/link/unlink/reconcile) plus the pairing snapshot
-// landed/drift consume. `landed` and `drift` read THIS machine's git checkout (D3) and RUN here; they
-// take pairing + spinoff facts from the API rather than refusing and sending the caller to the host
-// (the 360-class bug: the host has the wrong checkout). `reconcile` and `ob add --issue` use the
-// GitHub credential on the API host, so they are served.
-//
-// The repo is resolved SERVER-side, exactly as the local command does: a bare `#<n>` has no repo, so the
-// server defaults it to `wayfinder_repo`; only a full URL carries its own `owner/name` across the wire.
+
+
+
+
+
+
+
+
+
+
 
 interface IssueLinkView {
   /** The ob item id. */
@@ -742,12 +742,12 @@ export interface FocusResponse {
   cleared?: boolean | undefined;
 }
 
-// --- /triage ------------------------------------------------------------------------------------------
-//
-// ob 375: `ob triage`'s DATA half. The inbox listing carries exactly what the local command renders --
-// id, title, origin repo and a body SNIPPET (the same ≤57-char truncation `ob triage` prints), so the
-// client renders the response verbatim with no further reshaping. `reject` CLOSES the item server-side:
-// the client never issues a close, because the endpoint does the whole job (clear + `done`) in one call.
+
+
+
+
+
+
 
 interface TriageItemView {
   id: string;
@@ -771,7 +771,7 @@ export interface TriageActionResponse {
   status: string;
 }
 
-// --- GET /next ----------------------------------------------------------------------------------------
+
 
 export interface NextResponse {
   /** Open items in worklist order: today-rank first, then effective priority, kind, queue rank (OB-2083), recency. `?project=` narrows it to one project's queue. */
@@ -782,7 +782,7 @@ export interface NextResponse {
   focus_project: string | null;
 }
 
-// --- GET /items ---------------------------------------------------------------------------------------
+
 
 type ItemsSort = "priority" | "created" | "updated";
 
@@ -812,7 +812,7 @@ export interface ItemsResponse {
   focus_project: string | null;
 }
 
-// --- POST /items --------------------------------------------------------------------------------------
+
 
 export interface CreateItemRequest {
   type: string;
@@ -840,18 +840,18 @@ export interface CreateItemResponse {
   issue?: { number: number; url: string } | null | undefined;
 }
 
-// --- GET /items/:id -----------------------------------------------------------------------------------
+
 
 export interface ItemResponse {
   item: ItemDetail;
 }
 
-// --- POST /items/:id/close, POST /items/:id/reopen ----------------------------------------------------
-//
-// Two endpoints rather than a `state` with a magic value, because closing and reopening are the two moves
-// that touch the OTHER tracker (#77). `state` cannot do them: a client that could reach `done` through
-// the generic verb would have a second, undocumented door to the half-close #77 exists to shut, so the
-// generic verb REFUSES `done` by name and points here.
+
+
+
+
+
+
 
 export type TriageRejectRequest = Pick<TrackerMoveRequest, "owner_yes" | "note" | "actor">;
 
@@ -898,7 +898,7 @@ export interface TrackerMoveResponse {
   issue_error: string | null;
 }
 
-// --- POST /items/:id/state ----------------------------------------------------------------------------
+
 
 export const OB_API_STATE_ACTIONS = ["start", "ready", "block", "unblock", "set"] as const;
 export type ObApiStateAction = (typeof OB_API_STATE_ACTIONS)[number];
@@ -926,7 +926,7 @@ export interface StateResponse {
   tracker?: TrackerMoveResponse | undefined;
 }
 
-// --- POST /items/:id/notes ----------------------------------------------------------------------------
+
 
 export interface NoteRequest {
   text: string;
@@ -940,7 +940,7 @@ export interface NoteResponse {
   body: string | null;
 }
 
-// --- GET /tags (OS-216) -------------------------------------------------------------------------------
+
 
 export type ReleaseShowResponse = Awaited<ReturnType<typeof import("../release-show.ts").showRelease>>;
 export type PackageSnapshotsResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").listSnapshots>>;
@@ -955,7 +955,7 @@ export interface TagCountsResponse {
   tags: Array<{ tag: string; count: number }>;
 }
 
-// --- POST /items/:id/tags -----------------------------------------------------------------------------
+
 
 export interface TagsRequest {
   add?: string[] | undefined;
@@ -970,11 +970,11 @@ export interface TagsResponse {
   tags: string[];
 }
 
-// --- GET /snapshot, POST /items/:id/transition, POST /items/:id/rank (OB-1762) --------------------------
-//
-// The native app (OB-1760) cannot call the dashboard's TanStack server fns, so what its Today screen and
-// item sheet need is served here. Same cores the server fns call (snapshotFrom, the workflow cores, the
-// alert engine); nothing re-implemented.
+
+
+
+
+
 
 export interface SnapshotResponse {
   snapshot: Snapshot;
@@ -1035,7 +1035,7 @@ export interface RankRequest {
   clear?: boolean | undefined;
 }
 
-// --- GET /search --------------------------------------------------------------------------------------
+
 
 export interface SearchResponse {
   query: string;
@@ -1043,13 +1043,13 @@ export interface SearchResponse {
   focus_project: string | null;
 }
 
-// --- GET /status --------------------------------------------------------------------------------------
+
 
 export interface StatusResponse {
   status: StatusSnapshot;
 }
 
-// --- GET /agents, POST /agents ------------------------------------------------------------------------
+
 
 export interface AgentsResponse {
   agents: AgentStatusRow[];
@@ -1100,15 +1100,15 @@ export interface AgentResponse {
   lost_leases?: Array<{ resource: string; holder: string; since: string | null }> | undefined;
 }
 
-// --- GET /agents/active -------------------------------------------------------------------------------
-//
-// "Should this Mac stay awake?" (098). StayAwake asks it on a timer, so it is the one agent read with a
-// caller that is not a human, and a client that could not answer it would let the machine sleep on a
-// live build. Its own endpoint rather than a flag on `GET /agents`, because it is a COUNT over a window
-// rather than a listing, and returning the whole registry to derive a boolean is the shape that makes a
-// 2-second poller expensive.
 
-// --- POST /agents/reset (437) -------------------------------------------------------------------------
+
+
+
+
+
+
+
+
 
 export interface AgentsResetRequest {
   /** Preview only. Lists every agent id and lease resource that would go; writes nothing. */
@@ -1139,7 +1139,7 @@ export interface AgentActiveResponse {
   within_min: number;
 }
 
-// --- leases -------------------------------------------------------------------------------------------
+
 
 export interface LeasesResponse {
   leases: LeaseStatusRow[];
@@ -1181,41 +1181,41 @@ export interface ReleaseLeaseResponse {
   recorded?: RecordedHold | null | undefined;
 }
 
-// --- secrets ------------------------------------------------------------------------------------------
-//
-// ob 357. This is the one endpoint family where a SECRET VALUE crosses the wire, which it never did
-// before: `ob secret get` decrypted on the machine that held the master key and printed to that machine's
-// stdout. The owner weighed the trade and asked for it, because a laptop off the LAN could not
-// read a token it owns, and that blocked real work. What makes it acceptable is stacked, not singular:
-// TLS to Cloudflare, an Access service-token policy in front of the tunnel, the API's own bearer token,
-// and -- the part that does not move -- DECRYPTION STAYS SERVER-SIDE against the master key on the API host.
-// The client receives plaintext; it never receives the key, the ciphertext, the iv or the auth tag.
-//
-// WHY THE READ IS A POST AND NOT `GET /secrets/:name`. The secret name never goes in the URL, because
-// a URL can be logged.
-//
-// The value is in neither shape's URL, so that is not the question. The question is the NAME, and a name
-// is not nothing: `linear`, `ha`, `cloudflare` is an inventory of what is worth stealing and of when each
-// one was last reached for. A path lands in Cloudflare's access logs, in the tunnel's logs, in any proxy
-// between, and in whatever the host process logs about its own requests -- none of which is under this
-// repo's control, and all of which outlive the request. A POST body lands in none of them.
-//
-// Three more reasons it is worth breaking the `/items/:id` symmetry for:
-//   - a GET is semantically cacheable and retryable. `cache-control: no-store` is set, but that is a
-//     request to every intermediary rather than a guarantee from any of them, and a POST needs no such
-//     request to be uncacheable.
-//   - it makes ONE invariant checkable instead of a per-endpoint judgement: NOTHING about a secret --
-//     name or value -- ever appears in a URL. api-secrets-357.test.ts asserts exactly that over every
-//     request the client makes, which is an assertion a `GET /secrets/:name` design could not carry.
-//   - it removes the percent-encoding path from the read entirely (the ob 352 `decodeURIComponent` bug),
-//     because there is no encoded segment to decode.
-//
-// The cost is that this is not RESTful, and that cost is already accepted: D1 chose purpose-built verbs
-// over CRUD everywhere else in this API too.
-//
-// `secret import` is deliberately NOT served. It copies the token FILES on the machine it runs on into the
-// store; served, it would import the SERVER's files while the caller meant their laptop's, and silently do
-// something other than what was asked. The client refuses it by name.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 interface SecretListEntry {
   name: string;
@@ -1258,11 +1258,11 @@ export interface RemoveSecretResponse {
   removed: boolean;
 }
 
-// --- project secrets ---------------------------------------------------------------------------------
-//
-// A shared project's secrets, separate from the owner's personal store above: their own table, their own
-// routes under /projects/:p/secrets, reached by the `env` family. The same rule holds: a NAME travels only
-// in a POST body, and only `ProjectSecretReadResponse.value` ever carries a plaintext.
+
+
+
+
+
 
 interface ProjectSecretListEntry {
   name: string;
@@ -1305,16 +1305,16 @@ export interface ProjectSecretRemoveResponse {
   removed: number;
 }
 
-// --- creds --------------------------------------------------------------------------------------------
-//
-// ob 357. The credential inventory (219) and its live checks, which answer "is the thing there and did it
-// work" without ever carrying the thing. Presence is read on the API HOST and that is the right machine:
-// the store, the master key and the token files all live there, so a laptop asking its own filesystem
-// would be answering about the wrong computer.
-//
-// `POST /creds/check` is the one endpoint in this API that deliberately makes an outbound call, and only
-// because a person typed `ob creds check`. It records a boolean and a sentence; `redactDetail` already
-// scrubs any value a provider echoed back before that sentence is stored.
+
+
+
+
+
+
+
+
+
+
 
 export interface CredsResponse {
   credentials: CredentialStatus[];
@@ -1330,30 +1330,30 @@ export interface CredsCheckResponse {
   checks: CredentialCheckRow[];
 }
 
-// --- the spinoff queue (360) --------------------------------------------------------------------------
-//
-// `ob spinoff` is the same HYBRID split ob 352/353 made for commands like `secret`, applied one command
-// over: the DATA half is served, the LAUNCH half is not. The queue reads and writes, the ticket and the
-// leases are rows in Postgres and go over HTTP; the worktree and the agent spawn are about the machine in
-// front of the human and stay there. A spinoff from the office therefore needs the laptop PLUS the API,
-// which is exactly what the owner has -- whereas the old refusal sent him to the API host, which has neither
-// his checkouts nor a launcher.
-//
-// TWO PROPERTIES OF THE DRAIN SURVIVE THE SPLIT AND ARE THE REASON IT IS SHAPED THIS WAY:
-//
-//   ob 308's race fix. The claim is ONE conditional `UPDATE ... WHERE status='pending' RETURNING *`, and it
-//   still runs in ONE place -- inside `POST /spinoffs/claim`, against the authoritative database, through
-//   the same `claimSpinoffRow` the local drain calls. Two drains that both ask get one row between them,
-//   because the exclusion is decided by the database and not by the client. Nothing here reads-then-writes.
-//
-//   ob 191's split. The claim goes FIRST (it is the exclusion), the launch happens on the client in
-//   between, and the stamp records what the launch did. The endpoints ARE those steps, so the partial
-//   failure contract is unchanged: a launch that happened and a stamp that did not is reported with the
-//   command that finishes the job, and the claim lease lapses so `reclaim` re-queues the row.
-//
-// NO ID TRAVELS IN A URL. A spinoff id, a holder and a branch go in POST bodies, following ob 357's rule
-// and the reasoning behind it: a path lands in Cloudflare's logs, in the tunnel's, in any proxy between and
-// in whatever the host logs about its own requests, and none of those are under this repo's control.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Everything the LAUNCH half needs from the database, as VALUES (`SpinoffLaunchConfig` on the wire). */
 export interface SpinoffConfig {
@@ -1828,13 +1828,13 @@ export interface CleanupGuardResponse {
   agent: boolean;
 }
 
-// --- /whatsapp (366) ----------------------------------------------------------------------------------
-//
-// `ob whatsapp` is SPLIT the same way `secret` and `spinoff` are. search/recent are ingested
-// messages already in Postgres (337/324), so they are served. sync reads THIS machine's bridge
-// messages.db; send has a HITL confirm and only makes sense next to the bridge; bridge/bio/prefs
-// are this machine too. The client refuses those by name, and the refusal names THIS machine --
-// not "run it on the API host", which has no bridge.
+
+
+
+
+
+
+
 
 export interface WhatsappSearchQuery {
   q: string;
@@ -1852,8 +1852,8 @@ interface WhatsappHitsResponse {
 
 export type WhatsappSearchResponse = WhatsappHitsResponse;
 
-// OB-1765: the native WhatsApp screen. Same cores the sidecar's /api/whatsapp/status and the dashboard snapshot
-// call, the shapes unchanged. Read-only: a send is never reachable from here.
+
+
 export type { StatusPage as WhatsappStatusResponse };
 export const WHATSAPP_CHATS_CAP = 200;
 export const WHATSAPP_CHATS_DEFAULT = 50;
@@ -1891,7 +1891,7 @@ export interface WhatsappTranscribeRequest {
 export type WhatsappTranscribeResponse = { ok: true; transcript: string } | { ok: false; reason: string };
 export type WhatsappRecentResponse = WhatsappHitsResponse;
 
-// --- the rest of `ob whatsapp` (OB-1809) ----------------------------------------------------------------
+
 
 interface WhatsappSendFile {
   /** A base name only: the server writes it into a private temp directory, and the allow-list reads its extension. */
@@ -1937,17 +1937,17 @@ export interface WhatsappPrefChatsResponse {
   chats: string[];
 }
 
-// --- /gmail + /cal (415) ------------------------------------------------------------------------------
-//
-// `ob gmail` / `ob cal` / `ob agenda` are DATA, as `ob whatsapp` is.
-// search/list/agenda read email_message / calendar_event in Postgres. sync runs ON THE API HOST
-// against secret `google` (or the host's token file), so a laptop never needs `~/.google_token`.
-// `ob google auth` (420) is the DESKTOP half: loopback RUNS on THIS machine; persist via POST /secrets.
-// 1305 adds the HOSTED half (see the /google types below): browser routes guarded by a one-time state.
 
-// An `account` (query `?account=`, or the sync body) names one Google account: `personal` (secret google)
-// or a `google-account-<name>` secret. Omitted, reads cover every account and sync runs them all; the
-// draft routes refuse (400) without it, and read/attachment take the stored row's account.
+
+
+
+
+
+
+
+
+
+
 export interface GmailSearchQuery {
   q: string;
   limit?: number | undefined;
@@ -1985,8 +1985,8 @@ export interface GmailSyncResponse {
   accounts: GmailAccountSyncResult[];
 }
 
-// 1757: drafts. `POST /gmail/drafts/:id/send` refuses (400) unless the body is `{ "confirm": true, "hash": "<hex>" }`;
-// OB-1910: the host re-reads the draft and sends only while it still hashes to `hash`.
+
+
 export type GmailDraftCreateRequest = GmailDraftRequest;
 export type GmailDraftResponse = GmailDraftPreview;
 export interface GmailSendDraftRequest {
@@ -1994,15 +1994,15 @@ export interface GmailSendDraftRequest {
   hash: string;
 }
 export type GmailSendDraftResponse = GmailSendDraftResult;
-// OB-1750: `GET /gmail/drafts` lists, `POST /gmail/drafts/:id/edit` edits in place (an absent field is kept, a
-// present `attachments` replaces the files, `cc: ""` clears Cc), `DELETE /gmail/drafts/:id?confirm=true` removes it.
+
+
 export interface GmailDraftListResponse {
   drafts: GmailDraftPreview[];
 }
 export type GmailDraftEditRequest = GmailDraftEdit;
 export type GmailDraftDeleteResponse = GmailDeleteDraftResult;
 
-// 1680: read a message and fetch its attachments. Read-only; the CLI writes any file on its own machine.
+
 export type GmailMessageResponse = GmailMessageRead;
 export type GmailAttachmentsResponse = GmailAttachmentsResult;
 
@@ -2022,13 +2022,13 @@ export interface AgendaResponse {
   events: AgendaRow[];
 }
 
-// --- /google (1305) -----------------------------------------------------------------------------------
-//
-// The HOSTED OAuth half. `GET /google/auth` and `GET /google/callback` are the API's ONLY unauthenticated
-// routes (a browser cannot send a bearer token), so they are guarded by a one-time `state` instead; the
-// MINT stays on `POST /google/auth-url` (authenticated), because an unauthenticated mint would let anyone
-// who can reach this host start a flow and replace the stored token with their own Google account. The
-// callback persists through the same secret path the loopback flow uses.
+
+
+
+
+
+
+
 
 export interface GoogleAuthUrlRequest {
   /** The account the token is stored for (default personal); the server keeps it in the minted state. */
@@ -2040,7 +2040,7 @@ export interface GoogleAuthUrlResponse {
   url: string;
 }
 
-// --- 416: already-servable commands over purpose-built endpoints --------------------------------------
+
 
 export interface ProjectsResponse {
   projects: Project[];
@@ -2095,7 +2095,7 @@ export interface ProjectRemoveResponse {
   project: Project;
 }
 
-// --- OB-2255: teams (`ob t3 team`) ---------------------------------------------------------------------
+
 
 export interface TeamsResponse {
   teams: TeamView[];
@@ -2151,7 +2151,7 @@ export interface TeamLeaveResponse {
   left: Array<{ project: string; team: string | null }>;
 }
 
-// Role runs: one run per team role (`ob role`).
+
 
 /**
  * The level of the rules a client uses to open, judge and end a role run. The server refuses a role-run write from a
@@ -2183,7 +2183,7 @@ export interface RoleRunUpdateRequest {
   role_client?: number | undefined;
 }
 
-// `ob role tick`'s findings (OS-67), read on the server where the store is.
+
 export type DependencyReleaseResponse = import("../pending-dependency-release.ts").ReleaseResult;
 export type StaleBuilderRequest = Pick<TickFinding, "ref" | "stamp">;
 export interface StaleBuilderResponse {
@@ -2194,7 +2194,7 @@ export interface RoleTickResponse {
   findings: TickFinding[];
 }
 
-// A role's start brief and successor note (`ob role brief`, `ob role note`, OS-55).
+
 export interface RoleBriefResponse {
   facts: RoleBriefStoreFacts;
 }
@@ -2204,7 +2204,7 @@ export interface RoleNoteRequest {
   body: string;
 }
 
-// A role's planned next steps (`ob role next`).
+
 export interface RoleActivityResponse {
   revision: number;
   idleRevision: number | null;
@@ -2252,7 +2252,7 @@ export interface RoleRunsResponse {
   runs: RoleRun[];
 }
 
-// A team role's inbox (`ob send`, `ob inbox`).
+
 export interface RoleMessageRequest {
   role: string;
   from: string;
@@ -2278,7 +2278,7 @@ export interface RoleMessagesReadRequest {
   by: string;
 }
 
-// OS-310: scheduled jobs (`ob schedule`).
+
 export type ScheduleCreateRequest = ScheduledJobInput;
 export type ScheduleUpdateRequest = ScheduledJobPatch;
 
@@ -2304,7 +2304,7 @@ export interface ScheduleTickRequest {
 
 export type ScheduleTickResponse = ScheduleTickResult;
 
-// --- /night (the good-night lock) ---------------------------------------------------------------------------
+
 
 export type NightResponse = NightRead;
 export interface NightStartRequest {
@@ -2319,7 +2319,7 @@ export interface NightEndRequest {
 }
 export type NightEndResponse = NightEndResult;
 
-// --- /flake (machine holds for flake work) -------------------------------------------------------------------
+
 
 export interface FlakeHoldsResponse {
   holds: FlakeHold[];
@@ -2374,7 +2374,7 @@ export interface LogCreateResponse {
   entry: JournalEntry;
 }
 
-// 1121: /report and /metrics are gone with the measurement layer, and /audit with it.
+
 
 export interface JobsResponse {
   jobs: JobHealth[];
@@ -2382,7 +2382,7 @@ export interface JobsResponse {
   scheduled?: ScheduledJobHealth[];
 }
 
-// 582: one row per deploy target (live omnislash-web on the API host, the 581 test/dev instance, ...).
+
 interface DeployRow {
   target: string;
   host: string;
@@ -2476,7 +2476,7 @@ export interface AlertAckResponse {
   alerts: Alert[];
 }
 
-// --- /docs (OB-2004) ---------------------------------------------------------------------------------
+
 
 interface DocListRow {
   id: string;
@@ -2635,7 +2635,7 @@ export interface SlackUnreadResponse {
   messages: SlackMessageRow[];
 }
 
-// --- GET /health --------------------------------------------------------------------------------------
+
 
 export interface HealthResponse {
   ok: true;
@@ -2643,7 +2643,7 @@ export interface HealthResponse {
   store: string;
 }
 
-// --- 456: remaining DATA commands --------------------------------------------------------------------
+
 
 export interface PeopleResponse {
   people: PersonRow[];
@@ -2761,7 +2761,7 @@ export interface SyncResponse {
   github?: { prs: number; events: number } | undefined;
 }
 
-// --- /ci/main, /github/hooks (OB-2276) -----------------------------------------------------------------------
+
 
 export interface CiMainResponse {
   reports: CiMainReport[];
@@ -2775,9 +2775,9 @@ export interface GithubHooksResponse {
   dry_run: boolean;
 }
 
-// --- /tournaments/* (OB-2271) ---------------------------------------------------------------------------
-//
-// The rows are the core's own shapes (tournament.ts), so the client prints them with the same functions.
+
+
+
 
 export interface TournamentListResponse {
   tournaments: TournamentListRow[];
@@ -2816,9 +2816,9 @@ export interface TournamentPickRequest {
   note?: string | null | undefined;
 }
 
-// --- /overnight/* (OB-2097) -------------------------------------------------------------------------------
-//
-// The core's own shapes (overnight.ts), so the client renders them with the same functions the local command does.
+
+
+
 
 export interface OvernightStartRequest {
   project: string;
@@ -2870,7 +2870,7 @@ export interface OvernightBackfillResponse {
   rows: BackfillRow[];
 }
 
-// --- OB-1808: commands the API host runs as a job ---------------------------------------------------------
+
 
 /** A closed set. The server builds the child's argv from this, never from a string a caller sent. */
 export type HostJobKind =

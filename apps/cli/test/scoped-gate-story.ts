@@ -13,7 +13,7 @@ import { setCompanyRole } from "../src/staff.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 import { at, ceo, initiative, key } from "./staff-story.ts";
 
-// The same four the Scoping page marks; the other checks show their real gaps on both pages.
+
 const UNRECORDED = ["check-7", "check-8", "check-10", "recheck"];
 const ORDER = ["check-1", "check-2", "check-3", "check-4", "check-5", "check-6", "check-7", "check-8", "check-9", "check-10", "overlap", "recheck", "cost"];
 

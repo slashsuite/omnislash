@@ -1,5 +1,5 @@
-// Rows for the merged-read tests: two queues, two status snapshots and two sets of in-flight rows and leases, one
-// per server, each telling which server it came from.
+
+
 import { nextItem, type TwoServers } from "./two-servers.ts";
 
 function spinoff(id: number, ticket: string, status: string, user: string, thread: string): Record<string, unknown> {

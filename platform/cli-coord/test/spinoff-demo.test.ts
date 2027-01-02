@@ -1,6 +1,6 @@
-// The demo spinoff kind: a ticket tagged `demo` runs a pinned copy of a repo, one per ticket, and only
-// `ob spinoff demo-done` ends it. In-process against fresh SQLite databases and a fake T3. The git half runs for real
-// in temp repos (a bare origin and a clone), so the pin, the worktree and the branch are what git says.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +31,7 @@ afterEach(() => {
 
 const DEMO_BODY = "Why: the owner shows the board.\n\n## Demo\n- bun run demo, then open the board\n";
 
-// --- git, for real -------------------------------------------------------------------------------------
+
 
 const GIT_ENV = (() => {
   const env: Record<string, string | undefined> = {
@@ -92,7 +92,7 @@ function pushCommit(seed: string, name: string): string {
   return git(seed, "rev-parse", "HEAD");
 }
 
-// --- the store -----------------------------------------------------------------------------------------
+
 
 async function ticket(dbPath: string, opts: { tags?: string[]; body?: string; project?: string | null } = {}): Promise<string> {
   const db = openDb(dbPath, { create: true });
@@ -161,7 +161,7 @@ function freshWt(world: World, name = "acme.demo"): string {
   return join(world.root, name);
 }
 
-// --- the pure rules ------------------------------------------------------------------------------------
+
 
 describe("the demo rules", () => {
   test("the tag is matched exactly: demo-kind is not a demo", () => {
@@ -193,7 +193,7 @@ describe("the demo rules", () => {
   });
 });
 
-// --- dispatch ------------------------------------------------------------------------------------------
+
 
 describe("ob spinoff on a demo ticket", () => {
   test("pins the worktree at origin/main, takes no repo slot another builder holds, and launches", async () => {
@@ -201,7 +201,7 @@ describe("ob spinoff on a demo ticket", () => {
     const w = gitWorld();
     const dbPath = freshDbPath();
     const t3 = t3For(w.repo);
-    // Another builder holds the acme slot.
+
     const other = await ticket(dbPath, { body: "## Drilled\n- read\n\n## Done when\n- a test" });
     const otherWt = mkdtempSync(join(w.root, "other-"));
     expect((await runCli(dbPath, ["spinoff", other, "--repo", w.repo, "--branch", `build-${other}`, "--worktree", otherWt, "--brief", "b", "--no-check", "test"])).code).toBe(0);
@@ -297,7 +297,7 @@ describe("ob spinoff on a demo ticket", () => {
     const probe = await dispatchDemo(dbPath, id, w.repo, freshWt(w, "probe"), "--sha", w.first);
     expect(probe.code).toBe(0);
     const [row] = await demoRows(dbPath);
-    // the probe only names the branch: end it, then leave its branch behind at another commit
+
     expect((await runCli(dbPath, ["spinoff", "demo-done", row!.ticket_ref])).code).toBe(0);
     git(w.repo, "branch", "-f", row!.branch, second);
     const r = await dispatchDemo(dbPath, id, w.repo, freshWt(w), "--sha", w.first);
@@ -347,7 +347,7 @@ describe("ob spinoff on a demo ticket", () => {
     const id = await ticket(dbPath, { tags: ["demo"] });
     const db = openDb(dbPath);
     try {
-      db.query("UPDATE item SET priority = 5 WHERE id = ?").run(id); // PRIORITY_FLAKE
+      db.query("UPDATE item SET priority = 5 WHERE id = ?").run(id);
     } finally {
       db.close();
     }
@@ -411,7 +411,7 @@ describe("ob spinoff on a demo ticket", () => {
   });
 });
 
-// --- the lifecycle leaves a live demo alone ------------------------------------------------------------
+
 
 describe("a live demo is left alone", () => {
   test("settleEndedBuilders: an ended thread does not retire a demo row", async () => {
@@ -427,7 +427,7 @@ describe("a live demo is left alone", () => {
       },
       async () => ({ done: true, error: null }) as never,
     );
-    // The ordinary build beside it is retired, so the pass did run.
+
     expect(out.retired.map((x) => x.ticket)).toEqual(["APP-13"]);
     expect(stamps.map((s) => s.id)).toEqual([2]);
   });
@@ -442,7 +442,7 @@ describe("a live demo is left alone", () => {
     const db = openDb(dbPath);
     db.query("UPDATE item SET status = 'done' WHERE id = ?").run(id);
     db.close();
-    t3For("/r/acme"); // no thread at all: the builder reads as gone
+    t3For("/r/acme");
     expect((await runCli(dbPath, ["spinoff", "reconcile"])).code).toBe(0);
     expect(storedStatus(dbPath, row.id)).toBe("launched");
   });
@@ -510,7 +510,7 @@ describe("a live demo is left alone", () => {
   });
 });
 
-// --- handoff and close refuse ----------------------------------------------------------------------------
+
 
 describe("a demo has no handoff and no plain close", () => {
   test("ob spinoff handoff exits 1 with the demo-done hint", async () => {
@@ -568,7 +568,7 @@ describe("a demo has no handoff and no plain close", () => {
   });
 });
 
-// --- demo-done -------------------------------------------------------------------------------------------
+
 
 describe("ob spinoff demo-done", () => {
   test("a worktree that is not on this machine exits 1 and names the path", async () => {
@@ -699,7 +699,7 @@ describe("ob spinoff demo-done", () => {
   });
 });
 
-// --- the before copy and its ports ---------------------------------------------------------------------
+
 
 /** A fake \`ss\` line for each listening port. */
 const ssOf = (ports: number[]) => ports.map((p) => `LISTEN 0 4096 0.0.0.0:${p} 0.0.0.0:* users:(("node",pid=1,fd=3))`).join("\n");
@@ -865,7 +865,7 @@ describe("a demo's ports", () => {
     const after = plainRepo();
     mkdirSync(`${after}-before`);
     restores.push(() => rmSync(`${after}-before`, { recursive: true, force: true }));
-    const busy = Array.from({ length: 99 }, (_, i) => 5100 + i); // one free port: the after copy takes it, the before copy finds none
+    const busy = Array.from({ length: 99 }, (_, i) => 5100 + i);
     const io = storeIo(freshDbPath(), busy);
     await expect(prepareDemoCopies(row(after), { ports: ["PORT"], env: {}, maxPathBytes: null }, io, shGit)).rejects.toThrow(/too few free ports.*Held now/s);
     expect((await io.leases()).filter((l) => (l.holder ?? "").startsWith("demo:"))).toEqual([]);

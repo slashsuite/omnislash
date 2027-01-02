@@ -15,11 +15,11 @@ import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { whenText } from "../lib/when.ts";
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
 
-// OS-312: the scheduled jobs `ob schedule` stores (OS-310), one card each: what it is, where it goes, when it runs
-// next, how it last went, and its newest runs. Pause, resume, run now and delete are the CLI's own writes behind the
-// kit's guard. Run now only makes the job due: the next `ob role tick` on a machine fires it, never this page.
-// Live: the snapshot carries a schedules stamp (a job written, deleted or given a run moves it), and a push means the
-// snapshot changed, so the list is fetched again.
+
+
+
+
+
 
 export const Route = createFileRoute("/schedules")({
   validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
@@ -109,7 +109,7 @@ function subscribeClock(onTick: () => void): () => void {
  * passed reads "overdue".
  */
 function When({ iso, next = false }: { iso: string; next?: boolean }) {
-  // The tick count is read only to render again; whenText reads the clock itself.
+
   useSyncExternalStore(subscribeClock, () => clockTicks, () => 0);
   return (
     <time dateTime={iso} title={iso} suppressHydrationWarning>
@@ -143,8 +143,8 @@ function RunRow({ r }: { r: ScheduledJobRun }) {
         {r.output_tail && (
           <Stack gap="xs">
             <Text tone="muted">Output (last lines)</Text>
-            {/* OS-315: a real preformatted block. Text preserveNewlines drops leading spaces and caps lines at 72ch, and
-                CodeBlock is 12.5px; this keeps indentation and the full line, at 14px. */}
+            {
+}
             <pre className="m-0 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm leading-normal whitespace-pre-wrap break-words text-slate-900">
               {r.output_tail}
             </pre>
@@ -186,8 +186,8 @@ function JobCard({ j, team, onData }: { j: ScheduledJobWithRuns; team?: string |
         </Pill>
       }
     >
-      {/* OS-315: the actions sit under the title, not in the header beside it: on a phone they squeezed the name
-          until it broke mid-word. */}
+      {
+}
       <Stack gap="sm">
         {confirming ? (
           <ButtonGroup>
@@ -294,7 +294,7 @@ function Schedules() {
     let live = true;
     getSchedules({ data: { team } })
       .then((d) => live && setJobs(d))
-      .catch(() => {}); // a refresh failure never blanks the view
+      .catch(() => {});
     return () => {
       live = false;
     };

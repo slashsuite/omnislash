@@ -1,14 +1,14 @@
-// ob 353: where the client's API address comes from, and how it reads the token ob 352 already defined.
-//
-// The token PATH and its environment override are 352's (`api/token.ts`): one definition of where the
-// credential lives, shared by the server that checks it and the client that presents it. What is here is
-// the half 352 has no use for -- which host to call, and the setup guide a machine with no token needs.
-//
-// Map decision D2: there is ONE data path. This module decides whether `ob` is an API client at all, and
-// it decides it from configuration rather than from where the machine happens to be. A client that can
-// reach the data two ways eventually reaches it the wrong way and says nothing (ob 237, ob 324), so there
-// is no "LAN? then Postgres" branch anywhere below, and no fallback to Postgres when the API is down: an
-// unreachable API is an error, not a reason to open a database.
+
+
+
+
+
+
+
+
+
+
+
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -20,11 +20,11 @@ export const API_BASE_FILE_ENV = "OMNISLASH_API_URL_FILE";
 /** A one-off token without touching a file. Tests use it; so does a first call from a new shell. */
 export const API_TOKEN_ENV = "OMNISLASH_API_TOKEN";
 
-// Cloudflare Access sits in FRONT of the API when it is reached over the tunnel (ob 354), and it
-// speaks its own pair of headers rather than the Authorization header the API itself authenticates
-// with. Both layers are required off-LAN: Access decides whether the request reaches the API host at all,
-// the bearer token decides whether the API answers it. A LAN client sets neither of these and is
-// unaffected -- which is why they are read separately and are optional.
+
+
+
+
+
 export const ACCESS_CLIENT_ID_ENV = "OMNISLASH_API_ACCESS_CLIENT_ID";
 export const ACCESS_CLIENT_SECRET_ENV = "OMNISLASH_API_ACCESS_CLIENT_SECRET";
 export const ACCESS_FILE_ENV = "OMNISLASH_API_ACCESS_FILE";
@@ -41,8 +41,8 @@ export function resolveAccessCredentials(): { id: string; secret: string } | nul
 		if (!raw.client_id || !raw.client_secret) return null;
 		return { id: raw.client_id, secret: raw.client_secret };
 	} catch {
-		// A malformed file is treated as absent rather than fatal: on the LAN the request succeeds
-		// without Access, and off-LAN Cloudflare's own 403 says far more than a parse error would.
+
+
 		return null;
 	}
 }
@@ -90,7 +90,7 @@ export function normalizeBase(value: string, source: string): string {
 		throw new AppError(`${source} must be http or https, not '${url.protocol}' (${value})`);
 	}
 	if (url.username || url.password) {
-		// A credential in a url ends up in shell history, in `ps`, and in every error that prints the url.
+
 		throw new AppError(
 			[
 				`${source} carries a username or password in the url, and ob will not use it.`,
@@ -139,7 +139,7 @@ function warnLooseApiTokenFileMode(path: string): void {
 			`warning: ${path} is mode 0${mode.toString(8)} and holds the ob API token; the API host REFUSES to serve on that mode. fix: chmod 0${API_TOKEN_FILE_MODE.toString(8)} ${path}\n`,
 		);
 	} catch {
-		// unreadable metadata is not this function's problem; the read below reports it properly
+
 	}
 }
 

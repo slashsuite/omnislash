@@ -5,7 +5,7 @@ import { readMigrations } from "../db/pg/migrate.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { print, type Mode } from "../output.ts";
 
-// Send a fixed program over stdin. The connection URL and database errors stay on the SSH host.
+
 const inspect = `
 import { SQL } from "bun";
 try {

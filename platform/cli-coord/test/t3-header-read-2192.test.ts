@@ -1,6 +1,6 @@
-// OB-2192: a read from the first item of a long architect thread times out under load, so every ob caller that
-// wants only the thread header reads from past the end. The plain `read` keeps its from-the-start default,
-// which the probes, `activity()` and the token measurement rely on. Fake fetch and fake seam; no live T3.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { PAST_THE_END, T3Client, T3Error, type FetchLike, type T3Thread } from "../../../apps/cli/src/t3/client.ts";

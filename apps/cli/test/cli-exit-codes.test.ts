@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli } from "./helpers.ts";
 
-// #134 — help that was asked for is not an error.
-// `ob --help` used to exit 2, so the natural "does ob load?" probe
-// (`ob --help >/dev/null && echo OK`) reported a failure on a healthy CLI, and that probe is
-// what this repo's own pre-land gate runs. Requested help now exits 0; exit 2 stays reserved for
-// a genuine usage error (bad flag, unknown command, or no command at all).
+
+
+
+
+
 
 describe("ob exit codes (#134)", () => {
   test("--help prints the help on stdout and exits 0", async () => {

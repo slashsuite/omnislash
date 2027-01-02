@@ -1,12 +1,12 @@
-// ob 337 pass 4 — `ob note` / `ob tag` / `ob untag` / `ob link` WRITE, through the real command path.
-//
-// THIS TEST EXISTS BECAUSE TYPECHECK CANNOT SEE THE BUG IT CATCHES. Pass 1 made `addTags` async and left
-// `addTags(db, id, tags)` as a bare statement in the handler. That typechecks -- the expression is a
-// valid statement, its value is simply discarded -- and it compiles, and it exits 0, and it writes
-// NOTHING, because the process ends before the promise settles. `ob tag` was silently broken by it.
-//
-// So these assert the SIDE EFFECT, read back out of the database afterwards, rather than the exit code.
-// A discarded promise passes an exit-code assertion every time.
+
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -41,8 +41,8 @@ describe("ob 337 pass 4: the item-adjacent writes actually reach the database", 
       const tagged = await runCli(dbPath, ["tag", id, "migration", "Postgres"]);
       expect(tagged.code).toBe(0);
 
-      // Read back through a SECOND handle: the write has to have been committed by the command, not
-      // merely queued on a promise the process never waited for.
+
+
       const db = openDb(dbPath);
       try {
         expect(await getTags(db, id)).toEqual(["migration", "postgres"]);
@@ -71,8 +71,8 @@ describe("ob 337 pass 4: the item-adjacent writes actually reach the database", 
       try {
         const row = await getItem(db, id);
         expect(row?.body ?? "").toContain("the suite runs twice");
-        // The fts5 shadow table is maintained by hand on SQLite, so a note that did not sync it would
-        // leave `ob search` unable to find the text that is demonstrably in the body.
+
+
         const hits = db.query<{ item_id: string }, []>(
           `SELECT item_id FROM item_fts WHERE item_fts MATCH 'twice'`,
         ).all();

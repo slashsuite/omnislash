@@ -17,7 +17,7 @@ export async function scopingWrite(s: Store, directory: StaffDirectory,
     if (!data.id) added?.(row.key);
     return {};
   } catch (error) {
-    // Plan validation errors can include submitted text. Only return fixed messages.
+
     if (!(error instanceof UsageError || error instanceof AppError)) {
       console.error("Unexpected failure saving Jasper Scoping");
       return { error: "Could not confirm the save. Reload Scoping before trying again.", stale: true };
@@ -109,7 +109,7 @@ export async function saveScoping(db: Store, directory: StaffDirectory, personId
       id && (open === false || resolution !== undefined) ? await planResolve(s, id, { expect, resolution }, stamp.by) :
       id ? await planSet(s, id, { ...patch, expect }) :
       await planAdd(s, { ...patch, kind, initiative, release, project });
-    // A Postgres row lock cannot prevent a new name match between validation and planAdd.
+
     if (!id && row.project !== project) throw new ScopingAccessError(trackerSetup);
     return { id: row.id, key: row.key, revision: row.revision };
   });

@@ -40,12 +40,12 @@ import { editModelRoutes, loadRouteInputs, machineConfigIo } from "../model-rout
 import { providerOverWeeklyLimit } from "./usage.ts";
 import { T3FavoritesError, readT3Favorites, saveFavorites, t3SettingsPath } from "../t3-favorites.ts";
 
-// -----------------------------------------------------------------------------
-// `ob models` (OB-1969, OS-145): which model runs every use. One server setting, `model_routes`, holds the profiles
-// and their routes; this machine's models file (~/.config/ob/models.jsonc) overrides any route of any profile
-// here. Reads go to the API server when this machine is a client, else the store. Every write validates through
-// model-routes.ts. `list`, `init` and `legs` read only this machine.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
 
 const USAGE = [
   "ob models show [--json]",
@@ -151,7 +151,7 @@ function storedBareRoutes(inputs: RouteInputs, profile: string | null, bands: re
   for (const b of bands) {
     const models = bareModelsOf(b.route, b.chain);
     if (b.source === "default" || models.length === 0) continue;
-    // A server set still in the old tier form stores `builder.complex`, not `builder.7-10`: the fix names what is stored.
+
     const tier = own[b.route] ? undefined : SPINOFF_TIERS.find((t) => own[`builder.${t}`] && TIER_BANDS[t].from === b.from && TIER_BANDS[t].to === b.to);
     out.push({ route: b.route, models, source: b.source, fix: fixOf(b.route, tier ? `builder.${tier}` : b.route, b.chain, b.source) });
   }
@@ -183,7 +183,7 @@ async function show(ctx: Ctx): Promise<void> {
           order: profileOrderOf(inputs),
           server_error: inputs.serverError,
           credit_hits: hits,
-          // builder.simple|medium|complex stay here as the bands covering 2, 5 and 8, so a script reading the old names keeps working while --tier is an alias.
+
           routes: routes.map((r) => ({ route: r.route, profile: r.profile, chain: r.chain, effort: r.effort ?? null, source: r.source, label: sourceLabel(r) })),
           builder_ranges: bands.map((b) => ({ route: b.route, from: b.from, to: b.to, chain: b.chain, effort: b.effort ?? null, source: b.source })),
           review: { profile: review.profile, source: review.source, ...review.value, dropped: review.dropped },
@@ -211,7 +211,7 @@ async function show(ctx: Ctx): Promise<void> {
     lines.push(`out of credits in the last ${CREDIT_HIT_WINDOW_HOURS}h: ${Object.entries(hits).map(([p, at]) => `${p} (${at})`).join(", ")}`);
   }
   lines.push("");
-  // The builder set prints as its ranges (OS-177), each with its tier label; the other routes as before.
+
   const others = routes.filter((r) => !r.route.startsWith("builder."));
   const standard = bands.length === 3 && bands.every((b) => b.from === TIER_BANDS[tierOfComplexity(b.from)].from && b.to === TIER_BANDS[tierOfComplexity(b.from)].to);
   const width = Math.max(...others.map((r) => r.route.length), ...bands.map((b) => bandName(b, standard).length));
@@ -344,7 +344,7 @@ async function reader(ctx: Ctx): Promise<void> {
       return setReaderRange(v, range, legs);
     }
     if (verb === "tier") {
-      // The old spelling of a range (simple 1-3, medium 4-6, complex 7-10), kept for one release (OS-175).
+
       const [tier, ...legs] = rest;
       if (!tier || legs.length === 0) throw new UsageError("usage: ob models reader tier <tier> <leg>... (old spelling of reader range <from-to>)");
       return setReaderTier(v, tier, legs);

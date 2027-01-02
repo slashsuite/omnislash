@@ -1,4 +1,4 @@
-// OB-2207: the OB dashboard's header bell reads the live alert count from the realtime snapshot.
+
 import { describe, expect, mock, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 

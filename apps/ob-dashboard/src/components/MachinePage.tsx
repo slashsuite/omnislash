@@ -8,11 +8,11 @@ import { machineStamp, type MachineView } from "../lib/machine.ts";
 import { roleDefinition } from "../lib/role-machine.ts";
 import { getItem, setTodayRank, transitionItem } from "../server/items.ts";
 
-// OS-165, OS-241, OS-308: the page both drawings of the role machine sit on, /machine (the StateMachine graph) and
-// /overview (the persona swimlanes). Read-only. A push from the live snapshot whose rows, builders, items or decisions
-// differ from the loader's read (a handoff, a sendback, a builder stamping needs-human, an `ob close`, an `ob spinoff
-// check`) re-reads, so a ticket moves without a reload. Over the drawing, the in-flight and planning counts and how
-// many need a person; under it, each state's list of tickets, every one opening in the item drawer.
+
+
+
+
+
 
 const DEFINITION = roleDefinition();
 
@@ -43,7 +43,7 @@ export function MachinePage({
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
 
-  // Seeded from the loader, so a move between the read and the socket's first push is not taken as the baseline.
+
   const seen = useRef(view.stamp);
   useEffect(() => {
     seen.current = view.stamp;
@@ -66,7 +66,7 @@ export function MachinePage({
     openState: (state) => {
       if (!view.rows.some((r) => r.state === state)) return;
       toggle(state, true);
-      // After the list renders open, so the scroll lands on its full height.
+
       requestAnimationFrame(() => document.getElementById(stateListId(state))?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     },
     openTicket: (ref) => {

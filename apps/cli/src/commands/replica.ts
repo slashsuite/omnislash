@@ -58,8 +58,8 @@ function replicaRefreshCmd(ctx: Ctx, deps: ReplicaDeps): void {
   } else if (outcome.error) {
     print(`refresh failed: ${outcome.error}`);
   } else if (outcome.deferred) {
-    // 308: not a failure. Replacing the file under an open reader poisons that reader's handle for
-    // good, so a refresh that cannot get the replica to itself keeps the copy it has.
+
+
     print(`replica busy: another ob process has it open, so the existing copy was kept (it refreshes on the next command)`);
   } else if (outcome.skipped) {
     print(`replica unchanged on ${host} (token ${outcome.token})`);
@@ -70,7 +70,7 @@ function replicaRefreshCmd(ctx: Ctx, deps: ReplicaDeps): void {
 }
 
 function replicaStatusCmd(ctx: Ctx): void {
-  // A diagnostic: an unreadable config is reported in its output (OB-1912), not thrown as a stack.
+
   let host: string | null;
   try {
     host = configuredRemoteHost(ctx.dbPath);
@@ -84,8 +84,8 @@ function replicaStatusCmd(ctx: Ctx): void {
   const meta = readMeta(ctx.dbPath);
   const path = replicaPath(ctx.dbPath);
   const age = replicaAgeSeconds(meta);
-  // OB-1931: the skew backoff is active only inside its window AND for this checkout's expected schema
-  // (an updated checkout retries at once). The fingerprint is cached, and only looked up after a skew.
+
+
   const backoffUntil = meta.skew_at ? skewBackoffUntil(meta, expectedFingerprint(ctx.dbPath)) : null;
   const status = {
     remote_host: host,

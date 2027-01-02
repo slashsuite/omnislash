@@ -1,6 +1,6 @@
-// OS-145: where a CLI process reads and writes `model_routes`: the API server when this machine is a client
-// (`OMNISLASH_API` / ~/.omnislash_api_url), else its own store. Kept apart from model-routes.ts, which stays pure
-// so the dashboard server and standalone scripts load it without the store or the API client.
+
+
+
 
 import type { Database } from "bun:sqlite";
 import type { ApiClient } from "./api/client.ts";
@@ -45,7 +45,7 @@ export function apiConfigIo(client: Pick<ApiClient, "config" | "configSet">): Co
  * following the store switch) or the process store.
  */
 export async function machineConfigIo(db?: Database | Store): Promise<ConfigIO> {
-  // The home server (servers.jsonc), else the one API base: model routes are this machine's own config.
+
   const api = homeApiClient();
   if (api) return apiConfigIo(api);
   if (db) return storeConfigIo("kind" in db ? db : await commandStore(db));
@@ -66,14 +66,14 @@ export async function loadRouteInputs(io: ConfigIO | null, opts: { quiet?: boole
     writeRoutesCache(sr);
     inputs = { file, server: sr.server, legacyReaders: sr.legacyReaders, tierModels: sr.tierModels };
   } catch (e) {
-    // A stored value that does not parse is refused by name, never skipped.
+
     if (e instanceof ModelRoutesError || e instanceof ReviewReadersError) throw e;
     const reason = e instanceof Error ? e.message : String(e);
     if (!opts.quiet) warn(`model_routes could not be read from the server (${reason}); using ${file ? "the local models file and " : ""}the defaults`);
     return { ...emptyRouteInputs({ file }), serverError: reason };
   }
-  // Both layers were read, so a profile named as active or fallback that neither defines is a typo: refused by
-  // name, never a silent run on the defaults. `lenient` (`ob models show`) reports it instead.
+
+
   if (!opts.lenient) {
     const missing = profileOrderOf(inputs).filter((name) => !hasProfile(inputs, name));
     if (missing.length > 0) {

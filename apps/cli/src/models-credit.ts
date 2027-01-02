@@ -1,13 +1,13 @@
-// OB-1970: fall back to the next models profile when an account is out of credits.
-//
-// Two small pieces every caller shares (the spinoff launch, the run mirror's relaunch, the skeptical
-// review legs and `ob models show`):
-//   - `creditErrorOf`: is this failure a credit or quota exhaustion? Provider error codes first, message
-//     text only as a named last resort. A rate limit, an auth failure or anything else is NOT one.
-//   - the state file beside the models file (`models-state.json`): when each profile last hit a credit
-//     error, and which profiles each spinoff row has already been launched on. Local, not the DB.
-//
-// Like models-file.ts it imports nothing from the rest of ob, so `review-leg.ts` can load it cheaply.
+
+
+
+
+
+
+
+
+
+
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -47,7 +47,7 @@ const CREDIT_ERROR_TEXT: readonly RegExp[] = [
 ];
 
 /** Extra provider codes and text phrasings that signal an `agy` (Antigravity) quota or rate-limit failure. */
-// RESOURCE_EXHAUSTED also covers Gemini 429 rate limits, so it counts only for an agy attempt, never globally.
+
 const AGY_ERROR_CODES = ["rate_limit_exceeded", "resource_exhausted"] as const;
 const AGY_ERROR_TEXT: readonly RegExp[] = [
   /\bquota\b/i,
@@ -88,7 +88,7 @@ export function parseAntigravityJson(stdout: string): AntigravityJson | null {
         const parsed = JSON.parse(line);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as AntigravityJson;
       } catch {
-        // keep scanning upwards
+
       }
     }
   }
@@ -141,7 +141,7 @@ export function creditErrorOf(err: CreditErrorInput | null | undefined): CreditM
     const { exitCode, stderr, stdout } = err.agy;
     const rawOut = stdout ?? "";
     const parsed = parseAntigravityJson(rawOut);
-    // A payload with no status is a failure too (finishAntigravityRun fails it), so its error text still counts.
+
     if (parsed && parsed.status !== "SUCCESS") {
       const parts = [
         stderr ?? "",
@@ -152,7 +152,7 @@ export function creditErrorOf(err: CreditErrorInput | null | undefined): CreditM
       return matchCreditMessage(parts.join("\n"), true);
     }
     if (exitCode !== null && exitCode !== 0) {
-      // A parsed JSON payload is the review's own text (it may quote "quota" or "429"), so only stderr counts.
+
       const text = parsed ? (stderr ?? "") : `${stderr ?? ""}\n${rawOut.slice(-AGY_STDOUT_TAIL)}`;
       return matchCreditMessage(text, true);
     }
@@ -163,7 +163,7 @@ export function creditErrorOf(err: CreditErrorInput | null | undefined): CreditM
   return matchCreditMessage(err.message ?? "", false);
 }
 
-// --- the state file ---------------------------------------------------------
+
 
 export type ProviderFailure = "provider_timeout" | "provider_unavailable";
 

@@ -7,17 +7,17 @@ import { openDb } from "../../../apps/cli/src/db.ts";
 import { type ExportReport, type PgClient, runExport } from "../../../apps/cli/src/pgexport.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 
-// ob 323, the same exporter against a REAL Postgres carrying the REAL ob 321 baseline, with the source
-// built by the REAL SQLite migration chain. This is the rehearsal the ob 326 cutover is judged against.
-//
-// It runs in the ordinary gate rather than behind an environment variable, because ob 325's harness puts
-// an embedded Postgres 17 in reach with no server to point at and nothing to install: `leaseRealPgDb`
-// hands back a database no other running test shares, inside a throwaway cluster, emptied again when the
-// test ends (OB-2022: a pooled copy of a migrated template, no longer one built per test).
-// So everything below is proof about a real server, produced offline, with no live instance in reach.
-//
-// A lease per TEST rather than per file, because the harness releases a lease after every test; each
-// test therefore starts from the empty baseline and does its own load, which also makes them independent.
+
+
+
+
+
+
+
+
+
+
+
 
 const OPTIONS = {
 	sourcePath: "/fixture",
@@ -61,7 +61,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 		db.run(`INSERT INTO role_message (id, team, role, from_actor, kind, body, created_at, stale_occurrence)
 			VALUES (77, 'crew', 'architect', 'tick', 'message', 'held', ?, 'private')`, [now]);
 		db.run(`INSERT INTO archive_role_message (body, archived_at, stale_occurrence) VALUES ('old', ?, 'private')`, [now]);
-		// Ids well past 1, so a sequence that was not re-set collides on the very next insert.
+
 		db.run(`INSERT INTO tag (id, name) VALUES (7, 'alpha'), (4100, 'omega')`);
 		db.run(`INSERT INTO item_tag (item_id, tag_id) VALUES ('a', 7), ('b', 4100)`);
 		db.run(
@@ -105,16 +105,16 @@ describe("the export against a real Postgres 17 (323)", () => {
 
 	let first = true;
 	beforeEach(async () => {
-		// No migration ledger: the exporter's target is a database `ob` has never opened (OB-2022).
+
 		const observe = first ? "export" : undefined;
 		first = false;
 		const database = await leaseRealPgDb({ ledger: false, observe });
 		pg = client(database.sql);
-		// A pooled copy of a template holding the real 321 baseline plus its forward migrations (OB-2022),
-		// applied exactly as the server ships the chain, one statement per chunk (the ob 223 rule). This is also the first time it has met Postgres 17: 321
-		// was verified against 16, and the server the cutover targets runs 17.11. The full chain (not the
-		// bare 0000 baseline) matters because the SQLite source the exporter reads is also fully migrated,
-		// so the target must carry every column the source verifies — including the engine pickup.
+
+
+
+
+
 	}, 120_000);
 
 	async function load(overrides: Partial<typeof OPTIONS> = {}): Promise<ExportReport> {
@@ -165,8 +165,8 @@ describe("the export against a real Postgres 17 (323)", () => {
 		expect(byName.get("item")!.targetRows).toBe(3);
 		expect(byName.get("project")!.targetRows).toBe(2);
 		expect(byName.get("item_tag")!.targetRows).toBe(2);
-		// The seam, measured against the real chain rather than asserted: 94 SQLite tables, 62 ported (ob 1638 dropped the 8 Cue tables), 32
-		// skipped (5 fts5 tables, their 25 shadow tables, sqlite_sequence and __drizzle_migrations).
+
+
 		expect(report.expectedSkips).toHaveLength(32);
 		expect(report.unexpectedSkips).toEqual([]);
 	}, 60_000);
@@ -258,8 +258,8 @@ describe("the export against a real Postgres 17 (323)", () => {
 	}, 60_000);
 
 	test("and the next real insert therefore gets a fresh id rather than colliding", async () => {
-		// tag already holds 4100. Postgres itself decides the id here; nothing supplies one, which is
-		// exactly the shape of the first `ob add` after the cutover.
+
+
 		await load();
 		const inserted = await pg.query(`INSERT INTO tag (name) VALUES ('proof') RETURNING id`);
 		expect(Number(inserted[0]!.id)).toBeGreaterThan(4100);
@@ -273,7 +273,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 		expect(again.truncated).toBe(true);
 		const counted = await pg.query(`SELECT count(*)::int AS n FROM item`);
 		expect(counted[0]!.n).toBe(3);
-		// Re-set again after the reload: RESTART IDENTITY had put every sequence back to 1.
+
 		expect(again.sequences.filter((s) => !s.ok)).toEqual([]);
 	}, 60_000);
 

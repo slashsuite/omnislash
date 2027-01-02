@@ -1,5 +1,5 @@
-// OS-310 on Postgres: migration 0008_scheduled_job applies cleanly and scheduled job CRUD + cascade + concurrency work on Postgres.
-// Real local cluster over a unix socket (the ob 325 harness), no network, no live DB.
+
+
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
@@ -54,10 +54,10 @@ test(
       );
       expect(cmdJob.next_run_at).toBe("2026-11-28T10:15:00.000Z");
 
-      // Out-of-range int4 ref returns null instead of Postgres overflow error.
+
       expect(await getScheduledJob(store, "99999999999")).toBeNull();
 
-      // Concurrent duplicate-name creates: one succeeds, the other gets the mapped "already exists" AppError.
+
       const race = await Promise.allSettled([
         createScheduledJob(store, { name: "pg-race", schedule_kind: "interval", schedule_expr: "5m", target_kind: "command", command: "true" }, now),
         createScheduledJob(store, { name: "pg-race", schedule_kind: "interval", schedule_expr: "5m", target_kind: "command", command: "true" }, now),

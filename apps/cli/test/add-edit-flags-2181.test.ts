@@ -4,16 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli, addProject } from "./helpers.ts";
 
-// OB-2181 — `ob add 'x' --body-file <file>` was accepted and silently dropped: the global parser knows
-// every command's flags, and `add` read only `--body`. The store path pinned here: --body-file is read
-// (add and edit), a flag add or edit does not read is refused by name before anything is written, and an
-// unreadable file or --body together with --body-file refuses before an item (or a GitHub issue) exists.
+
+
+
+
 
 function scratch(): string {
 	return mkdtempSync(join(tmpdir(), "ob-2181-"));
 }
 
-// Every project belongs to a team, and `ob add` no longer registers one: register omnislash once per db.
+
 const registered = new Set<string>();
 async function ensureProject(db: string): Promise<void> {
 	if (registered.has(db)) return;

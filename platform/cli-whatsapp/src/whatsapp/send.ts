@@ -10,33 +10,33 @@ import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 import { shellWords } from "../../../../apps/cli/src/remote.ts";
 
-// ── WhatsApp (personal) OUTBOUND send (101) — ob's FIRST outbound channel ─────────────────────────
-// ob only ever talks to LOCALHOST: it POSTs the loopback Go bridge (127.0.0.1:8080), and the bridge is
-// the one that talks to WhatsApp's servers — so ob keeps its "no direct remote HTTP" posture.
-//
-// #120 moved a line this module used to hold ("send-ONLY plumbing; it never reads or writes the bridge's
-// SQLite DB"): a successful send now READS the bridge's messages.db, READ-ONLY, to recover the id of the
-// message it just sent, and persists that row into whatsapp_message. It still NEVER writes the bridge.
-// Why the read is necessary: the bridge's send response is `{success, message}` with NO message id, but it
-// persists the message (with the real id) into messages.db before it answers — so the id already exists,
-// and reading it is strictly better than minting our own. A locally-invented id would have to be reconciled
-// to the real one on the next sync, and the dashboard's thread merge is keyed on `id`, so an id that CHANGES
-// renders the same message as a SECOND bubble and strands its delivery ticks on the discarded row.
-// The read is best-effort and narrow (see ingestJustSentMessage): if it cannot identify the row
-// unambiguously it stores nothing and the 60s sync backfills as before — never a wrong id.
-//
-// THE HARD SAFETY LINE (from whatsapp-map.md): nothing sends without explicit human confirmation. The
-// gate lives IN this module — sendWhatsapp() throws unless the caller passes the literal `confirm: true`,
-// which a caller sets ONLY after a human said yes. Every caller (CLI + dashboard) inherits it; there is
-// no code path to send without it. Claude never sets `confirm` on its own — a suggested reply is a draft.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8080";
 
-// ── attachments (ob 1683) ────────────────────────────────────────────────────────────────────────
-// The bridge's `POST /api/send` takes an optional `media_path` (a local path the bridge process reads, so
-// it must be absolute) and sends the file as an image or a document by its extension; `message` becomes the
-// caption. ONE file per send. Only the kinds the owner actually sends are allowed: an allow-list, not "any
-// file", because a typo'd `--file ~/.ssh/id_ed25519` must not become a document on someone's phone.
+
+
+
+
+
 const ATTACHMENT_TYPES: Record<string, { mime: string; kind: "image" | "document" }> = {
   ".pdf": { mime: "application/pdf", kind: "document" },
   ".jpg": { mime: "image/jpeg", kind: "image" },
@@ -265,7 +265,7 @@ export async function sendWhatsapp(
   store: Store,
   opts: SendWhatsappOpts,
 ): Promise<SendWhatsappResult> {
-  // ── the gate: strict === true, no default, no truthy coercion ──
+
   if (opts.confirm !== true) {
     throw new AppError(
       "refusing to send WhatsApp message: no explicit confirmation (sendWhatsapp requires confirm === true, set only after a human confirms)",
@@ -276,7 +276,7 @@ export async function sendWhatsapp(
   if (!to) throw new AppError("whatsapp send requires a recipient (to)");
   if (!body && !opts.file) throw new AppError("whatsapp send requires a message body");
 
-  // OB-1909: an identical send whose outcome is unknown refuses, unless the human said --resend.
+
   const key = sendKey({ to, body, file: opts.file });
   await assertNotMaybeAlreadyGone(store, { to, body, file: opts.file, resend: opts.resend });
 
@@ -285,7 +285,7 @@ export async function sendWhatsapp(
   const doFetch = opts.fetch ?? fetch;
 
   const url = `${base.replace(/\/$/, "")}/api/send`;
-  const sentAt = Date.now(); // the centre of the pickup's match window (#120)
+  const sentAt = Date.now();
   const res = await doFetch(url, {
     method: "POST",
     headers: {
@@ -303,14 +303,14 @@ export async function sendWhatsapp(
   try {
     json = (await res.json()) as BridgeSendResponse;
   } catch {
-    /* non-JSON body — handled by the status/success checks below */
+
   }
 
   if (!res.ok) {
     const message = `WhatsApp bridge send failed (${res.status})${json.message ? `: ${json.message}` : ""}`;
     if (res.status < 500) throw new AppError(message);
-    // OB-1909: it may have gone, so remember the attempt; an identical send then refuses. A failed record
-    // still throws the unknown outcome, saying the attempt was not remembered.
+
+
     try {
       await recordEventFor(store, {
         ts: nowIso(),

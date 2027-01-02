@@ -1,5 +1,5 @@
-// The gate keeps each step's whole output in a log, names the failed step's log, and no log problem or background
-// child changes the verdict or holds the gate open.
+
+
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { appendFileSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -181,7 +181,7 @@ describe("log upkeep", () => {
       now: () => start,
       log: (l) => {
         lines.push(l);
-        // the run directory goes away before the first step opens its log
+
         for (const run of readdirSync(logs())) rmSync(join(logs(), run), { recursive: true });
       },
     });
@@ -203,7 +203,7 @@ const safe = {
 };
 const frame = (fields = {}) => "pg-stall " + JSON.stringify({ ...sample, ...fields }) + "\n";
 
-// Reap even grandchildren on cancellation. Only the disposable gate gets a new session.
+
 const supervise = `
 import ctypes, json, os, signal, subprocess, sys, time
 from pathlib import Path

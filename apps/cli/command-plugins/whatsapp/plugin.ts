@@ -1,8 +1,8 @@
-// The whatsapp command plugin, bundled with ob. Turn it on by listing this file in plugins.json
-// (apps/cli/docs/commands.md, "Bundled plugins").
-//
-// The bridge, ingest and send code (platform/cli-whatsapp), the server routes, the host jobs and the daemon
-// jobs stay in core. Only the command moved here.
+
+
+
+
+
 import { readFileSync } from "node:fs";
 import { cmdWhatsapp, confirmWhatsappSend, renderHits } from "../../../../platform/cli-whatsapp/src/commands/whatsapp.ts";
 import { describeAttachment, MAYBE_ALREADY_GONE_TAIL, partialSendMessage } from "../../../../platform/cli-whatsapp/src/whatsapp/send.ts";
@@ -46,7 +46,7 @@ async function apiWhatsapp(ctx: ApiCtx): Promise<void> {
 
   if (sub === "bio") {
     const text = ctx.args.slice(1).join(" ").trim();
-    // The bio is one config key.
+
     const clear = ctx.flags.clear === true;
     if (clear || text) await ctx.client.configSet({ key: "self_bio", value: clear ? null : text });
     const self_bio = clear ? "" : text || ((await ctx.client.config("self_bio")).config[0]?.value ?? "");
@@ -59,7 +59,7 @@ async function apiWhatsapp(ctx: ApiCtx): Promise<void> {
 
   if ((WHATSAPP_PREF_ACTIONS as readonly string[]).includes(sub)) {
     const jid = ctx.args[1];
-    // The two bare forms that list, as they do locally.
+
     if (!jid && (sub === "show" || sub === "favorite")) {
       const { chats } = await ctx.client.whatsappPrefChats(sub === "show" ? "hidden" : "favorites");
       if (ctx.mode === "json") print(JSON.stringify(chats, null, 2));
@@ -128,14 +128,14 @@ async function apiWhatsappSend(ctx: ApiCtx): Promise<void> {
     }
     return;
   }
-  // One message per file, in order, the caption on the first, as locally. A failure stops the rest and says how far it got.
+
   const results = [];
   for (const [i, f] of files.entries()) {
     try {
       const file = { name: f.name, data_base64: readFileSync(f.path).toString("base64") };
       results.push(await ctx.client.whatsappSend({ to, body: i === 0 ? (body ?? "") : "", confirm: true, file, ...resend }));
     } catch (e) {
-      // OB-1909: the host's "an identical send may already have gone" refusal is shown as it is (after a file went, with what went).
+
       const maybeGone = e instanceof ApiError && e.status === 409 && e.message.includes(MAYBE_ALREADY_GONE_TAIL);
       if (maybeGone && results.length === 0) throw e;
       const message = partialSendMessage({
@@ -159,7 +159,7 @@ export default definePlugin({
     whatsapp: {
       handler: cmdWhatsapp,
       apiHandler: apiWhatsapp,
-      // No flags: every whatsapp flag (--to, --body, --file, --yes, --resend, --limit, --since, --clear, --backfill, --days, --max) is a core flag, shared as is.
+
       help: {
         summary: "Sync, search, send, and configure WhatsApp chats and bridge",
         usage: ["whatsapp <subcommand> [args]"],

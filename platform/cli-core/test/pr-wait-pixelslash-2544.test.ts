@@ -1,5 +1,5 @@
-// OB-2544: `pr-wait` (skills/ob-babysit-pr/scripts/pr-wait) treats a pending PixelSlash status as a human
-// review owed, not CI still running. Driven end to end against a fake `gh` on PATH: no network, no GitHub.
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

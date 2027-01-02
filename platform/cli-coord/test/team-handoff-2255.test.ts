@@ -1,9 +1,9 @@
-// OB-2255, OS-181: a handoff goes to the ticket's team's sentinel, started when the team has none, and never to its
-// architect; a start that fails holds the note. A project in no team sends no note and prints one line. `ob close` withdraws a held note from the same thread, and
-// `spinoff list|gateable --team` keep only the team's rows.
-//
-// The same fakes the readying-note tests use (1133, 1205): a fake T3 seam that records every send and holds a
-// queue, a git stub, and a throwaway SQLite store. Nothing reaches a live T3 or a live database.
+
+
+
+
+
+
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -107,8 +107,8 @@ async function seed(project: string | null, opts: { sentinel?: boolean; architec
     ["loose", "slash"],
   ] as const)
     expect((await addProject((a) => runCli(dbPath, a), p, "--kind", "side", "--team", team)).code).toBe(0);
-  // Every project belongs to a team when it is added; loose is then taken out of its team directly, as a project
-  // registered before the rule would be.
+
+
   db.query("UPDATE project SET group_name = NULL WHERE id = 'loose'").run();
   const itemId = await createItem(db, { type: "task", title: "a team ticket", ...(project ? { projectId: project } : {}) });
   const ref = (await getItem(db, itemId))!.ref ?? itemId;
@@ -174,7 +174,7 @@ describe("a handoff goes to the team's sentinel, never its architect (OB-2255 Do
     expect(t3.launches.map((l) => l.message!.split("\n")[0])).toEqual(["/ob-sentinel"]);
     expect(t3.launches[0]!.message).toContain(ref);
     expect(res.out).toContain("slash sentinel: run 3 opened, thread t3-1, with 1 message in its start brief");
-    // The architect's seat thread (open run 1) gets nothing.
+
     expect(t3.sends.map((s) => s.threadId)).not.toContain("slash-architect-thread");
 
     const second = await addRow(db, "pixelslash");
@@ -189,7 +189,7 @@ describe("a handoff goes to the team's sentinel, never its architect (OB-2255 Do
   test("a team whose sentinel cannot start holds the note; the architect gets nothing", async () => {
     fakeGit();
     const { dbPath, ref } = await seed("pixelslash");
-    // No T3 project for the checkout: the sentinel's start refuses.
+
     const t3 = installFakeT3([]);
     restores.push(t3.restore);
     const res = await runCli(dbPath, ["spinoff", "handoff", ref, "--ci-unchecked", "test"]);
@@ -208,7 +208,7 @@ describe("a handoff goes to the team's sentinel, never its architect (OB-2255 Do
   test("a start that finds another start still launching the sentinel holds the note", async () => {
     fakeGit();
     const { dbPath, ref, db } = await seed("pixelslash");
-    // A parallel start has marked the run and not yet recorded its thread.
+
     await markRoleRun(db, { team: "slash", role: "sentinel", t3Host: t3BaseUrl() });
     const t3 = installFakeT3([CWD_REPO]);
     restores.push(t3.restore);
@@ -304,7 +304,7 @@ describe("spinoff list|gateable --team (OB-2255 Done when 8)", () => {
     const checkout = mkdtempSync(join(tmpdir(), "ob-2255-checkout-"));
     restores.push(() => rmSync(checkout, { recursive: true, force: true }));
     Bun.spawnSync(["mkdir", "-p", join(checkout, ".git")]);
-    // A mapped checkout matches by path, a path whose last segment names a member matches by slug, and the rest do not.
+
     const rows = [{ repo: checkout }, { repo: "/home/x/dev/flakeslash" }, { repo: "omnislash" }, { repo: "/nowhere/omnislash" }];
     const members = [
       { id: "pixel", name: "pixel" },
@@ -321,7 +321,7 @@ describe("spinoff list|gateable --team (OB-2255 Done when 8)", () => {
     let reads = 0;
     const rows = ["paddle", "sail", "mast"].map((repo) => ({ repo }));
     const members = ["oar", "hull"].map((id) => ({ id, name: id }));
-    // `paddle` is the member's checkout under another name, found only through the folders that were read.
+
     expect(rowsInTeam(rows, members, {}, home, () => (reads++, ["crew"]))).toEqual([{ repo: "paddle" }]);
     expect(reads).toBe(1);
   });

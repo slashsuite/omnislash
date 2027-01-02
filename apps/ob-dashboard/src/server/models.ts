@@ -12,10 +12,10 @@ import {
 import { loadFavorites, type T3Favorites } from "../../../cli/src/t3-favorites.ts";
 import { providedStore } from "../../provided-store.ts";
 
-// OS-146: the Models page's server functions over OS-145's `model_routes` setting. The store comes from serve.ts
-// (providedStore), never opened here. Every check of a value is model-routes.ts's, inside the kit's editModels; the
-// validators below only check the request's shape. This host's models file is read to show what it overrides and
-// is never written.
+
+
+
+
 
 export type { ModelsView, SectionEdit, Chain, ModelsEditResult };
 
@@ -60,7 +60,7 @@ const list = (v: unknown, name: string): Array<Record<string, unknown>> => {
   return v.map((e) => (e ?? {}) as Record<string, unknown>);
 };
 
-// The kit checks each chain and the complete reader graph with the CLI validators.
+
 function shapeOf(d: unknown): SectionEdit {
   const o = (d ?? {}) as Record<string, unknown>;
   const active = o.active === null ? null : str(o.active, "active");

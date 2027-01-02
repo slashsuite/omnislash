@@ -7,11 +7,11 @@ import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 import { machineConfigIo } from "../model-routes-io.ts";
 
-// -----------------------------------------------------------------------------
-// Compare Claude links into the personal and omnislash checkouts. Only repoint a differing link
-// when the omnislash copy is newer.
-// It never deletes or writes anything but those links, flat provider links and the Antigravity entry below.
-// -----------------------------------------------------------------------------
+
+
+
+
+
 
 type SkillState = "same" | "differs" | "personal-only";
 
@@ -121,12 +121,12 @@ function inspectSkillLinks(home: string, checkouts: Checkouts): SkillLink[] {
     const target = canonical(resolve(dir, readlinkSync(linkPath)));
     const inSlash = inside(omnislash, target);
     if (inSlash !== null) {
-      // The provider summary reports stale same-name links. Keep unrelated aliases visible.
+
       if (inSlash === join("skills", name)) {
         if (!statSync(target, { throwIfNoEntry: false })?.isDirectory()) continue;
         if (!statSync(join(target, "SKILL.md"), { throwIfNoEntry: false })?.isFile()) continue;
       }
-      // Already the omnislash copy.
+
       out.push({ name, target, state: "same", omnislash: target });
       continue;
     }
@@ -137,7 +137,7 @@ function inspectSkillLinks(home: string, checkouts: Checkouts): SkillLink[] {
       out.push({ name, target, state: "personal-only", omnislash: null });
       continue;
     }
-    // A dangling link (the skill left personal) has no personal copy to be newer, so the omnislash one is.
+
     if (!existsSync(target)) {
       out.push({ name, target, state: "differs", omnislash: copy, newer: "omnislash" });
       continue;
@@ -166,12 +166,12 @@ function fixSkillLinks(home: string, links: SkillLink[]): SkillLink[] {
   });
 }
 
-// -----------------------------------------------------------------------------
-// Antigravity (agy) loads no skill from ~/.claude/skills. Its global customization root is ~/.gemini/config/, and a
-// ~/.gemini/config/skills.json whose `entries` name a folder makes agy scan that folder one level deep for
-// <name>/SKILL.md. One entry pointing at omnislash's skills folder gives agy every ob skill with no copies. agy honours
-// `disable-model-invocation: true` (its own built-in skills carry it), so the role skills start only as /<name>.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
 
 type AgyState = "linked" | "missing" | "unlinked" | "unreadable" | "no-agy" | "no-checkout";
 
@@ -262,9 +262,9 @@ function renderSkillLinks(links: SkillLink[], fix: boolean): string {
     .join("\n");
 }
 
-// T3 asks Codex for skills/list. Its antigravityUserSkillDirectories scans
-// config/skills and antigravity-cli/skills, deduplicating by skill name.
-// .agents/skills is project-scoped for Antigravity.
+
+
+
 function providerLinks(provider: "claude" | "codex" | "antigravity", root: string, checkouts: Checkouts, fix: boolean) {
   const skills = join(canonical(checkouts.omnislash), "skills");
   const personal = canonical(checkouts.personal);
@@ -277,7 +277,7 @@ function providerLinks(provider: "claude" | "codex" | "antigravity", root: strin
     if (!existsSync(root) && provider === "claude") return result("no-claude", "start Claude first");
     if (!existsSync(root)) return provider === "codex" ? result("no-codex", "start Codex first") : result("no-agy", "start Antigravity first");
     if (!statSync(skills, { throwIfNoEntry: false })?.isDirectory()) return result("no-checkout", `no ${skills}`);
-    // An older checkout may have the Claude flag alone. Codex needs its own policy.
+
     for (const name of readdirSync(skills).sort()) {
       if (!statSync(join(skills, name), { throwIfNoEntry: false })?.isDirectory()) continue;
       const file = join(skills, name, "SKILL.md");
@@ -307,7 +307,7 @@ function providerLinks(provider: "claude" | "codex" | "antigravity", root: strin
         symlinkSync(target, path, "dir");
       } else pending.push(name);
     }
-    // Only retire links owned by this checkout, including dangling targets.
+
     for (const name of entries) {
       if (names.includes(name)) continue;
       const path = join(link, name);

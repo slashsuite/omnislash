@@ -1,12 +1,12 @@
-// Error reporting to Sentry for the two OmniSlash daemons on the API host (ob 1657): omnislash-web (serve.ts, which
-// also hosts /api/ob/*) and the WhatsApp bridge supervisor (`ob whatsapp bridge run`). Errors only: no
-// tracing, no profiling, no logs, no breadcrumbs. The timer jobs (sync, backups, alerts) never call this;
-// their failure path is the job-failed alerting.
-//
-// The gate is the DSN. It lives in the ob secret store (never in the repo, never in a unit file), one per
-// Sentry project. No DSN, or a secret store that cannot be read, means `@sentry/bun` is never even loaded:
-// nothing initialised, nothing sent, and the daemon starts exactly as it did before. Reporting is a bonus
-// and must never be the reason a daemon does not start.
+
+
+
+
+
+
+
+
+
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defaultMasterKey, getSecret, hasSecret } from "../secrets.ts";
@@ -93,7 +93,7 @@ function sentryOptions(config: SentryConfig): Record<string, unknown> {
     dsn: config.dsn,
     release: config.release,
     environment: config.environment,
-    // Off at the SDK, as well as scrubbed after it: no user, cookies, headers, bodies or query strings.
+
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -141,7 +141,7 @@ export function reportError(error: unknown, tags: Record<string, string> = {}): 
   try {
     active?.captureException(error, { tags });
   } catch {
-    // Dropped on purpose: a failed report must not turn into a failed request.
+
   }
 }
 
@@ -150,7 +150,7 @@ export async function flushSentry(timeoutMs = 2000): Promise<void> {
   try {
     await active?.flush(timeoutMs);
   } catch {
-    // Same: the exit this precedes matters more than the report.
+
   }
 }
 

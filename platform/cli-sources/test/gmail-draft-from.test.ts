@@ -1,5 +1,5 @@
-// OB-1961 -- `--from`: a draft goes out as a verified Gmail Send-as alias. A fake GmailDraftClient with a
-// Send-as list stands in for Google, so nothing here touches the network and nothing is sent.
+
+
 import { describe, expect, test } from "bun:test";
 import { UsageError } from "../../../apps/cli/src/errors.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";

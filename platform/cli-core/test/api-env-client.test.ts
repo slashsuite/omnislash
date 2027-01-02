@@ -1,6 +1,6 @@
-// `ob env`, the client half of a shared project's secrets, driven through the CLI against the real
-// API (real Postgres, an in-memory master key). The transport hands each request straight to the harness's
-// handler, so a 404 or 403 here is the server's own answer, not a stub's.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -70,7 +70,7 @@ describe("ob env over the API", () => {
         async ({ api }) => {
           expect((await ob(api, ["env", "set", "NAME", "--project", "alpha"], { stdin: `${VALUE}\n` })).code).toBe(0);
 
-          // A fresh working dir and TMPDIR, so the before/after listings see only what this run writes.
+
           const cwd = mkdtempSync(join(process.env.TMPDIR ?? "/tmp", "ob-env-cwd-"));
           const tmp = mkdtempSync(join(process.env.TMPDIR ?? "/tmp", "ob-env-tmp-"));
           const prevCwd = process.cwd();
@@ -86,7 +86,7 @@ describe("ob env over the API", () => {
             expect(r.raw).toBe(`${VALUE}\n`);
             expect({ cwd: listing(cwd), tmp: listing(tmp) }).toEqual(before);
 
-            // The real spawn, stdio inherited: it hands the secret to the child, and the child's exit code is ob's.
+
             envSeams.runChild = spawnChild;
             const real = await ob(api, ["env", "run", "--project", "alpha", "--", "sh", "-c", `test "$NAME" = '${VALUE}'`]);
             expect(real.code, real.err).toBe(0);
@@ -106,7 +106,7 @@ describe("ob env over the API", () => {
           const noCmd = await ob(api, ["env", "run", "--project", "alpha"]);
           expect(noCmd.code).toBe(2);
 
-          // With no API configured, ob env runs on the local store (Postgres by default, so it is on the servable list).
+
           expect(POSTGRES_SERVABLE_COMMANDS.has("env")).toBe(true);
           const local = await runCli(freshDbPath(), ["env", "list", "--project", "nope"]);
           expect(local.code).toBe(1);
@@ -136,12 +136,12 @@ describe("ob env over the API", () => {
           const badVersion = await ob(api, ["env", "get", "NAME", "--project", "alpha", "--version", "0"]);
           expect(badVersion.code).toBe(2);
 
-          // The project is URL-encoded into the path: a name with a slash reaches the server as one project.
+
           const slashed = await ob(api, ["env", "list", "--project", "x/y"]);
           expect(slashed.code).toBe(1);
           expect(slashed.err).toContain("no project 'x/y'");
 
-          // A value in argv is refused, not silently dropped for stdin.
+
           const argvValue = await ob(api, ["env", "set", "ARGV_NAME", VALUE, "--project", "alpha"], { stdin: `${NEXT_VALUE}\n` });
           expect(argvValue.code).toBe(2);
           expect(argvValue.err).toContain("takes one <name>");
@@ -218,7 +218,7 @@ describe("ob env over the API", () => {
             expect(r.code, bad).toBe(1);
             expect(r.err).toContain("must match");
           }
-          // A rotate is held to the same rule; the name check comes before the not-found.
+
           const rot = await ob(api, ["env", "rotate", "BAD-NAME", "--project", "alpha"], { stdin: `${VALUE}\n` });
           expect(rot.code).toBe(1);
           expect(rot.err).toContain("must match");
@@ -260,7 +260,7 @@ describe("ob env over the API", () => {
         [alice.entry],
         async ({ api, store }) => {
           expect((await ob(api, ["env", "set", "LEGACY", "--project", "alpha"], { stdin: `${VALUE}\n` })).code).toBe(0);
-          // The server refuses this name on set, so write it under the row directly, as an old row would be.
+
           await store.q.update(store.t.projectSecret).set({ name: "LEGACY-NAME" }).where(eq(store.t.projectSecret.name, "LEGACY"));
           const listed = await ob(api, ["env", "list", "--project", "alpha", "--quiet"]);
           expect(listed.out).toBe("LEGACY-NAME\n");
@@ -298,7 +298,7 @@ describe("ob env over the API", () => {
           expect((await ob(api, ["env", "get", "SPACED", "--project", "alpha"])).raw).toBe(`${spaced}\n`);
           expect((await ob(api, ["env", "set", "BLANK", "--project", "alpha"], { stdin: "  \n" })).code).toBe(2);
 
-          // The local backend: the same handlers, with no deps, so the key comes from this machine's key file.
+
           const dir = mkdtempSync(join(process.env.TMPDIR ?? "/tmp", "ob-env-key-"));
           const keyFile = join(dir, "master.key");
           writeFileSync(keyFile, randomBytes(32).toString("base64"));

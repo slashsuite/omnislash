@@ -9,7 +9,7 @@ import { __setT3Seam, type T3Seam } from "../src/t3/dispatch.ts";
 import { goodNightMessage, scheduledBeforeLock, t3Night } from "../src/t3/night.ts";
 import { freshDbPath, runCli } from "./helpers.ts";
 
-// `ob t3 night` and the scheduled-task list `ob night start` prints, on a fake T3 seam. No live T3.
+
 
 const UNTIL = "2026-12-06T06:00:00.000Z";
 
@@ -241,7 +241,7 @@ describe("ob night start prints the scheduled list", () => {
   });
 
   describe("a next run that is not a string", () => {
-    // What T3 could answer whatever its type says: an epoch number, one past the lock's end, and no field at all.
+
     const at = (nextRunAt: unknown) => ({ nextRunAt }) as Partial<T3ScheduledTask>;
     const { nextRunAt: _none, ...missing } = task("missing");
     const tasks = {

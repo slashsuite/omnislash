@@ -43,7 +43,7 @@ async function seedLaunched(
 
 describe("isLandable, the one predicate (471, OB-1924)", () => {
   const cases: Array<[string, string | null, boolean, boolean]> = [
-    // label, state, landable when not handed off, landable when handed off
+
     ["landable", "State: landable — gate green", true, true],
     ["the ready alias", "State: ready — gated", true, true],
     ["needs-human", "State: needs-human — look", false, true],

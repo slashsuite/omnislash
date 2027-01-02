@@ -1,5 +1,5 @@
-// OS-315: the four schedule writes against a real SQLite store, each checked for what it changes and what it leaves.
-// The guard tests (writes-guard.test.ts) never open a store, so a wrapper calling the wrong core write passed them.
+
+
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +20,7 @@ const MADE = new Date("2026-11-20T09:00:00.000Z");
 beforeEach(async () => {
   await store?.close();
   store = await openStore({ kind: "sqlite", path: join(dir, `ob-${n++}.sqlite`), create: true });
-  // A daily job made long ago: its stored next time is in the past of MADE's day, far from now.
+
   await createScheduledJob(store, { name: "nightly", schedule_kind: "interval", schedule_expr: "1d", target_kind: "command", command: "echo ok" }, MADE);
 });
 

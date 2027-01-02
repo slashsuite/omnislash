@@ -35,7 +35,7 @@ import { setConfig } from "../../../apps/cli/src/config.ts";
 
 const PG_BUDGET = spawnBudget(2);
 
-// NO real bridge / binary / network / filesystem: every process + fetch + fs touch is an injected seam.
+
 
 const CFG: BridgeConfig = {
   bin: "/opt/wa/whatsapp-bridge/whatsapp-bridge",
@@ -60,8 +60,8 @@ function idleDeps(over: Partial<BridgeDeps> = {}): BridgeDeps {
     execPathOf: () => null,
     realpath: (p) => p,
     readLogTail: () => null,
-    // Recency is UNKNOWN unless a test says otherwise: no `stat`, no `ps`, and - the point - never a
-    // manufactured "stale" that would silently change a verdict the test did not ask about.
+
+
     logMtime: () => null,
     processStartedAt: () => null,
     lastMessageAt: () => null,
@@ -123,10 +123,10 @@ describe("startBridge", () => {
     expect(spawns).toHaveLength(1);
     const s = spawns[0]!;
     expect(s.cmd).toEqual([CFG.bin]);
-    expect(s.opts.cwd).toBe(CFG.cwd); // cwd = the binary's own dir (needs store/ beside it)
+    expect(s.opts.cwd).toBe(CFG.cwd);
     expect(s.opts.detached).toBe(true);
     const env = s.opts.env as Record<string, string>;
-    expect(env.WHATSAPP_BRIDGE_PORT).toBe("8099"); // parsed from whatsapp_bridge_url
+    expect(env.WHATSAPP_BRIDGE_PORT).toBe("8099");
     expect(s.opts.logPath).toBe(CFG.logPath);
 
     expect(pids).toEqual([{ path: CFG.pidPath, pid: 4242 }]);
@@ -232,7 +232,7 @@ describe("classifyPortOccupant (#119 fault A: a pid match is not a foreign pid)"
       idleDeps({
         listenerPid: () => 4242,
         readPidfile: () => null,
-        // a RUNNING process reports its physical path
+
         execPathOf: () => "/private/var/wa/whatsapp-bridge",
         realpath: (p) => (p === "/var/wa/whatsapp-bridge" ? "/private/var/wa/whatsapp-bridge" : p),
       }),
@@ -271,9 +271,9 @@ describe("samePath", () => {
   });
 
   test("a listener's executable resolves to an ABSOLUTE path, so exec-path evidence can match cfg.bin (1936)", async () => {
-    // `ps -o comm=` on Linux prints only the basename, which never equals a full cfg.bin: exec-path
-    // evidence would never fire there, and a wrongly-DOWN bridge was the consequence once a foreign
-    // occupant stopped counting as running.
+
+
+
     const path = realExecPathOf(process.pid);
     expect(path).toBeTruthy();
     expect(path!.startsWith("/")).toBe(true);
@@ -310,18 +310,18 @@ describe("runBridge (foreground / daemon-supervised)", () => {
     expect(s.opts.logPath).toBe(CFG.logPath);
     expect(pids).toEqual([{ path: CFG.pidPath, pid: 3131 }]);
 
-    // it BLOCKS: the returned exited promise is still pending until the child exits...
+
     let done = false;
     void handle.exited.then(() => (done = true));
     await Promise.resolve();
     expect(done).toBe(false);
     expect(removed).toHaveLength(0);
 
-    // ...and the pidfile is cleaned up once the child exits.
+
     resolveExit(0);
     await handle.exited;
-    // Only its OWN pidfile: runBridge wrote just that one, and removing the legacy file here would
-    // delete a record belonging to a different bridge (310).
+
+
     expect(removed).toEqual([CFG.pidPath]);
   });
 
@@ -382,7 +382,7 @@ describe("runBridge (foreground / daemon-supervised)", () => {
     const deps = idleDeps({
       listenerPid: () => 60233,
       readPidfile: () => 60233,
-      isAlive: () => false, // the pidfile pid is what lsof reports; liveness is irrelevant here
+      isAlive: () => false,
       writePidfile: () => {},
       runSpawn: () => (spawns.push(1), { pid: 1, exited: Promise.resolve(0), kill: () => {} }),
     });
@@ -390,7 +390,7 @@ describe("runBridge (foreground / daemon-supervised)", () => {
     expect(outcome.alreadyRunning).toBe(true);
     const noop = outcome as Extract<RunOutcome, { alreadyRunning: true }>;
     expect(noop.pid).toBe(60233);
-    // 221: it is a no-op, NOT an error - but the human still gets the whole explanation.
+
     expect(noop.note).toMatch(/our WhatsApp bridge is already up on port 8099 \(pid 60233/);
     expect(noop.note).toMatch(/nothing to do/);
     expect(noop.note).not.toMatch(/foreign/);
@@ -403,7 +403,7 @@ describe("runBridge (foreground / daemon-supervised)", () => {
       CFG,
       idleDeps({
         listenerPid: () => 60233,
-        readPidfile: () => null, // no pidfile: the occupant is ours by its executable path
+        readPidfile: () => null,
         execPathOf: () => CFG.bin,
         writePidfile: (path, pid) => writes.push({ path, pid }),
         removePidfile: (p) => writes.push(p),
@@ -422,7 +422,7 @@ describe("runBridge (foreground / daemon-supervised)", () => {
     const store = sqliteStoreFor(db);
     const now = nowIso();
     const job = jobForInvocation("whatsapp", ["bridge", "run"], {});
-    expect(job).toBe("whatsapp-bridge"); // it IS the declared KeepAlive job, so the seam records it
+    expect(job).toBe("whatsapp-bridge");
     const upDeps = idleDeps({
       listenerPid: () => 60233,
       readPidfile: () => 60233,
@@ -432,8 +432,8 @@ describe("runBridge (foreground / daemon-supervised)", () => {
       },
     });
 
-    // ten relaunches onto a healthy bridge, recorded exactly as the seam in run() records them: the
-    // handler returns without setting an exit code, which is `ok`.
+
+
     for (let i = 10; i >= 1; i--) {
       const at = new Date(Date.parse(now) - i * 10_000).toISOString();
       await recordJobAttempt(store, job!, at);
@@ -445,7 +445,7 @@ describe("runBridge (foreground / daemon-supervised)", () => {
     const health = (await jobHealth(store, { now })).find((h) => h.job === "whatsapp-bridge")!;
     expect(health.consecutive_failures).toBe(0);
     expect(health.last_error).toBeNull();
-    expect(health.state).toBe("unscheduled"); // a KeepAlive process, never "failing"
+    expect(health.state).toBe("unscheduled");
     expect((await computeAlerts(sqliteStoreFor(db), { focusProject: null, now })).filter((a) => a.rule >= 7)).toEqual([]);
   });
 });
@@ -461,8 +461,8 @@ describe("stopBridge", () => {
       removePidfile: (p) => removed.push(p),
     });
     expect(kills).toEqual([{ pid: 555, signal: "SIGTERM" }]);
-    // BOTH pidfiles (310): recordedPid falls back to the legacy one, so leaving it behind would let the
-    // next status read resurrect the pid this stop just killed.
+
+
     expect(removed).toEqual([CFG.pidPath, CFG.legacyPidPath]);
     expect(res).toEqual({ stopped: true, pid: 555 });
   });
@@ -584,7 +584,7 @@ describe("bridgeStatus health states (#119 fault B: port-open is not logged-in)"
       log: "logged-in",
     });
     expect(res.remedy).toBeNull();
-    // even "healthy" states plainly that connected:true is transport, not login state
+
     expect(res.signals.join("\n")).toMatch(/does NOT prove the WhatsApp session is authenticated/);
   });
 
@@ -595,19 +595,19 @@ describe("bridgeStatus health states (#119 fault B: port-open is not logged-in)"
         readPidfile: () => 60233,
         isAlive: (p) => p === 60233,
         readToken: () => "tok",
-        // the websocket reconnects, so /api/health says connected:true while login is rejected
+
         fetch: mockHealth({ status: 200, body: { connected: true, status: "ok", timestamp: 1 } }),
         readLogTail: () => DELETED_DEVICE_LOG,
-        pairedDeviceCount: () => 1, // the deleted device LEAVES its pairing row behind
+        pairedDeviceCount: () => 1,
       }),
     );
     expect(res.health).toBe("unauthenticated");
     expect(res.health).not.toBe("healthy");
     expect(res.log).toBe("deleted-device");
-    expect(res.probe).toBe("connected"); // the proxy signal is still reported, just not believed
+    expect(res.probe).toBe("connected");
     expect(res.remedy).toContain(CFG.pairingDbPath);
     expect(res.remedy).toMatch(/scan the QR/);
-    // the pairing row must never be presented as proof the pairing works
+
     expect(res.signals.join("\n")).toMatch(/cannot prove the pairing still works/);
   });
 
@@ -632,7 +632,7 @@ describe("bridgeStatus health states (#119 fault B: port-open is not logged-in)"
       idleDeps({
         readPidfile: () => 111,
         isAlive: (p) => p === 111,
-        readLogTail: () => null, // log unreadable / rotated
+        readLogTail: () => null,
         fetch: (() => Promise.reject(new Error("ECONNREFUSED"))) as unknown as typeof fetch,
       }),
     );
@@ -678,7 +678,7 @@ describe("bridgeStatus health states (#119 fault B: port-open is not logged-in)"
       idleDeps({
         listenerPid: () => 222,
         execPathOf: () => "/usr/local/bin/some-other-server",
-        // even a LOGGED-IN line in our own (old) log must not dress a stranger's port up as healthy
+
         readLogTail: () => "[Client INFO] Successfully logged in as 27...",
         fetch: (() => {
           probed = true;
@@ -687,7 +687,7 @@ describe("bridgeStatus health states (#119 fault B: port-open is not logged-in)"
       }),
     );
     expect(res).toMatchObject({ running: false, pid: 222, source: "port", health: "unknown" });
-    // A stranger is never handed our bridge bearer, and its answer would not be about our session.
+
     expect(probed).toBe(false);
     expect(res.remedy).toMatch(/port 8099 is already in use by pid 222/);
     expect(res.remedy).toMatch(/not our bridge/);
@@ -729,9 +729,9 @@ describe("bridgeStatus health states (#119 fault B: port-open is not logged-in)"
   });
 });
 
-// 1347. Two failures, one verdict: the check spent 13 days saying UNKNOWN while the log named the cause
-// on its newest lines, and it quoted a 13-day-old login line as "whatsmeow's own direct report of the
-// session state". Both are pinned here - no ssh, no live bridge, no real log.
+
+
+
 describe("a refused client and a stale log (1347)", () => {
   const DAY = 24 * 3600_000;
   const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -743,9 +743,9 @@ describe("a refused client and a stale log (1347)", () => {
         readPidfile: () => 783255,
         isAlive: (p) => p === 783255,
         readLogTail: () => CLIENT_OUTDATED_LOG,
-        // The measured shape: the process has been up since before the log's last write, and nothing has
-        // been written to it for 13 days. A REFUSAL survives that - it is a fact about the code we are
-        // running, not a claim about the present - which is why this verdict is not "unknown".
+
+
+
         logMtime: () => ago(13 * DAY),
         processStartedAt: () => ago(14 * DAY),
         fetch: mockHealth({ status: 503, body: { connected: false, status: "disconnected" } }),
@@ -756,14 +756,14 @@ describe("a refused client and a stale log (1347)", () => {
     expect(res.probe).toBe("disconnected");
     expect(res.remedy).toMatch(/go\.mau\.fi\/whatsmeow@latest/);
     expect(res.remedy).toMatch(/bridge build script/);
-    // The remedy the old code would have given here - move the store aside and scan a QR - would throw
-    // away a working pairing and fix nothing, so it must not appear.
+
+
     expect(res.remedy).not.toMatch(/scan (the|a) QR/);
     expect(res.remedy).not.toMatch(/move .* aside/);
     expect(res.signals.join("\n")).toMatch(/please update whatsmeow library/);
-    // The machine-only doctor pushes `signals.slice(0, 3)` as its alert body, and this outage trips the
-    // same `probe != connected` trigger as a dead session - so the CAUSE has to be inside those three,
-    // or every 405 alert says "session not connected" and somebody re-pairs a working bridge.
+
+
+
     expect(res.signals.slice(0, 3).join("\n")).toMatch(/CAUSE is the bridge's whatsmeow version/);
     const headline = bridgeStatusHeadline(res);
     expect(headline).toMatch(/Client outdated/);
@@ -782,12 +782,12 @@ describe("a refused client and a stale log (1347)", () => {
         fetch: mockHealth({ status: 503, body: { connected: false, status: "disconnected" } }),
       }),
     );
-    expect(res.log).toBe("logged-in"); // what the classifier read
-    expect(res.logStale).toBe(true); // and the qualifier the verdict now carries
+    expect(res.log).toBe("logged-in");
+    expect(res.logStale).toBe(true);
     expect(res.health).toBe("unknown");
     expect(res.signals.join("\n")).toMatch(/PREDATES the running bridge/);
     expect(res.signals.join("\n")).not.toMatch(/direct\s+report of the session state/);
-    // The remedy must not send anybody to re-pair a bridge that has simply stopped talking.
+
     expect(res.remedy).toMatch(/has not been written to since/);
     expect(res.remedy).not.toMatch(/scan the QR/);
   });
@@ -865,13 +865,13 @@ describe("a refused client and a stale log (1347)", () => {
   test("logIsStale: an old write, or one that predates the process - and nothing else", () => {
     const now = Date.parse("2026-10-18T12:00:00.000Z");
     const at = (iso: string) => iso;
-    // Nothing written for over an hour: whatever is in there is history.
+
     expect(logIsStale(at("2026-10-18T10:00:00.000Z"), null, now)).toBe(true);
-    // Written after the process started, within the hour: current.
+
     expect(logIsStale(at("2026-10-18T11:30:00.000Z"), at("2026-10-18T11:00:00.000Z"), now)).toBe(false);
-    // Recent by the clock, but the write PREDATES this run - so no line in it is from this run.
+
     expect(logIsStale(at("2026-10-18T11:59:59.000Z"), at("2026-10-18T12:00:00.000Z"), now)).toBe(true);
-    // Unknown recency is never stale.
+
     expect(logIsStale(null, at("2026-10-18T11:00:00.000Z"), now)).toBe(false);
     expect(logIsStale("not a date", null, now)).toBe(false);
   });
@@ -936,12 +936,12 @@ describe("classifyBridgeLog", () => {
 
   test("405 'Client outdated' names the CAUSE, and outranks the login line above it (1347)", async () => {
     expect(classifyBridgeLog(CLIENT_OUTDATED_LOG)).toBe("client-outdated");
-    // Each of the three ways WhatsApp says it, on its own - the log is not quoted consistently.
+
     expect(classifyBridgeLog('<failure location="lla" reason="405"/>')).toBe("client-outdated");
     expect(classifyBridgeLog("[Client ERROR] ❌ Client outdated - please update whatsmeow library")).toBe(
       "client-outdated",
     );
-    // ...and a login AFTER the refusal is a fresh verdict, so the newest decisive line still wins.
+
     expect(classifyBridgeLog(`${CLIENT_OUTDATED_LOG}\n[Client INFO] Successfully logged in as 27…`)).toBe(
       "logged-in",
     );
@@ -951,7 +951,7 @@ describe("classifyBridgeLog", () => {
     expect(logShowsReconnectLoop(DELETED_DEVICE_LOG)).toBe(true);
     expect(logShowsReconnectLoop(null)).toBe(false);
     expect(logShowsReconnectLoop("[Client INFO] Starting WhatsApp client...")).toBe(false);
-    // The 405 log ends with a refusal and no reconnect chatter.
+
     expect(logShowsReconnectLoop(CLIENT_OUTDATED_LOG)).toBe(false);
   });
 });
@@ -978,7 +978,7 @@ describe("zeroResultNote (a zero from a logged-out bridge is not a quiet zero)",
     const dead = zeroResultNote({ health: "unauthenticated", remedy: "move whatsapp.db aside" });
     expect(dead).toMatch(/NOT AUTHENTICATED/);
     expect(dead).toContain("move whatsapp.db aside");
-    // A refused client is not a pairing problem, so the zero does not say "re-linked" (1347).
+
     const refused = zeroResultNote({
       health: "unauthenticated",
       log: "client-outdated",
@@ -1005,7 +1005,7 @@ describe("ensureLoopbackNoProxy (183 — probe must bypass the sandbox proxy)", 
   test("is additive + idempotent — preserves existing exemptions, no duplicates", async () => {
     const env: Record<string, string | undefined> = { NO_PROXY: "example.com,127.0.0.1" };
     ensureLoopbackNoProxy(env);
-    ensureLoopbackNoProxy(env); // second call must not duplicate
+    ensureLoopbackNoProxy(env);
     const hosts = (env.NO_PROXY ?? "").split(",");
     expect(hosts).toContain("example.com");
     expect(hosts.filter((h) => h === "127.0.0.1")).toHaveLength(1);
@@ -1017,7 +1017,7 @@ describe("whatsapp-bridge daemon slot", () => {
   test("registered KeepAlive + RunAtLoad running the blocking `whatsapp bridge run`", async () => {
     const job = daemonJobs("/home/u").find((j) => j.job === "whatsapp-bridge");
     expect(job).toBeDefined();
-    expect(job!.args.slice(1)).toEqual(["whatsapp", "bridge", "run"]); // the foreground mode, not start
+    expect(job!.args.slice(1)).toEqual(["whatsapp", "bridge", "run"]);
     expect(job!.opts.keepAlive).toBe(true);
     expect(job!.opts.runAtLoad).toBe(true);
   });
@@ -1030,11 +1030,11 @@ describe("whatsapp-bridge daemon slot", () => {
   });
 });
 
-// ── one bridge, one log, one pidfile (310) ────────────────────────────────────────────────────────
-// A throwaway bridge on ANOTHER port, with its own store, wrote into the shared log and overwrote the
-// shared pidfile — and because classifyBridgeLog takes the newest decisive line, the LIVE healthy bridge
-// then reported NOT AUTHENTICATED. A false green is bad; a false red on a working session sends nobody to
-// look and would have raised a rule-11 alert against a bridge that was ingesting fine.
+
+
+
+
+
 
 describe("per-port runtime paths (310)", () => {
   test("two bridges on different ports share NO log and NO pidfile", async () => {
@@ -1047,7 +1047,7 @@ describe("per-port runtime paths (310)", () => {
       expect(a.port).not.toBe(b.port);
       expect(a.logPath).not.toBe(b.logPath);
       expect(a.pidPath).not.toBe(b.pidPath);
-      // Both carry the port, so which file belongs to which bridge is readable off the name.
+
       expect(a.pidPath).toContain(String(a.port));
       expect(b.logPath).toContain(String(b.port));
     } finally {
@@ -1062,7 +1062,7 @@ describe("per-port runtime paths (310)", () => {
       const cfg = await bridgeConfig(db, "/home/ob");
       expect(cfg.legacyPidPath).toBe("/home/ob/.local/share/omnislash/whatsapp-bridge.pid");
       expect(cfg.legacyLogPath).toBe("/home/ob/.local/share/omnislash/logs/whatsapp-bridge.log");
-      // And they are NOT the paths a new bridge writes.
+
       expect(cfg.pidPath).not.toBe(cfg.legacyPidPath);
     } finally {
       await lease.release();
@@ -1070,7 +1070,7 @@ describe("per-port runtime paths (310)", () => {
   }, PG_BUDGET);
 
   test("status finds a bridge whose pid is only in the LEGACY pidfile", async () => {
-    // The upgrade case: systemd already had a bridge running, its pid recorded under the old name.
+
     const res = await bridgeStatus(CFG, {
       readPidfile: (p) => (p === CFG.legacyPidPath ? 4242 : null),
       isAlive: () => true,
@@ -1082,9 +1082,9 @@ describe("per-port runtime paths (310)", () => {
     });
     expect(res.running).toBe(true);
     expect(res.pid).toBe(4242);
-    // And it says WHICH file that pid came from. Naming the per-port path while the value came from the
-    // legacy one sends the reader to `cat` an empty file — the small lie these provenance lines exist to
-    // avoid, and one this fix shipped with for a moment before the live server showed it.
+
+
+
     expect(res.signals.some((sig) => sig.includes(CFG.legacyPidPath))).toBe(true);
     expect(res.signals.some((sig) => sig.includes(`from ${CFG.pidPath}`))).toBe(false);
   });
@@ -1093,14 +1093,14 @@ describe("per-port runtime paths (310)", () => {
     const res = await bridgeStatus(CFG, {
       readPidfile: (p) => (p === CFG.pidPath ? 4242 : null),
       isAlive: () => true,
-      // The per-port log does not exist yet; the running bridge's fd is on the legacy one.
+
       readLogTail: (p) => (p === CFG.legacyLogPath ? "Successfully logged in\n" : null),
       lastMessageAt: () => null,
       pairedDeviceCount: () => 1,
       fetch: (async () => new Response(JSON.stringify({ connected: true }))) as unknown as typeof fetch,
     });
     expect(res.log).toBe("logged-in");
-    // Provenance must point at the file that was read, or the reader goes and tails an empty one.
+
     expect(res.signals.some((sig) => sig.includes(CFG.legacyLogPath))).toBe(true);
   });
 
@@ -1114,7 +1114,7 @@ describe("per-port runtime paths (310)", () => {
       pairedDeviceCount: () => 1,
       fetch: (async () => new Response(JSON.stringify({ connected: true }))) as unknown as typeof fetch,
     });
-    // This is the 274 regression in miniature: another bridge's QR prompt must NOT downgrade this one.
+
     expect(res.log).toBe("logged-in");
     expect(res.health).toBe("healthy");
   });

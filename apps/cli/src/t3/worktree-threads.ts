@@ -2,11 +2,11 @@ import { isT3ThreadStatus, T3_LIVE_STATUSES, T3Error, type T3Project, type T3Thr
 import { canonicalPath, readThreadHeader, type T3Seam } from "./dispatch.ts";
 import { headerRuleFor, listThreads, titledRole } from "./settle-sweep.ts";
 
-// Which T3 threads work in which folder, for `ob spinoff sweep`. The folder is on a thread's header only, so a header
-// is read for every thread that could hold one: each unsettled thread, a settled one T3 lists as live (settled is
-// organisational, a settled thread can still run), each role thread, and an idle subagent under a live thread,
-// because T3 shows a working subagent as idle. A settled thread that finished can still have a question waiting, which
-// only its header shows: `settledWaiting` reads those, once, when there is something to delete.
+
+
+
+
+
 
 /** A thread and the folder it works in. */
 export interface BoundThread {
@@ -46,7 +46,7 @@ async function readHeads(seam: T3Seam, ids: string[], heads: Map<string, T3Threa
         try {
           heads.set(id, await readThreadHeader(seam, id));
         } catch (err) {
-          // Deleted: it works nowhere. Anything else is "could not look", which is the caller's failed read.
+
           if (!(err instanceof T3Error && err.code === "thread_not_found")) throw err;
         }
       }
@@ -93,11 +93,11 @@ export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[
     listEach(seam, projects, { settled: true, ...(again ? { statuses: [...T3_LIVE_STATUSES] } : {}) }),
   ]);
   const listed = new Map<string, T3ThreadSummary>();
-  // A thread settled or reopened between the two lists is on both: the open reading wins.
+
   for (const t of [...(again?.known.listed.filter((k) => k.settled !== false) ?? []), ...settled, ...open]) listed.set(t.threadId, t);
   const roles = new Set(opts.roleThreads);
   const bound = again ? again.known.threads.filter((t) => inside(again.path, t.path)).map((t) => t.threadId) : [];
-  // By the full read's list: a header read after it can show a thread reopened since.
+
   const wasOpen = new Set(again?.known.listed.filter((t) => t.settled === false).map((t) => t.threadId));
   const elsewhere = new Set(again?.known.threads.filter((t) => !inside(again.path, t.path) && !t.settled && wasOpen.has(t.threadId) && !roles.has(t.threadId)).map((t) => t.threadId));
   const heads = new Map<string, T3Thread>();

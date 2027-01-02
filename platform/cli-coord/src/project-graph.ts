@@ -103,7 +103,7 @@ export function explainAffectedProjects(
       paths.set(project, [{ project, via: "changed" }]);
     }
 
-    // Sorted roots and neighbours make first discovery the least shortest path, even in cycles.
+
     for (const project of queue) {
       const next = consumers.get(project)!;
       next.sort((a, b) => compare(a.project, b.project) || compare(a.via, b.via));

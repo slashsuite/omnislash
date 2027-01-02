@@ -1,6 +1,6 @@
-// OB-2276: `ob ci main` and `ob github hooks`. The subcommands, the flags and every printed line live HERE, once;
-// the local command and the API client differ only in the backend they pass (this host's store, or HTTP). The
-// rules are in ../ci-main.ts.
+
+
+
 import type { Ctx, Flags } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { print, type Mode } from "../output.ts";

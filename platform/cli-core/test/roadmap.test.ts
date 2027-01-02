@@ -10,9 +10,9 @@ import {
   onTrack,
 } from "../../../apps/cli/src/commands/roadmap.ts";
 
-// Open the DB directly rather than via test/helpers.ts (which imports cli.ts and
-// sibling command modules still being built in parallel). This test only needs
-// the schema + roadmap logic.
+
+
+
 function freshDb() {
   return openDb(join(tmpdir(), `ob-test-${randomUUID()}.sqlite`));
 }
@@ -39,7 +39,7 @@ describe("computeProgress (pure)", () => {
 describe("onTrack (pure)", () => {
   const created = "2026-01-01T00:00:00Z";
   const target = "2026-12-31T00:00:00Z";
-  const midYear = new Date("2026-07-01T00:00:00Z"); // ~half elapsed
+  const midYear = new Date("2026-07-01T00:00:00Z");
 
   test("no target date -> no_target", async () => {
     const r = onTrack(0.5, created, null, midYear);
@@ -89,7 +89,7 @@ describe("roadmap members + progress (integration)", () => {
       memberIds.push(id);
       await addLink(db, id, "roadmap_member", roadmapId);
     }
-    // Close 2 of the 4.
+
     await setStatus(db, memberIds[0]!, "open", "done");
     await setStatus(db, memberIds[1]!, "open", "done");
 
@@ -101,12 +101,12 @@ describe("roadmap members + progress (integration)", () => {
     expect(progress.total).toBe(4);
     expect(progress.fraction).toBeCloseTo(0.5);
 
-    // Roadmap was created "now"; a target in 2030 means almost no time elapsed
-    // yet 50% done -> ahead.
+
+
     const future = onTrack(progress.fraction, "2026-07-16T00:00:00Z", "2030-01-01T00:00:00Z", new Date("2026-07-16T00:00:00Z"));
     expect(future.verdict).toBe("ahead");
 
-    // A target already in the past with only 50% done -> behind.
+
     const past = onTrack(progress.fraction, "2025-01-01T00:00:00Z", "2025-06-01T00:00:00Z", new Date("2026-07-16T00:00:00Z"));
     expect(past.verdict).toBe("behind");
   });
@@ -117,7 +117,7 @@ describe("roadmap members + progress (integration)", () => {
     const a = await createItem(db, { type: "task", title: "a" });
     const b = await createItem(db, { type: "task", title: "b" });
     const c = await createItem(db, { type: "task", title: "c" });
-    // Link with no position for a, then positions for b and c.
+
     await addLink(db, a, "roadmap_member", roadmapId);
     await addLink(db, b, "roadmap_member", roadmapId);
     await addLink(db, c, "roadmap_member", roadmapId);
@@ -129,7 +129,7 @@ describe("roadmap members + progress (integration)", () => {
     ).run(1, c, roadmapId);
 
     const ids = (await getRoadmapMembers(db, roadmapId)).map((m) => m.id);
-    // c(pos 1), b(pos 2), then a(no position, last).
+
     expect(ids).toEqual([c, b, a]);
   });
 });

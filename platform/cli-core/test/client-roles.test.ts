@@ -36,7 +36,7 @@ test("standalone doctor links public skills beside independent project rules and
   }
   const doctor = () => JSON.parse(run(ob, "skills", "doctor", "--fix", "--json"));
   try {
-    // Invalid values fail locally if Bun dotenv or either default file wins discovery.
+
     mkdirSync(join(home, ".config/ob"), { recursive: true });
     writeFileSync(join(home, ".config/ob/servers.jsonc"), "invalid servers");
     writeFileSync(join(home, ".omnislash_api_url"), "invalid URL");

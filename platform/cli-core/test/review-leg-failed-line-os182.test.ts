@@ -1,5 +1,5 @@
-// OS-182: a failed review leg ends on one stderr line saying why, for the review line to copy:
-// `review-leg: <leg> failed: exit <n>: <first line of the child stderr>`.
+
+
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -97,7 +97,7 @@ describe("OS-182: review-leg.ts ends a failed leg on that line", () => {
         stderr: "pipe",
         env: {
           ...process.env,
-          // An empty bin dir and bun's own dir only: no agy.
+
           PATH: `${join(dir, "empty")}:${join(process.execPath, "..")}`,
           TMPDIR: dir,
           OB_MODELS_FILE: join(dir, "models.jsonc"),

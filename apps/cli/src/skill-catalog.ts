@@ -17,7 +17,7 @@ function frontmatter(text: string): Map<string, string> | null {
     if (!match) continue;
     let value = (match[2] ?? "").trim();
     if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
-    // A block scalar (">", "|-") takes its text from the indented lines below it.
+
     if (/^[>|][+-]?$/.test(value)) {
       const rest = body.slice(i + 1);
       const stop = rest.findIndex((next) => next.trim() !== "" && !/^\s/.test(next));

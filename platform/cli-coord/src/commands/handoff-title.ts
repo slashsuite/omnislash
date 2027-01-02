@@ -29,7 +29,7 @@ function timestamp(value: unknown): number {
   return ms;
 }
 
-// One page only. Even a plausible total_count cannot excuse a pagination link.
+
 function read(input: HandoffCiInput, path: string): unknown {
   const result = input.sh(["gh", "api", "--hostname", "github.com", "--include", endpoint + path], input.worktree, 30_000);
   requireProof(result.ok && result.out);
@@ -64,7 +64,7 @@ export function titleReplacement(input: HandoffCiInput, pr: Fields, reread: () =
     const titleRuns = new Set([cancelled.run, ...successes.map(c => c.run)]);
     requireProof(titleRuns.size === titles.length && !titleRuns.has(gate.run));
 
-    // A noncanonical link could alias a job already counted, even with a different name.
+
     const jobs = new Set<number>();
     for (const row of rows) {
       if (row.__typename === "StatusContext") {

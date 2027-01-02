@@ -1,4 +1,4 @@
-// OB-2261: the commit both dashboard builds bake into <meta name="build-commit">.
+
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

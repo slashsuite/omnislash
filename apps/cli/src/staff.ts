@@ -175,7 +175,7 @@ export async function resolveActor(
   const rows = rel ? await projectRoles(s, rel.initiative_key) : [];
   for (const row of rows)
     if (row.email === email && (row.role !== "pm" || companyList.includes("pm"))) roles.add(row.role as Project);
-  // Evaluate direct assignments before grants add any deputy roles.
+
   const discoveryPm = "personId" in who && roles.has("pm") && !rows.some(row => row.role === "sponsor");
   let deputy: Actor["deputy"];
   const own = normalize(ctx.madeBy ?? "") === email;
@@ -232,7 +232,7 @@ export async function ioRouting(db: Db, d: StaffDirectory, at = nowIso()) {
   return { io, deputyIo };
 }
 
-// Serialize even the absence of a sponsor with assignment inserts.
+
 export async function lockStaff(s: Store) {
   if (s.kind === "postgres")
     await s.q
@@ -522,7 +522,7 @@ export function revokeGrant(db: Db, d: StaffDirectory, by: string, grantId: numb
   });
 }
 
-// Report assignments even if the directory cannot currently verify employment.
+
 export async function releaseRoles(s: Store, key: string, requester: string | null) {
   const roles: Record<Role, string[]> = {
     requester: requester ? [requester] : [], sponsor: [], pm: [], business_owner: [], process_owner: [],

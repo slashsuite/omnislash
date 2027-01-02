@@ -58,7 +58,7 @@ export async function scopingStory(s: Store) {
   await s.q.update(item).set({ project_id: "elsewhere" }).where(eq(item.id, other.id));
   await expect(save("risk", held)).rejects.toHaveProperty("message", trackerSetupError);
   await s.q.update(item).set({ project_id: "intake" }).where(eq(item.id, other.id));
-  // Move after preflight, when jasperWrite resolves its stamp. Neither transaction may proceed.
+
   for (const fields of [held, { title: "Ordinary risk" }]) {
     let calls = 0;
     await expect(saveScoping(s, { async employment() {

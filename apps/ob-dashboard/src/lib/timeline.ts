@@ -1,11 +1,11 @@
 import { isClosedStatus } from "../../../cli/src/status.ts";
 import type { GroupProject, ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 
-// OS-27: the Timeline page's pure part, shared by the page and its server read (server/timeline.ts). It imports
-// nothing that touches the store, so the page's client bundle stays free of it. buildTimeline turns a project's
-// items and its ranged trail into the tiles, the weekly table and a page of the feed; the feed is paged by
-// FEED_PAGE entries, keyset on (at, key), newest first. The tiles and the weekly table always cover the whole
-// range, whatever page the feed is on.
+
+
+
+
+
 
 /** decisions.ts PRIORITY_CHANGE_TYPE (OS-26), not imported: that module reaches the store. */
 export const PRIORITY_CHANGE_TYPE = "priority_change";
@@ -208,7 +208,7 @@ export function buildTimeline(
         r.landed = e;
         r.pr = typeof pl.pr_url === "string" ? pl.pr_url : null;
       } else if (pl.from === LANDED && pl.to !== LANDED) {
-        // `ob spinoff reopen`: the landing was a mistake, so the row is building again.
+
         r.landed = null;
         r.pr = null;
       }
@@ -231,7 +231,7 @@ export function buildTimeline(
     }
   }
 
-  // The item's latest close is its Closed line from closed_at below; an earlier close (later reopened) is its own line.
+
   for (const [id, cs] of closes) {
     const current = inRange(byId.get(id)!.closed_at) ? cs.pop() : undefined;
     if (current?.spell) closedFromBlocked.set(id, current.spell);
@@ -272,7 +272,7 @@ export function buildTimeline(
   const closed = items.filter((i) => inRange(i.closed_at));
   const cycle = (xs: TimelineItem[]) => median(xs.filter((i) => i.type === "task").map((i) => daysBetween(i.created_at, i.closed_at!)));
 
-  // Every Monday from the range's first week to its last, newest first.
+
   const weeks: WeekRow[] = [];
   for (let w = Date.parse(`${mondayOf(since)}T00:00:00Z`); w <= Date.parse(until); w += 7 * DAY) {
     const week = isoDay(w);

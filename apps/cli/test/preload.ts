@@ -85,20 +85,20 @@ const scratch = makeScratch();
  */
 const GRACE_MS = 2 * 60 * 60 * 1000;
 if (process.env.OMNISLASH_KEEP_TEST_TMP !== "1") {
-  // Both locations every time: a run that fell back still sweeps a killed tmpfs run's tree, and the reverse.
+
   for (const root of [shmScratchRoot, legacyScratchRoot]) {
     let entries: string[];
     try {
       entries = readdirSync(root);
     } catch {
-      continue; // a location this machine never used
+      continue;
     }
     for (const entry of entries) {
       const path = join(root, entry);
       try {
         if (Date.now() - statSync(path).mtimeMs > GRACE_MS) rmSync(path, { recursive: true, force: true });
       } catch {
-        // a sibling run removing the same entry, or one that vanished mid-sweep: not this run's problem
+
       }
     }
   }
@@ -176,7 +176,7 @@ writeFileSync(
   usageCache,
   JSON.stringify({
     usageLimits: {
-      // A day ahead, so the cache never reads as an hour stale during a long run.
+
       checkedAt: new Date(Date.now() + 86_400_000).toISOString(),
       windows: [{ id: "seven_day", usedPercent: 10, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), windowDurationMins: 10080 }],
     },
@@ -186,8 +186,8 @@ process.env.OB_USAGE_T3_CACHE = usageCache;
 
 /** The central DB, in case something resolves it before `XDG_DATA_HOME` is consulted. */
 process.env.OMNISLASH_DB ??= join(scratch, `acme-${randomUUID()}.db`);
-// OB-2141: `spinoff cleanup` and reconcile read merged pull requests from GitHub. No test reaches the
-// network, so the read reports itself disabled unless a test injects its own (`__setMergedPrRead`).
+
+
 process.env.OB_GITHUB_PR_READ ??= "off";
 
 /**
@@ -245,7 +245,7 @@ if (testSynchronous && /^(OFF|NORMAL|FULL|EXTRA)$/i.test(testSynchronous)) {
         try {
           run.call(this, `PRAGMA synchronous = ${testSynchronous}`);
         } catch {
-          // keep SQLite's default; the statement the caller asked for still runs and reports its own error
+
         }
       }
       return original.apply(this, args);
@@ -262,14 +262,14 @@ if (testSynchronous && /^(OFF|NORMAL|FULL|EXTRA)$/i.test(testSynchronous)) {
  */
 process.env.OMNISLASH_API_URL_FILE ??= join(scratch, "no-such-api-url");
 process.env.OB_API_TOKEN_FILE ??= join(scratch, "no-such-api-token");
-// OS-178: the scoped tokens file, likewise, so no test reads the developer's real one.
+
 process.env.OB_API_TOKENS_FILE ??= join(scratch, "no-such-api-tokens.json");
-// The env var outranks the file, so an inherited one would route the WHOLE suite over HTTP at a live host.
-// Deleted rather than defaulted: a test that wants API mode injects its own base and transport.
+
+
 delete process.env.OMNISLASH_API;
-// The servers file (home and team servers) and its project map cache, likewise: a developer's
-// ~/.config/ob/servers.jsonc, or an exported OB_SERVERS_FILE, would route the suite to their live servers. Set, not
-// defaulted, as OMNISLASH_API is deleted. A test that wants two servers writes its own.
+
+
+
 process.env.OB_SERVERS_FILE = join(scratch, "no-such-servers.jsonc");
 process.env.OB_SERVERS_CACHE_FILE = join(scratch, "servers-projects.json");
 
@@ -294,7 +294,7 @@ delete process.env.T3CODE_THREAD_ID;
  * five prompt tests that pass under a bare `moon run`. Deleted: a test that wants rules seeds its own directory.
  */
 delete process.env.OB_REPOS_DIR;
-// Its file fallback, likewise: a developer's ~/.omnislash_repos_dir would put the live rules back.
+
 process.env.OMNISLASH_REPOS_DIR_FILE ??= join(scratch, "no-such-repos-dir");
 
 /**

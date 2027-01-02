@@ -13,7 +13,7 @@ const required: RegisteredCheck[] = ["desktop", "phone"].flatMap(device =>
   ["focus", "queue", "wrong-viewer"].map(name => ({ id: `${device}-${name}`, required: true })),
 );
 
-// Playwright loads this reporter in Node. Keep errors, page text and stdio out of the evidence.
+
 export default class Observations implements Reporter {
   constructor(private options: { root: string }) {}
 
@@ -71,7 +71,7 @@ async function portPair(sink: Server) {
 }
 
 export async function isolated<T>(run: (env: Record<string, string>) => Promise<T>) {
-  // Keep the neighboring port as a dead end for Chromium redirects and background traffic.
+
   const sink = createServer(socket => socket.destroy());
   const root = mkdtempSync(join(tmpdir(), "dashboard-smokeslash-"));
   try {
@@ -90,8 +90,8 @@ export async function isolated<T>(run: (env: Record<string, string>) => Promise<
 async function main(args: string[]) {
   if (args.length && (args.length !== 1 || args[0] !== "--without-focus")) throw new Error("invalid_arguments");
   const result = await isolated(async env => {
-    // serve-store resolves ../dist relative to itself. Build in a private tree so that
-    // Vite cannot replace another suite’s assets or load a developer’s dotenv files.
+
+
     const app = join(env.TMPDIR!, "apps/ob-dashboard");
     mkdirSync(app, { recursive: true });
     for (const path of ["src", "public", "e2e", "package.json", "vite.config.ts", "tsconfig.json",

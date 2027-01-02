@@ -10,11 +10,11 @@ import { pushWorthy } from "../../../apps/cli/src/commands/alerts.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { inMemoryMasterKey, setSecret } from "../../../apps/cli/src/secrets.ts";
 
-// ob 1655. The daily creds-check job runs `ob creds check --all` at 07:45 and the 08:00 `ob alerts --digest
-// --notify` turns whatever is wrong into ONE Home Assistant push. A revoked token has to be a failed job
-// (exit 1, a JOB FAILING alert beside gmail-sync) AND a failed credential_check row, the job must name WHICH
-// credential failed, and no token may appear in any output, recorded detail or push. Providers and Home
-// Assistant are fake `fetch`es: no live network, no real token, nothing reaches a phone.
+
+
+
+
+
 
 const GITHUB_TOKEN = "ghp_THIS_MUST_NEVER_BE_RENDERED_1655_0123456789";
 const HA_TOKEN = "ha_THIS_MUST_NEVER_BE_PUSHED_1655_9876543210";
@@ -106,7 +106,7 @@ describe("ob creds check --all as the daily creds-check job (1655)", () => {
     await seed(dbPath, { github: GITHUB_TOKEN });
     const r = await withKey(keyFile, () => runCli(dbPath, ["creds", "check", "--all"], { credsFetch: fakeProvider(200) }));
     const names = await checkableNames(dbPath);
-    // A spec added later (OB-1656's opencode ones) is in this list with no change to the job.
+
     expect(names.length).toBeGreaterThan(1);
     expect((await recordedRows(dbPath)).map((row) => row.name).sort()).toEqual([...names].sort());
     for (const name of names) expect(r.out).toContain(name);
@@ -193,7 +193,7 @@ describe("ob alerts --digest --notify is the ONE morning push (1655)", () => {
     const push = ha.pushes[0]!;
     expect(push.url).toBe("http://ha.test:8123/api/services/notify/mobile_app_phone");
     expect(push.auth).toBe(`Bearer ${HA_TOKEN}`);
-    // What the journal printed is what the phone gets: every alert, in the one message.
+
     const alertLines = r.out.split("\n").filter((l) => l.startsWith("•"));
     expect(alertLines.length).toBeGreaterThan(1);
     for (const line of alertLines) expect(push.body.message).toContain(line);
@@ -202,11 +202,11 @@ describe("ob alerts --digest --notify is the ONE morning push (1655)", () => {
 
   test("only alerts that need action are pushed: aging and overdue contact print but never buzz (1687)", async () => {
     const { dbPath, keyFile } = await alerting();
-    await seedAgingItem(dbPath); // an aging urgent item beside the credential failures
+    await seedAgingItem(dbPath);
     const ha = fakeHa();
     const r = await withKey(keyFile, () => runCli(dbPath, ["alerts", "--digest", "--notify"], { notifyFetch: ha.fetchFn }));
     expect(r.code).toBe(0);
-    expect(r.out).toContain("[aging]"); // still in the printed digest
+    expect(r.out).toContain("[aging]");
     expect(ha.pushes.length).toBe(1);
     expect(ha.pushes[0]!.body.message).not.toContain("[aging]");
     expect(ha.pushes[0]!.body.message).toContain("[credential invalid]");

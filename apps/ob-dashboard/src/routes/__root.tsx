@@ -19,7 +19,7 @@ export const Route = createRootRoute({
   beforeLoad: async ({ matches, location }) => {
     const scope = workspaceScope(matches, location.pathname);
     if (scope === "invalid") throw notFound();
-    // Keep the account available even when Projects denies the child match.
+
     return { scope, testPerson: scope === "test" ? await getJasperSession() : undefined };
   },
   notFoundComponent: () => <main>Page unavailable.</main>,
@@ -46,7 +46,7 @@ export const Route = createRootRoute({
 });
 
 function RootDocument({ children }: { children: React.ReactNode }) {
-  // OS-146: the ready marker browser tests wait on (ob-ui-testing rule 2): set once React has hydrated.
+
   useEffect(() => {
     document.documentElement.dataset.hydrated = "true";
   }, []);
@@ -74,8 +74,8 @@ function RootLayout() {
       (/^\/projects/i.test(pathname) || /^\/projects/i.test(previous)) };
   } });
   const account = useOptionalAccount(pathname.replace(/^\/projects(?=\/|$)/i, "/projects"));
-  // Location changes before the pending matches commit. Unmount the old
-  // document's consumers before the new path can remount them under a different layout.
+
+
   if (crossing) return <main aria-busy="true">Loading…</main>;
   if (isSignIn(pathname)) return <Outlet />;
   return (

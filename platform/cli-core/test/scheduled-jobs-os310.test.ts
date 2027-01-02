@@ -1,5 +1,5 @@
-// OS-310: scheduled job tracker (slice 1) — schedule parsing & next-run math, SQLite store + CLI,
-// API client/server round-trip, and scoped-token 403 refusal. Fresh SQLite file per test, in-process API transport.
+
+
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -101,30 +101,30 @@ describe("schedule parsing and computeNextRunAt", () => {
   });
 
   test("parseCron and computeNextRunAt handle standard 5-field UTC cron expressions and edge cases", () => {
-    const from = new Date("2026-11-28T03:00:00.000Z"); // Saturday
-    // Strictly after `from`: exact match advances to next day.
+    const from = new Date("2026-11-28T03:00:00.000Z");
+
     expect(computeNextRunAt("cron", "0 3 * * *", from)).toBe("2026-11-29T03:00:00.000Z");
     expect(computeNextRunAt("cron", "0 3 * * *", new Date("2026-11-28T02:59:59.999Z"))).toBe("2026-11-28T03:00:00.000Z");
 
-    // Step and list.
+
     expect(computeNextRunAt("cron", "*/15 * * * *", new Date("2026-11-28T03:00:00.000Z"))).toBe("2026-11-28T03:15:00.000Z");
     expect(computeNextRunAt("cron", "5,35 4 * * *", new Date("2026-11-28T03:50:00.000Z"))).toBe("2026-11-28T04:05:00.000Z");
 
-    // Named months and days-of-week, plus dow=7 as Sunday.
+
     expect(computeNextRunAt("cron", "0 9 * * mon-fri", from)).toBe("2026-11-30T09:00:00.000Z");
     expect(computeNextRunAt("cron", "0 8 * * 7", from)).toBe("2026-11-29T08:00:00.000Z");
     expect(computeNextRunAt("cron", "30 8 1 jan,jul *", from)).toBe("2027-01-01T08:30:00.000Z");
 
-    // Standard cron OR rule when both dom and dow are restricted: matches 2026-11-29 (Sun) before 15th.
+
     expect(computeNextRunAt("cron", "0 0 15 * sun", from)).toBe("2026-11-29T00:00:00.000Z");
 
-    // Leap day across years.
+
     expect(computeNextRunAt("cron", "0 0 29 2 *", new Date("2026-03-01T00:00:00.000Z"))).toBe("2028-02-29T00:00:00.000Z");
 
-    // Impossible date within 5-year search horizon.
+
     expect(() => computeNextRunAt("cron", "0 0 30 2 *", from)).toThrow(InvalidScheduleError);
 
-    // Invalid cron expressions.
+
     for (const bad of ["", "* * * *", "* * * * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * 8", "*/0 * * * *", "5-2 * * * *", "foo * * * *"]) {
       expect(() => parseCron(bad)).toThrow(InvalidScheduleError);
     }
@@ -183,10 +183,10 @@ describe("scheduled jobs store and CLI", () => {
     expect(cmdJob.next_run_at).toBe("2026-11-28T10:15:00.000Z");
     expect(cmdJob.respect_good_night).toBe(false);
 
-    // Out-of-range int4 ref returns null instead of throwing.
+
     expect(await getScheduledJob(d, "99999999999")).toBeNull();
 
-    // Pause hides from default list, keeps next_run_at, and refuses `run`.
+
     const paused = await updateScheduledJob(d, "health-ping", { enabled: false }, now);
     expect(paused.enabled).toBe(false);
     expect(paused.next_run_at).toBe("2026-11-28T10:15:00.000Z");
@@ -194,17 +194,17 @@ describe("scheduled jobs store and CLI", () => {
     expect((await listScheduledJobs(d, { all: true })).map((j) => j.name)).toEqual(["health-ping", "nightly-sweep"]);
     await expect(runScheduledJobNow(d, "health-ping", now)).rejects.toThrow("paused");
 
-    // Resume recomputes next_run_at from now.
+
     const later = new Date("2026-11-28T12:00:00.000Z");
     const resumed = await updateScheduledJob(d, String(cmdJob.id), { enabled: true }, later);
     expect(resumed.enabled).toBe(true);
     expect(resumed.next_run_at).toBe("2026-11-28T12:15:00.000Z");
 
-    // Run sets next_run_at to now.
+
     const dueNow = await runScheduledJobNow(d, "health-ping", later);
     expect(dueNow.next_run_at).toBe(later.toISOString());
 
-    // Direct run insert verifies listScheduledJobRuns and ON DELETE CASCADE.
+
     await s.q.insert(s.t.scheduledJobRun).values({
       job_id: cmdJob.id,
       started_at: later.toISOString(),
@@ -218,7 +218,7 @@ describe("scheduled jobs store and CLI", () => {
     expect(shown.runs).toHaveLength(1);
     expect(shown.runs[0]!.status).toBe("succeeded");
 
-    // Delete removes job and cascades to its runs.
+
     await deleteScheduledJob(d, "health-ping");
     expect(await getScheduledJob(d, "health-ping")).toBeNull();
     expect(await s.q.select().from(s.t.scheduledJobRun).where(eq(s.t.scheduledJobRun.job_id, cmdJob.id))).toHaveLength(0);
@@ -232,7 +232,7 @@ describe("scheduled jobs store and CLI", () => {
     expect(() => parseJobName("123bad")).toThrow();
     expect(() => parseJobName("Bad_Name")).toThrow();
 
-    // Invalid schedule writes nothing.
+
     await expect(
       createScheduledJob(d, { name: "bad-cron", schedule_kind: "cron", schedule_expr: "not a cron", target_kind: "command", command: "true" }),
     ).rejects.toThrow(InvalidScheduleError);
@@ -240,7 +240,7 @@ describe("scheduled jobs store and CLI", () => {
       createScheduledJob(d, { name: "short-int", schedule_kind: "interval", schedule_expr: "10s", target_kind: "command", command: "true" }),
     ).rejects.toThrow(InvalidScheduleError);
 
-    // Unknown team and unbound muse role write nothing.
+
     await expect(
       createScheduledJob(d, { name: "no-team", schedule_kind: "interval", schedule_expr: "5m", target_kind: "role", team: "ghost", role: "architect", prompt: "hi" }),
     ).rejects.toThrow("ghost");
@@ -250,14 +250,14 @@ describe("scheduled jobs store and CLI", () => {
 
     expect(await listScheduledJobs(d, { all: true })).toHaveLength(0);
 
-    // Duplicate name refused.
+
     await createScheduledJob(d, { name: "dup", schedule_kind: "interval", schedule_expr: "5m", target_kind: "command", command: "true" });
     await expect(
       createScheduledJob(d, { name: "dup", schedule_kind: "interval", schedule_expr: "10m", target_kind: "command", command: "true" }),
     ).rejects.toThrow("already exists");
     expect(await listScheduledJobs(d, { all: true })).toHaveLength(1);
 
-    // CLI flag validation: mutually exclusive schedule flags & target flags.
+
     const s = asStore(d);
     await expect(
       cmdSchedule({ db: d, store: s, dbPath: "", mode: "human", flags: { "once-at": "2026-12-01T00:00:00Z", every: "5m", cmd: "true" }, args: ["add", "both-sched"] } as never),
@@ -386,7 +386,7 @@ describe("/schedules API and scoped-token 403 refusal", () => {
     expect(detail.job.name).toBe("api-nightly");
     expect(detail.runs).toEqual([]);
 
-    // Invalid schedule over API -> 400 and writes nothing.
+
     const badRes = await api(
       new Request(`http://api-host.local${OB_API_PREFIX}/schedules`, {
         method: "POST",
@@ -397,7 +397,7 @@ describe("/schedules API and scoped-token 403 refusal", () => {
     expect(badRes.status).toBe(400);
     expect(await getScheduledJob(s, "bad-api")).toBeNull();
 
-    // Scoped token refused on every /schedules route with 403 forbidden.
+
     for (const [method, path, body] of [
       ["GET", "/schedules", undefined],
       ["POST", "/schedules", JSON.stringify({ name: "x", schedule_kind: "interval", schedule_expr: "5m", target_kind: "command", command: "true" })],
@@ -457,7 +457,7 @@ async function cliOn(p: string, args: string[]): Promise<{ code: number; out: st
 describe("schedule parsing edges", () => {
   test("an interval too large for a number says it is too long, not that it is under the minimum", () => {
     expect(() => parseInterval("99999999999999999999d")).toThrow("is too long");
-    // Safe as a number, but past the last date a run time can hold.
+
     expect(() => parseInterval("100000000d")).toThrow("is too long: at most 3650d");
     expect(parseInterval("3650d")).toBe(3650 * 86_400_000);
     expect(() => parseInterval("99999999999999999999d")).not.toThrow("60 second minimum");
@@ -465,11 +465,11 @@ describe("schedule parsing edges", () => {
 
   test("a day field that starts with * counts as a star for the day-of-month/day-of-week rule, as in Vixie cron", () => {
     const sat = new Date("2026-11-28T03:00:00.000Z");
-    // Day-of-month */2 is a star: only Monday counts, so Sunday the 29th (an odd day) does not run.
+
     expect(computeNextRunAt("cron", "0 0 */2 * 1", sat)).toBe("2026-11-30T00:00:00.000Z");
-    // Day-of-week */2 is a star: only the 15th counts, so Sunday the 29th does not run.
+
     expect(computeNextRunAt("cron", "0 0 15 * */2", sat)).toBe("2026-12-15T00:00:00.000Z");
-    // Both restricted without a star: either day runs.
+
     expect(computeNextRunAt("cron", "0 0 2-30/2 * 1", sat)).toBe("2026-11-30T00:00:00.000Z");
     expect(computeNextRunAt("cron", "0 0 1-31/2 * 1", sat)).toBe("2026-11-29T00:00:00.000Z");
   });
@@ -489,7 +489,7 @@ describe("scheduled job edits and refusals", () => {
     await expect(updateScheduledJob(d, "every", { schedule_kind: "once", schedule_expr: "2026-11-28T09:00:00Z" }, NOW)).rejects.toThrow("in the past");
     expect(await getScheduledJob(d, "every")).toMatchObject({ schedule_kind: "interval", schedule_expr: "15m", next_run_at: "2026-11-28T10:15:00.000Z" });
 
-    // A future once time is kept as given.
+
     const soon = await createScheduledJob(d, { name: "soon", schedule_kind: "once", schedule_expr: "2026-11-28T10:01:00Z", target_kind: "command", command: "true" }, NOW);
     expect(soon.next_run_at).toBe("2026-11-28T10:01:00.000Z");
   });
@@ -518,7 +518,7 @@ describe("scheduled job edits and refusals", () => {
     const d = db();
     const s = asStore(d);
     const job = await createScheduledJob(d, { name: "one", schedule_kind: "once", schedule_expr: "2026-11-28T11:00:00Z", target_kind: "command", command: "true" }, NOW);
-    // As a tick leaves it once it has fired: disabled, no next run, a last run.
+
     await s.q.update(s.t.scheduledJob).set({ enabled: 0, next_run_at: null, last_run_at: "2026-11-28T11:00:00.000Z" }).where(eq(s.t.scheduledJob.id, job.id));
     const resumed = await updateScheduledJob(d, "one", { enabled: true }, new Date("2026-11-28T12:00:00.000Z"));
     expect(resumed.enabled).toBe(true);

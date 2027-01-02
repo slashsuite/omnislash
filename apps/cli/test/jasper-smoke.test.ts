@@ -82,7 +82,7 @@ export async function smokeStory(s: Store) {
   await expect(cleanupSmokeRun(s, "invalid")).rejects.toThrow("UUID");
   await expect(cleanupSmokeRun(s, crypto.randomUUID())).rejects.toThrow("unsafe");
 
-  // Roll back each corruption after checking refusal inside the transaction.
+
   async function refuse(change: (tx: Store) => Promise<unknown>) {
     await expect(s.txn("corrupt fixture", async tx => {
       await change(tx);

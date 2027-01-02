@@ -1,19 +1,19 @@
 import { isIntakeCommand, isRequestRef } from "../request-ref.ts";
 import { editIntakeCommand, intakeCommand, personCommand } from "../person-command.ts";
-// ob 353: the working loop, run against ob 352's API instead of against a database.
-//
-// Each handler here is the CLIENT half of a command whose data half is an endpoint. It parses the argv it
-// was given, resolves the facts that are about THIS MACHINE (the cwd's git remote, the checkout's branch),
-// makes ONE typed call, and renders the answer with the same pure renderer the local command uses.
-//
-// (The server's handlers live in `handlers.ts` beside this. Same directory, opposite ends of one wire.)
-//
-// A flag whose meaning has no endpoint behind it REFUSES BY NAME rather than being dropped: `ob add
-// --issue` needs the server's GitHub credential path, `ob tag --repo` also edits the project, `--dry-run`
-// previews a mirror the server does not offer. Silently ignoring any of those would be the ob 237 failure
-// in miniature -- a command that ran, exited 0, and did not do what it said.
-//
-// There is no database here and no fallback to one. An unreachable API is an error (map decision D2).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { runStaff } from "../commands/staff.ts";
 import { runCapability } from "../commands/capability.ts";
 import { apiConfigIo } from "../model-routes-io.ts";
@@ -115,8 +115,8 @@ import { runCloudflare } from "../cloudflare.ts";
 import { outcomeFrom, renderItemDetail } from "./render.ts";
 import { apiAgentRegistry, apiBuildReads, apiHandoffTarget, apiSpinoff, launchConfig } from "./spinoff-client.ts";
 import { type AgentRequest, type CreateItemRequest, type DeployRunResponse, type ItemsQuery, type ObApiStateAction } from "./contract.ts";
-// 1120: `ob t3` is SPLIT. A team's thread is opened HERE (this machine runs T3) and its registry row (the
-// thread id that makes the command idempotent) goes over the API (OB-2255).
+
+
 import { checkoutRootOf, dropQueuedReadyNotes, ownCloseLine, retiredCloseLine, closeTargets, splitOwnRows, renderLandReplyOutcome, renderSettleOutcome, renderStaleNoteOutcome, replyLandedToBuilders, settleThreadWithRetry, t3Seam, unjoinedSettleLine, worktreeRepoOf, type T3Seam } from "../t3/dispatch.ts";
 import { isReadyableStatus, landCommitFor, mergedPrUrlFor, parseJsonMap, resolveRepoIn, rowRepoPathIn, type SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
@@ -207,15 +207,15 @@ function unsupported(what: string, why: string): never {
 	);
 }
 
-// --- reads -------------------------------------------------------------------------------------------
+
 
 async function apiNext(ctx: ApiCtx): Promise<void> {
 	if (ctx.merged) return mergedNext(ctx);
 	const project = ctx.flags.repo ?? ctx.flags.project;
-	// The query string drops an empty value, which would print every project's queue; the local command errors.
+
 	if (project === "") throw new AppError("no project '' (see: ob project list)");
 	const res = await ctx.client.next(project);
-	// OS-108: the usage cache is on THIS machine (the T3 desktop), not the API host, so the line is applied here.
+
 	const items = criticalOnlyNext(res.items, ctx.mode);
 	if (ctx.mode === "human" || ctx.mode === "table") {
 		const lock = await nightLockForLine(() => homeNight(ctx));
@@ -275,24 +275,24 @@ async function apiSearch(ctx: ApiCtx): Promise<void> {
 async function apiStatus(ctx: ApiCtx): Promise<void> {
 	if (ctx.merged) return mergedStatus(ctx);
 	const res = await ctx.client.status();
-	// The enrichment (the triage count, journal handles -> names) is built from reads
-	// the endpoint does not carry yet, so the renderer degrades VISIBLY rather
-	// than acquiring a wrong value. Every field it needs is optional for exactly this reason.
+
+
+
 	const report = res.status as StatusReport;
-	// 1124: T3 lives on THIS machine, not on the API host, so its thread block is read here -- from the
-	// same rows the endpoint served (the client's own spinoff/agent reads) plus the local T3 server.
+
+
 	await attachT3Threads(report, apiT3RowSource(ctx.client));
 	await attachNightLock(report, () => homeNight(ctx));
 	print(ctx.mode === "json" ? statusJson(report) : renderStatusReport(report));
 }
 
-// --- writes ------------------------------------------------------------------------------------------
+
 
 async function apiAdd(ctx: ApiCtx): Promise<void> {
 	const type = ctx.flags.type ?? "task";
 	assertGenericCreate(type);
-	// --kind is part of the store-side project resolution; POST /items does not carry it. Refuse it with the
-	// reason (the house form for a flag with no endpoint), not as an unknown flag, because HELP lists it.
+
+
 	if (ctx.flags.kind !== undefined) {
 		unsupported(
 			"'ob add --kind'",
@@ -302,7 +302,7 @@ async function apiAdd(ctx: ApiCtx): Promise<void> {
 	refuseUnreadFlags("ob add", ctx.flags, addReads(ctx.flags, type, "api"));
 	const title = ctx.args[0];
 	if (!title) throw new UsageError("add requires a <title>");
-	// The file is read HERE, on this machine, before the wire: the server cannot see the caller's path.
+
 	const text = bodyFromFlags(ctx.flags);
 	if (!VALID_TYPES.includes(type)) {
 		throw new UsageError(`invalid --type '${type}' (supported: ${VALID_TYPES.join(", ")})`);
@@ -310,8 +310,8 @@ async function apiAdd(ctx: ApiCtx): Promise<void> {
 	if (ctx.flags.priority && parsePriority(ctx.flags.priority) === null) {
 		throw new UsageError(`invalid --priority '${ctx.flags.priority}' (expected: ${PRIORITY_OPTIONS})`);
 	}
-	// 389: --issue creates the GitHub issue ON the API host (the credential lives there).
-	// --link <url> is the ref-row URL, served on the same POST.
+
+
 	if (type === "roadmap" || type === "decision" || type === "learning") {
 		unsupported(
 			`'ob add --type ${type}'`,
@@ -319,9 +319,9 @@ async function apiAdd(ctx: ApiCtx): Promise<void> {
 		);
 	}
 	const triage = !!ctx.flags.triage;
-	// 243: infer from THIS machine's cwd before the wire. The API host's cwd is /opt/omnislash
-	// (or the ob user's home), so inference there always fails or guesses the wrong project.
-	// An explicit --project/--repo is already machine-independent and passes through untouched.
+
+
+
 	const explicit = ctx.flags.repo ?? ctx.flags.project ?? null;
 	let project = explicit;
 	if (!project) {
@@ -337,7 +337,7 @@ async function apiAdd(ctx: ApiCtx): Promise<void> {
 		priority: ctx.flags.priority ?? null,
 		tags: ctx.flags.tag,
 		triage,
-		// A fact about the cwd, which the server cannot see.
+
 		origin_repo: triage ? (ctx.flags.from ?? originRepo(ctx.cwd)) : null,
 		issue: ctx.flags.issue === true,
 		map: ctx.flags.map ?? null,
@@ -503,12 +503,12 @@ async function closeLandById(ctx: ApiCtx, itemId: string): Promise<Record<number
 	try {
 		const res = await ctx.client.spinoffServing({ item_id: itemId });
 		const rows = res.spinoffs.filter((row) => isReadyableStatus(row.status));
-		// OS-163: each row's merged PR is read here too, where gh and the checkout are; the server records it
-		// a config that cannot be read costs the PRs only, never the tokens
+
+
 		const cfg = rows.length > 0 ? await ctx.client.spinoffConfig().then((r) => launchConfig(r.config), () => null) : null;
 		for (const row of rows) out[row.id] = { tokens: readRowTokens(row), pr_url: cfg ? mergedPrUrlFor(rowRepoPathIn(cfg, row.repo), row.branch) : null };
 	} catch (e) {
-		// An older host (no serving route) is silent; anything else is named, since the land then reads on the server.
+
 		if (!(e instanceof ApiError && e.status === 404)) warn(`spinoff: ${itemId}: token counts not read here (${(e as Error).message}); the land records what the server reads`);
 	}
 	return out;
@@ -539,9 +539,9 @@ export async function apiCloseWithNote(
 	const landById = await closeLandById(ctx, id);
 	const res = await ctx.client.close(id, { owner_yes: opts.ownerYes ?? (ctx.flags["owner-yes"] === true), github: opts.github, note, actor: ctx.flags.holder, landById });
 	emitMove(ctx, id, "closed", res, opts.out);
-	// 1120: landing also retires the ticket's T3 threads, and T3 is on THIS machine, so the settle runs
-	// here rather than on the host that performed the close. Best effort and loud: the close has already
-	// happened, so a settle that cannot run is a warning, never a rollback.
+
+
+
 	await settleClosedTicketThreads(ctx, id);
 }
 
@@ -567,19 +567,19 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 		const res = await ctx.client.spinoffServing({ item_id: itemId });
 		mine = res.spinoffs;
 		unresolved = res.unresolved?.length ?? 0;
-		// 1226: a row the SERVER could not settle (a ref two items both name, or a failed read here) is
-		// named. Its thread is left alone on purpose, and silence would let that read as "nothing to settle".
+
+
 		for (const row of res.unresolved ?? []) warn(unresolvedRefWarning(itemId, row));
 	} catch (err) {
-		// 1205: a resolution that FAILED must not throw away the rows it can still vouch for — and 1226
-		// decides WHICH those are. A row's record is trustworthy here exactly when a RESOLUTION chose it:
-		// dispatch stamps the ref ITSELF only when no item names `wayfinder/tickets/<ref>-…`, so
-		// `item_id !== ticket_ref` is path evidence while `item_id === ticket_ref` may be the old bare-id
-		// stamp — the collision this ticket fixes, on the one path that cannot check it. Acting on that
-		// would re-bind row 595 to the strip's item and tell the readying-note builder it had landed, which
-		// is the outcome the pinned acceptance forbids; a MISSED settle, by contrast, self-heals on the next
-		// close (and in 3 days without one). So the unchecked rows are left ALONE and named — never acted on
-		// and never dropped in silence.
+
+
+
+
+
+
+
+
+
 		try {
 			const rows = (await ctx.client.spinoffs({})).spinoffs;
 			mine = rows.filter((row) => row.item_id === itemId && row.item_id !== row.ticket_ref);
@@ -594,17 +594,17 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 			return;
 		}
 	}
-	// 1205: FIRST, and before anything that can wait or return early. A readying note STILL HELD by the
-	// architect's thread for a row this land just retired was queued with `mode: queue`, so T3 delivers it
-	// when the architect's turn ends: minutes AFTER the land it announces. The withdrawal depends on the
-	// ARCHITECT's thread, never on a builder's, so it must not sit behind the no-thread-id return below (the
-	// 1142 field-drop case) nor behind the land reply's own bounded wait (up to 30s), which is a window a
-	// architect can end its turn inside. Same rows the serving read returned, and a legacy row (no `item_id`)
-	// is IN them: the server resolved its ref where the store is (1226), which is the read this machine
-	// cannot make — 1205's "a stamped row plus a legacy one is a real fleet mid-migration" is now the join's
-	// own answer rather than a second arm bolted onto a string match.
-	// OB-1670 (#80): a builder closing its own ticket from its own worktree keeps its own row out of the
-	// land reply and the settle (`splitOwnRows`); its stale handoff note is withdrawn with the rest (1205).
+
+
+
+
+
+
+
+
+
+
+
 	const { own, others, retired } = splitOwnRows(mine, checkoutRootOf());
 	for (const row of own) if (ctx.mode === "human") print(ownCloseLine(itemId, row));
 	for (const row of retired) if (ctx.mode === "human") print(retiredCloseLine(itemId, row));
@@ -612,9 +612,9 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 	const targets = await closeTargets(others, itemId, warn, ctx.mode === "human" ? print : undefined);
 	const threadIds = targets.map((r) => r.t3_thread_id).filter((id): id is string => !!id);
 	if (threadIds.length === 0) {
-		// A no-op that reports itself (1163) — the line this fix exists to add. Null when silence is right:
-		// no thread was ever launched here, or the item's record names no other ref (never dispatched). And
-		// never alongside an unresolved candidate (1226): "no spinoff row serves it" would contradict it.
+
+
+
 		if (mine.length > 0 || unresolved > 0) return;
 		let anyThreads = false;
 		try {
@@ -624,26 +624,26 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 			const line = unjoinedSettleLine(itemId, itemDispatchRefs({ id: itemId, body: item.body }), anyThreads);
 			if (line) warn(line);
 		} catch (err) {
-			// A read that FAILED is its own fact, not "this ticket has no rows": folding it into the no-op
-			// line would be the same silent join this change exists to remove, so it is named instead. A
-			// machine that has never launched anything has nothing to be told, and stays quiet.
+
+
+
 			if (anyThreads) {
 				warn(`t3: ${itemId} closed, but its spinoff rows could not be joined to it: ${(err as Error).message}`);
 			}
 		}
 		return;
 	}
-	// 1133: the land, announced back, BEFORE the settle, and to the SAME rows 1163 just joined. Measured on
-	// the pinned build: a delivered message RE-ACTIVATES a thread, so a settle that runs first is undone by
-	// the reply; and the reply waits (bounded) for its own turn to end, which is what lets the settle below
-	// stick. A row with no recorded thread id is a named skip; a failed send is a warning, never a rollback
-	// and never an exit code — this path's exit 1 means the GitHub mirror drifted, and a notifier is not a
-	// gate.
+
+
+
+
+
+
 	try {
 		const replies = await replyLandedToBuilders(targets, itemId, {
-			// The sha is looked up per ROW, through the row's own dispatch ref: a hand-charted ticket's row
-			// carries the ref it was dispatched under (1124), while the closed item is its mirror (1134) — and
-			// it is the dispatch ref the squash subject names.
+
+
+
 			landShaFor: (row) => landCommitFor(worktreeRepoOf(row.worktree) ?? row.worktree, row.ticket_ref),
 		});
 		for (const reply of replies) {
@@ -654,9 +654,9 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 	} catch (err) {
 		warn(`t3: ${itemId} closed, but its builders were not told it landed: ${(err as Error).message}`);
 	}
-	// 1120/1133/1188: the settle, now that the land reply's own turn has ended. The retry inside
-	// `settleThreadWithRetry` is what makes a re-activated builder that outlasts the reply's wait end up
-	// settled in the SAME invocation instead of riding T3's 3-day auto-settle.
+
+
+
 	let seam: T3Seam;
 	try {
 		seam = await t3Seam();
@@ -682,8 +682,8 @@ async function settleClosedTicketThreads(ctx: ApiCtx, itemId: string): Promise<v
 async function withdrawHeldReadyNotes(ctx: ApiCtx, itemId: string, rows: SpinoffRow[]): Promise<void> {
 	if (rows.length === 0) return;
 	try {
-		// OB-2255, OS-181: the note went to the ticket's team's sentinel, so it is withdrawn there.
-		// The route is the ticket's, not the repo's, so it is read once.
+
+
 		let route: ReturnType<typeof apiHandoffTarget> | null = null;
 		const outcomes = await dropQueuedReadyNotes({
 			rows,
@@ -744,10 +744,10 @@ function apiTeamBackend(ctx: ApiCtx): TeamBackend {
 
 async function apiT3(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0] ?? "doctor";
-	// OB-2255: an unread flag is refused by name before anything crosses the wire, as the local path does.
+
 	refuseUnreadFlags(`ob t3 ${sub}`, ctx.flags, t3SubcommandReads(ctx.args));
 	if (sub === "broadcast") {
-		// OB-2187: the architect rows come over the API, the threads are read and sent to here, where T3 is.
+
 		const { broadcastInput, emitBroadcast } = await import("../commands/t3.ts");
 		const { broadcast } = await import("../t3/broadcast.ts");
 		const { audience, text } = broadcastInput(ctx.args, ctx.flags);
@@ -756,7 +756,7 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 		return;
 	}
 	if (sub === "night") {
-		// The lock is read from home; the threads are read and sent to here, where T3 is.
+
 		const { emitBroadcast, refuseNightArgs } = await import("../commands/t3.ts");
 		const { t3Night } = await import("../t3/night.ts");
 		refuseNightArgs(ctx.args);
@@ -764,7 +764,7 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 		return;
 	}
 	if (sub === "settle-sweep") {
-		// OS-288: the rows come over the API, the threads are read and settled here, where T3 is.
+
 		const { emitSettleSweep } = await import("../commands/t3.ts");
 		const { refuseSweepArgs, settleSweep } = await import("../t3/settle-sweep.ts");
 		refuseSweepArgs(ctx.args);
@@ -795,10 +795,10 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 		flags: ctx.flags,
 		args: ctx.args,
 	};
-	// 1124: the read subcommands join T3's threads to ob's rows, and on a client those rows come over
-	// the API -- so the join is answered from the endpoint while the THREADS are read here, where T3 is.
+
+
 	const restore = __setT3RowSource(apiT3RowSource(ctx.client));
-	// The doctor's "teams" stage reads the projects over the API, since the local store is unreachable here.
+
 	const { isScopingTracker } = await import("../team.ts");
 	const restoreTeams = __setNoTeamSource(async () =>
 		(await ctx.client.projects()).projects
@@ -828,7 +828,7 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 			return { run: res.run, created: res.created === true };
 		},
 		update: async (team, id, patch) => (await client.roleRunUpdate(team, id, patch)).run,
-		// OS-55: the brief's store facts and the note live on the server; pacing and gate facts are read here.
+
 		briefFacts: async (team, role) => (await client.roleBrief(team, role)).facts,
 		noteShown: async (team, runId) => {
 			await client.roleNoteShown(team, runId);
@@ -848,7 +848,7 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 			refresh: async (resource, holder) => (await client.acquireLease({ resource, holder, ttl_s: DEFAULT_LEASE_TTL_S, heartbeat: true })).ok,
 			release: (resource, holder) => client.releaseLease(resource, { holder }),
 		},
-		// OS-145: `model_routes` is the server's config row.
+
 		configIo: apiConfigIo(client),
 	};
 }
@@ -872,9 +872,9 @@ function apiTickBackend(ctx: ApiCtx): import("../commands/role-tick.ts").TickBac
 		staleBuilder: async (team, hint) => (await client.staleBuilder(team, hint)).id,
 		findings: async (team, usage) => (await client.roleTick(team, usage)).findings,
 		conflicts: async () => (await import("./spinoff-client.ts")).apiConflictSource(ctx),
-		// The night lock is the user's, so it is read from home whichever server the tick's team is on.
+
 		night: () => homeNight(ctx),
-		// OS-311: the server claims the due jobs and fires the role ones; a claimed command runs here, never on the server.
+
 		schedules: {
 			tick: (input) => client.scheduleTick(input),
 			finish: (runId, outcome) => client.scheduleRunFinish(runId, outcome),
@@ -913,7 +913,7 @@ async function apiSend(ctx: ApiCtx): Promise<void> {
 	const { deliverToRole } = await import("../role-deliver.ts");
 	const { t3Seam } = await import("../t3/dispatch.ts");
 	const inbox = apiInboxBackend(ctx);
-	// OS-56: the messages and the runs live on the server; the delivery into T3 runs here, where T3 is.
+
 	await runSend(ctx, inbox, (team, role) => deliverToRole(apiRoleBackend(ctx), inbox, () => t3Seam(), team, role));
 }
 
@@ -949,11 +949,11 @@ async function apiState(ctx: ApiCtx): Promise<void> {
 	const id = ctx.args[0];
 	const to = ctx.args[1];
 	if (!id || !to) throw new UsageError("state requires <id> <state>");
-	// OS-172: a repair is a CLI-only way out; over the API it would quietly become an ordinary checked move.
+
 	if (ctx.flags.repair !== undefined) throw new UsageError("--repair runs only against a local store, not over the API");
-	// `state <id> done` IS `close <id>` (#77): landing an item also closes its linked GitHub issue. The
-	// endpoint refuses `done` for exactly that reason, so the client routes it to the door that does the
-	// whole job rather than letting the refusal reach a human who meant to land something.
+
+
+
 	if (to === "done") {
 		refuseDryRun(ctx, "state");
 		const landById = await closeLandById(ctx, id);
@@ -969,7 +969,7 @@ async function apiState(ctx: ApiCtx): Promise<void> {
 		note: ctx.flags.note,
 		actor: ctx.flags.holder,
 	});
-	// OB-1928: a `set open` on a done item is a reopen, and the server mirrored it; report it like `ob reopen`.
+
 	if (res.tracker) {
 		emitMove(ctx, id, "open", res.tracker);
 		return;
@@ -977,7 +977,7 @@ async function apiState(ctx: ApiCtx): Promise<void> {
 	emitId(ctx, res.id, res.ref);
 }
 
-// --- the coordination core ---------------------------------------------------------------------------
+
 
 async function apiAgents(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0];
@@ -1002,7 +1002,7 @@ async function apiAgents(ctx: ApiCtx): Promise<void> {
 		throw new UsageError(`unknown agents subcommand '${sub}' (reset)`);
 	}
 	const res = await ctx.client.agents(ctx.flags.all === true);
-	// The server already resolved each row's effective launcher (its own, else its spinoff's).
+
 	const rows = res.agents;
 	if (ctx.mode === "json") {
 		print(JSON.stringify(rows, null, 2));
@@ -1042,10 +1042,10 @@ async function apiAgent(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0];
 	const self = leaseHolderId();
 
-	// "Should this Mac stay awake?" (098). StayAwake polls it, so it is the one agent read whose caller is
-	// a timer rather than a person: a refusal here does not annoy anybody, it lets the machine sleep in the
-	// middle of a build. The server derives `active` from the count, so the two cannot disagree about what
-	// counts as alive.
+
+
+
+
 	if (sub === "active") {
 		const min = ctx.flags.within ? Number(ctx.flags.within) : undefined;
 		if (min !== undefined && (!Number.isFinite(min) || min <= 0)) {
@@ -1058,8 +1058,8 @@ async function apiAgent(ctx: ApiCtx): Promise<void> {
 	}
 
 	if (sub === "register") {
-		// 417: same rule as cmdAgent — register is a registry write (POST /agents).
-		// It must never open a local launch or write a launch request or open a tab.
+
+
 		const rawStatus = str(ctx.flags, "status");
 		const status = rawStatus ? parseAgentStatus(rawStatus) : null;
 		if (rawStatus && !status) {
@@ -1073,8 +1073,8 @@ async function apiAgent(ctx: ApiCtx): Promise<void> {
 			throw new UsageError("agent register --ttl must be a positive number of seconds");
 		}
 		const id = str(ctx.flags, "id") ?? self;
-		// The branch and worktree are THIS checkout's, so they are read here and sent. The deleted ssh
-		// split resolved machine facts on the client for the same reason.
+
+
 		const git = ctx.git(ctx.cwd);
 		const req: AgentRequest = {
 			action: "register",
@@ -1090,13 +1090,13 @@ async function apiAgent(ctx: ApiCtx): Promise<void> {
 			no_lease: ctx.flags["no-lease"] === true,
 			holder: str(ctx.flags, "holder") ?? null,
 		};
-		// A ticket held by a live foreign session comes back as a 409 whose message is the CLI's own
-		// refusal wording (the server raises the same AppError `ob agent register` does), so it is printed
-		// as-is rather than re-worded here.
+
+
+
 		const res = await ctx.client.agent(req);
 		const row = res.agent;
 		if (!row) throw new UsageError(`register '${id}' returned no agent row`);
-		// 1579: the thread is on THIS machine's T3, so the client moves its title, as cmdAgent does.
+
 		const titleWarning = await titleSyncWarning(row, status);
 		if (titleWarning) warn(titleWarning);
 		if (ctx.mode === "json") print(JSON.stringify(row, null, 2));
@@ -1108,9 +1108,9 @@ async function apiAgent(ctx: ApiCtx): Promise<void> {
 	if (sub === "heartbeat") {
 		const id = ctx.args[1] ?? str(ctx.flags, "id") ?? self;
 		const res = await ctx.client.agent({ action: "heartbeat", id });
-		// OB-1922: an expired lease is acquired afresh, never revived, and the builder is told.
+
 		if (res.reacquired_leases && res.reacquired_leases.length > 0) warn(`note: ${formatReacquiredLeases(id, res.reacquired_leases)}`);
-		// OS-110: a lease another session took is printed and fails the beat, as cmdAgent does.
+
 		const lost = res.lost_leases ?? [];
 		for (const hold of lost) warn(formatLostLease(hold));
 		if (ctx.mode !== "quiet") print(`beat ${id}`);
@@ -1167,8 +1167,8 @@ async function apiLease(ctx: ApiCtx): Promise<void> {
 	};
 
 	if (sub === "acquire") {
-		// normalizeLeaseResource is pure, and the key must be canonical BEFORE it crosses the wire or the
-		// two sides protect different strings.
+
+
 		const resource = ctx.args[1] ? normalizeLeaseResource(ctx.args[1]) : undefined;
 		if (!resource) throw new UsageError("lease acquire requires a <resource>");
 		const ttlS = ctx.flags.ttl ? Number(ctx.flags.ttl) : DEFAULT_LEASE_TTL_S;
@@ -1182,7 +1182,7 @@ async function apiLease(ctx: ApiCtx): Promise<void> {
 		try {
 			result = wait ? await waitUntilAcquired(attempt, { resource, log: warn, title: leaseWaitTitle(resource, warn) }) : await attempt();
 		} catch (err) {
-			// A titled wait stopped by Ctrl-C or SIGTERM: the title is back, so exit as the signal would have (OB-2153).
+
 			if (!(err instanceof LeaseWaitSignalled)) throw err;
 			ctx.exit = err.exitCode;
 			return;
@@ -1233,7 +1233,7 @@ async function apiLease(ctx: ApiCtx): Promise<void> {
 			else if (res.recorded) print(formatNotHeld("release", resource, holder, res.recorded));
 			else print(notHeldWithoutRow("release", resource, holder));
 		}
-		// A release that released nothing is a FAILURE the caller must see (#75).
+
 		if (!res.released) ctx.exit = 1;
 		return;
 	}
@@ -1247,7 +1247,7 @@ async function apiLease(ctx: ApiCtx): Promise<void> {
 			print(JSON.stringify({ resource, beat: res.ok, holder, recorded: res.recorded ?? null, ...(res.error ? { error: res.error } : {}) }, null, 2));
 		} else if (ctx.mode !== "quiet") {
 			if (res.ok) print(`beat ${resource} (holder ${holder})`);
-			// OB-1922: the caller's own lease, expired: the server refused to revive it.
+
 			else if (res.error === "LeaseExpiredError") print(new LeaseExpiredError(resource, holder).message);
 			else if (res.recorded) print(formatNotHeld("heartbeat", resource, holder, res.recorded));
 			else print(notHeldWithoutRow("heartbeat", resource, holder));
@@ -1257,8 +1257,8 @@ async function apiLease(ctx: ApiCtx): Promise<void> {
 	}
 
 	if (sub === "status" || sub === undefined) {
-		// OB-1922: the sweep is housekeeping, so no API failure of it fails the read (a server from before
-		// the sweep answers 404; any other failure is said and the listing still prints).
+
+
 		let swept: string[] = [];
 		try {
 			swept = (await ctx.client.sweepLeases()).swept;
@@ -1296,13 +1296,13 @@ async function apiLease(ctx: ApiCtx): Promise<void> {
 	throw new UsageError(`unknown lease subcommand '${sub}' (acquire|run|release|heartbeat|status)`);
 }
 
-// --- the credential store (357) -----------------------------------------------------------------------
-//
-// `ob secret get` is the one command in ob whose whole job is to produce a credential on stdout, and over
-// the API that means a plaintext value crosses the wire. The owner weighed that and asked for it (the trade
-// and its three layers are written out in contract.ts); what this half owes him is that the value goes
-// from the response straight to stdout and touches nothing else on the way -- no log, no error message,
-// no `--json` envelope, and no URL. The name does not go in a URL either: every call below is a POST.
+
+
+
+
+
+
+
 
 async function apiSecret(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0];
@@ -1311,9 +1311,9 @@ async function apiSecret(ctx: ApiCtx): Promise<void> {
 		const name = ctx.args[1];
 		if (!name) throw new UsageError("secret get requires a <name>");
 		const res = await ctx.client.readSecret({ name });
-		// Verbatim to stdout, exactly as the local command does, so `$(ob secret get linear)` is the same
-		// string on either path. printRaw and not print: no trailing formatting, no mode branching, and
-		// nothing that could put the value through a renderer.
+
+
+
 		printRaw(`${res.value}\n`);
 		return;
 	}
@@ -1347,9 +1347,9 @@ async function apiSecret(ctx: ApiCtx): Promise<void> {
 	}
 
 	if (sub === "import") {
-		// NOT served, and refused rather than routed: `import` copies the token FILES on the machine it runs
-		// on into the store. Sent to the API it would import the SERVER's files while the person meant the
-		// ones on the laptop in front of them -- a command that exits 0 having done something else.
+
+
+
 		const files = Object.values(KNOWN_SECRETS).map((k) => `${DEFAULTS[k.pathSetting]} (${k.label}, unless setting ${k.pathSetting} moves it)`);
 		unsupported(
 			"'ob secret import'",
@@ -1360,8 +1360,8 @@ async function apiSecret(ctx: ApiCtx): Promise<void> {
 	throw new UsageError(`unknown secret subcommand '${sub ?? ""}' (set|get|list|rm|import)`);
 }
 
-// `ob env`: a shared project's secrets over /projects/:p/secrets. The server checks the grant and
-// writes the audit event; this side only formats, exactly as the local command does (commands/env.ts).
+
+
 async function apiEnv(ctx: ApiCtx): Promise<void> {
 	const backend: EnvBackend = {
 		list: (project) => ctx.client.projectSecrets(project),
@@ -1374,9 +1374,9 @@ async function apiEnv(ctx: ApiCtx): Promise<void> {
 	if (code !== undefined && code !== 0) ctx.exit = code;
 }
 
-// `ob cloudflare` (1756): the Cloudflare call is made from THIS machine; only the token travels, over the
-// same POST /secrets/read `ob secret get` uses. A missing name is null, not an error, so the account id
-// (an optional zone filter) can be absent.
+
+
+
 async function apiCloudflare(ctx: ApiCtx): Promise<void> {
 	await runCloudflare(ctx.args, ctx.flags, ctx.mode, {
 		fetch: ctx.cloudflareFetch ?? fetch,
@@ -1398,13 +1398,13 @@ async function apiCreds(ctx: ApiCtx): Promise<void> {
 		const name = ctx.args[1];
 		const all = ctx.flags.all === true;
 		if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}|google-account-<name>) or --all`);
-		// The check runs where the credentials are, which is the API host. That is the point rather than a
-		// limitation: a laptop asking Cloudflare with a token it cannot read would be checking nothing.
+
+
 		const res = await ctx.client.credsCheck(all ? { all: true } : { name });
 		print(renderCredentialChecks(res.checks, ctx.mode));
 		const failed = failedChecks(res.checks, ctx.mode);
 		if (failed) print(failed);
-		if (res.checks.some((r) => !r.ok)) ctx.exit = 1; // same exit contract as the local command (1655)
+		if (res.checks.some((r) => !r.ok)) ctx.exit = 1;
 		return;
 	}
 
@@ -1421,9 +1421,9 @@ async function apiReview(ctx: ApiCtx): Promise<void> {
 
 async function apiConfig(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0];
-	// The client's OWN pointer is not a config key: it is OMNISLASH_API / ~/.omnislash_api_url (353), and
-	// `remote_host` is the OLD ssh-hop key. Writing it into the SERVER's table from a client would make
-	// the server point somewhere else, so both get and set refuse by name.
+
+
+
 	const refuseRemoteHost = (key: string): void => {
 		throw new UsageError(
 			[
@@ -1517,7 +1517,7 @@ async function apiIssueLanded(ctx: ApiCtx): Promise<void> {
 			if (/^\d+$/.test(itemId)) refs.push({ namespace: "ob", number: Number(itemId), via: "link" });
 		}
 	} else {
-		// 1949: a `PS-12` ref (or an alias) is resolved by the server to its item, whose current ref is checked too.
+
 		const viaRef = pairing.item_ids.includes(arg) ? null : ticketRefMention(arg)?.namespace === "ref" ? (await ctx.client.item(arg).catch(() => null))?.item ?? null : null;
 		if (!pairing.item_ids.includes(arg) && !viaRef) throw new AppError(`no item with id '${arg}'`);
 		itemId = viaRef?.id ?? arg;
@@ -1536,7 +1536,7 @@ async function apiIssueLanded(ctx: ApiCtx): Promise<void> {
 	}
 	const state = await readRepoState(checkout, undefined, factsFromPairing(pairing));
 	const report = landedIn(state, refs);
-	// OB-1700: a bare number is the internal id; say when the ticket shown as OB-<n> is another item.
+
 	const rivalNote = rivalRefNote(arg, /^\d+$/.test(arg) ? ((await ctx.client.item(`OB-${Number(arg)}`).catch(() => null))?.item?.id ?? null) : null);
 	if (ctx.mode === "json") {
 		print(JSON.stringify({ item: itemId, issue, ...report, ...(rivalNote ? { note: rivalNote } : {}) }, null, 2));
@@ -1600,7 +1600,7 @@ async function apiIssueReconcile(ctx: ApiCtx): Promise<void> {
 async function apiIssue(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0] ?? "list";
 
-	// 389: landed/drift SPLIT — pairing from the API, git HERE. Do not send the caller to the host.
+
 	if (sub === "landed") {
 		await apiIssueLanded(ctx);
 		return;
@@ -1637,7 +1637,7 @@ async function apiIssue(ctx: ApiCtx): Promise<void> {
 		const itemArg = ctx.args[1];
 		const issueArg = ctx.args[2];
 		if (!itemArg || !issueArg) throw new UsageError("issue link requires <item-id> <#n|url>");
-		// parseIssueArg is pure, so the short-form-vs-URL split happens HERE; only a URL carries a repo.
+
 		const parsed = parseIssueArg(issueArg);
 		const res = await ctx.client.issueLink({ item_id: itemArg, number: parsed.number, repo: parsed.repo ?? null });
 		if (ctx.mode === "json") print(JSON.stringify({ id: res.id, issue: res.issue, url: res.url }));
@@ -1692,8 +1692,8 @@ async function apiTriage(ctx: ApiCtx): Promise<void> {
 	if (sub === "clear" || sub === "reject") {
 		const id = ctx.args[1];
 		if (!id) throw new UsageError(`triage ${sub} requires an <id>`);
-		// OB-1928: reject is a close on the server, mirror included, so it prints and settles T3 threads as
-		// `ob close` does (apiClose).
+
+
 		if (sub === "reject") {
 			emitMove(ctx, id, "closed", await ctx.client.triageReject(id, { owner_yes: ctx.flags["owner-yes"] === true, note: ctx.flags.note, actor: ctx.flags.holder }));
 			await settleClosedTicketThreads(ctx, id);
@@ -1730,7 +1730,7 @@ async function apiTriage(ctx: ApiCtx): Promise<void> {
 	print(lines.join("\n"));
 }
 
-// --- 416: already-servable commands -------------------------------------------------------------------
+
 
 async function apiProject(ctx: ApiCtx): Promise<void> {
 	if (isIntakeCommand(ctx.args[0])) return intakeCommand(ctx, ctx.args[0]);
@@ -1779,7 +1779,7 @@ async function apiProject(ctx: ApiCtx): Promise<void> {
 		emitId(ctx, res.project.id);
 		return;
 	}
-	// OS-134: `project pause|resume|archive <name>` are `project edit <name> --status paused|active|archived`.
+
 	const aliased = sub !== undefined ? PROJECT_STATUS_ALIASES[sub] : undefined;
 	if (aliased) {
 		const name = ctx.args[1];
@@ -1802,14 +1802,14 @@ async function apiProject(ctx: ApiCtx): Promise<void> {
 		emitId(ctx, res.project.id);
 		return;
 	}
-	// 1803: the repo-private half is files on THIS machine (OmniSlash's `repos/`), so it never crosses the wire.
+
 	if (sub === "rules" || sub === "wire") {
-		// OB-2103: only the stage crosses it, one `GET /projects` read.
+
 		await projectRepoPrivate(sub, ctx.args[1], ctx.flags.dir, ctx.mode, async (n) => stageIn((await ctx.client.projects()).projects, n));
 		return;
 	}
 	if (sub === "list" || sub === undefined) {
-		const projects = visibleProjects((await ctx.client.projects()).projects, ctx.flags.all === true); // OS-134
+		const projects = visibleProjects((await ctx.client.projects()).projects, ctx.flags.all === true);
 		if (ctx.mode === "json") print(JSON.stringify(projects, null, 2));
 		else if (ctx.mode === "quiet") print(projects.map((p) => p.id).join("\n"));
 		else print(renderProjectList(projects));
@@ -1922,7 +1922,7 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
 		if (ctx.mode === "json") print(JSON.stringify(res.deploy, null, 2));
 		else if (ctx.mode !== "quiet") {
 			const d = res.deploy;
-			// OB-1926: a write older than the stored row is ignored; the read-back says which one stands.
+
 			print(
 				d.sha === sha && d.result === result
 					? `recorded ${d.result} for ${d.target} @ ${d.sha.slice(0, 8)}`
@@ -1953,7 +1953,7 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
 		throw new UsageError(`unknown deploy subcommand '${sub}' (status|record|run|smoke)`);
 	}
 	const res = await ctx.client.deploys();
-	// A host older than the smoke record sends no `smoke`; it reads as not verified.
+
 	if (ctx.mode === "json") print(JSON.stringify(res.deploys.map((d) => ({ ...d, smoke: d.smoke ?? null })), null, 2));
 	else if (ctx.mode === "quiet") print(res.deploys.map((r) => r.target).join("\n"));
 	else print(renderDeploys(res.deploys));
@@ -1994,7 +1994,7 @@ async function kickOverSsh(ctx: ApiCtx, pin: string | undefined): Promise<string
 		});
 		kicked = outcome.kicked;
 	} catch (e) {
-		// The API is the usual reason for the last resort: a failed list stops before a refusal could overwrite the target's row.
+
 		throw new AppError(`ssh to ${host} failed; could not record it either: ${(e as Error).message}`);
 	}
 	if (!kicked) throw new AppError(`ssh to ${host} failed; recorded refused for ${target}`);
@@ -2342,7 +2342,7 @@ async function apiNight(ctx: ApiCtx): Promise<void> {
 		read: () => c.night(),
 		start: (input) => usageOn400(c.nightStart(input)),
 		end: (input) => usageOn400(c.nightEnd(input)),
-		// Read here, beside T3, not on the server.
+
 		scheduled: async (until) => (await import("../t3/night.ts")).scheduledBeforeLock(until),
 	};
 	const nc: NightCtx = { args: ctx.args, flags: ctx.flags as unknown as Record<string, unknown>, mode: ctx.mode };
@@ -2554,18 +2554,18 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	lease: apiLease,
 	ports: apiPorts,
 	secret: apiSecret,
-	// A shared project's secrets; `run` spawns the child HERE with them in its environment.
+
 	env: apiEnv,
 	cloudflare: apiCloudflare,
 	creds: apiCreds,
 	config: apiConfig,
-	// 169 + 389: `issue` is SPLIT -- list/link/unlink/reconcile are the store (and GitHub cred);
-	// landed/drift take pairing from the API and run git HERE.
+
+
 	issue: apiIssue,
 	triage: apiTriage,
-	// 360: `spinoff` is SPLIT -- the queue is served, the launch happens on this machine.
+
 	spinoff: apiSpinoff,
-	// 1120: `t3` is SPLIT -- doctor/login run here, the architect's thread is opened here, its row is served.
+
 	t3: apiT3,
 	role: apiRole,
 	send: apiSend,
@@ -2589,15 +2589,15 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	person: apiPerson,
 	whois: apiWhois,
 	tournament: apiTournament,
-	// OB-2276: CI on main and the GitHub hooks; the host reads GitHub and tells the threads.
+
 	ci: apiCi,
 	github: apiGithub,
-	// OB-2097: the overnight decision log, the same command as locally over an HTTP backend.
+
 	overnight: apiOvernight,
 	"review-miss": apiReviewMiss,
 	machine: apiMachine,
 	schedule: apiSchedule,
-	// The good-night lock, the same command as locally over an HTTP backend.
+
 	night: apiNight,
 	flake: apiFlake,
 	review: apiReview,

@@ -52,7 +52,7 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
   });
 }
 
-// Restore the shared store through SQLite while the test server keeps its connection open.
+
 async function copyFixture(from: string, to: string) {
   const db = new DatabaseSync(from, { readOnly: true });
   try {

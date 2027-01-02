@@ -35,7 +35,7 @@ export async function readScopingOverlap(s: Store, initiative: string, release: 
   for (const change of changes) {
     const item = byId.get(change.item_id!);
     const data = payload(change.payload);
-    // Earlier revisions may have belonged to a different release before a move.
+
     if (item && typeof data?.release === "string" && data.release.startsWith(initiative + "/") &&
       /^R\d+$/.test(data.release.slice(initiative.length + 1)) && data.release !== releaseId &&
       typeof data.revision === "number" && data.revision < item.revision) continue;
@@ -57,7 +57,7 @@ export async function readScopingOverlap(s: Store, initiative: string, release: 
   }
   let overlapOn = null;
   if (workspace && latest && !blocked && latest.checked_on >= scopeChangedOn) {
-    // Attribute each event by its declared release, independently of the check owner.
+
     const { initiativeRelease: r, initiative: owner } = s.t;
     const prefix = workspace === "test" ? "TEST-" : "PRJ-";
     const validKey = s.kind === "postgres"

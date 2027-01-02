@@ -5,21 +5,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnBudget } from "./helpers.ts";
 
-// OB-1829: `ob secret get <name> | wc -c` returned 131072 bytes of a 176 KB secret, and exit 0.
-// `index.ts` called `process.exit` straight after `printRaw`, whose `process.stdout.write` to a pipe is
-// asynchronous in Bun, so the exit cut the write off at the pipe buffer. An in-process `run()` call cannot
-// show it (there is no pipe and no exit), so this spawns the real entry point and reads its stdout the way a
-// shell pipe or `$(...)` does.
-//
-// Why 4 MB and not the original 176 KB: at 200 KB the cut is a coin flip (a fast reader empties the pipe in
-// time), at 4 MB it is cut short on nearly every run without the fix (131072 to 511616 bytes seen). The reader also waits before it
-// reads, so the pipe is full when the process reaches `process.exit`.
-//
-// The second large-output command: there is none to cover. `printRaw` has exactly two callers, `ob secret get`
-// (local, secret.ts) and the same command on the API client (client-handlers.ts apiSecret), and both go
-// through this same exit. Every other command prints with `print()`, which is `console.log`, and Bun writes
-// that synchronously, so a 4 MB `print()` to a pipe arrives whole even through `process.exit`
-// (measured, 3 of 3 runs).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const ENTRY = join(import.meta.dir, "..", "src", "index.ts");
 
@@ -47,11 +47,11 @@ describe("ob secret get into a pipe (OB-1829)", () => {
         OMNISLASH_DB_CREATE: "1",
         OMNISLASH_STORE: "sqlite",
         OMNISLASH_MASTER_KEY_FILE: keyFile,
-        OMNISLASH_API: "", // empty reads as unset, so a shell that exports it cannot send the 4 MB to a real API
+        OMNISLASH_API: "",
         OMNISLASH_API_URL_FILE: join(dir, "no-api-url"),
         OMNISLASH_DISABLE_FRONTIER: "1",
       };
-      // base64 text: stdin is trimmed, so the stored value is exactly this string.
+
       const value = randomBytes(3_000_000).toString("base64");
       expect(value.length).toBe(4_000_000);
 
@@ -66,7 +66,7 @@ describe("ob secret get into a pipe (OB-1829)", () => {
       expect(sha(got.out.subarray(0, value.length))).toBe(sha(value));
       expect(got.out.at(-1)).toBe(0x0a);
 
-      // The fix must not change what the exit code says.
+
       const missing = await ob(env, ["secret", "get", "nope"]);
       expect(missing.code).toBe(1);
       expect(missing.out.length).toBe(0);

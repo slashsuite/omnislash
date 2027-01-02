@@ -1,7 +1,7 @@
-// ob 352 -- the one error a handler throws to choose its own status and code.
-//
-// Its own module rather than a member of server.ts, so handlers.ts can throw it without importing the
-// router (and the router can catch it without importing every handler).
+
+
+
+
 import type { ObApiErrorCode } from "./contract.ts";
 
 /**

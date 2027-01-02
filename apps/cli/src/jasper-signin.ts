@@ -46,8 +46,8 @@ export async function deleteSigninSession(db: Db, token: string, kind: "web" | "
   await s.q.delete(s.t.signinSession).where(and(eq(s.t.signinSession.kind, kind), eq(s.t.signinSession.token_sha256, digest(token))));
 }
 
-// A separate SQLite handle can still own BEGIN IMMEDIATE after the browser
-// times out. Yield between attempts so the request can finish and release it.
+
+
 export async function revokeSmokeSession(store: Store, token: string) {
   const until = performance.now() + 30_000;
   for (;;) {
@@ -75,8 +75,8 @@ export async function smokeSubject(s: Store, personId: number) {
   return row.sub === "jasper-smoke";
 }
 
-// Called inside BEGIN IMMEDIATE or a Postgres transaction. Revocation waits
-// for the same row, so a late save cannot outlive cleanup.
+
+
 export async function lockJourney(s: Store, token: string, domain: string) {
   const sessions = s.t.signinSession;
   const query = s.q.select().from(sessions).where(eq(sessions.token_sha256, digest(token)));

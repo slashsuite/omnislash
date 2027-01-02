@@ -43,7 +43,7 @@ for (const workspace of ["live", "test"]) {
       expect(await diagram.evaluate(node => node.getBoundingClientRect().height)).toBeLessThan(200);
       await diagram.focus();
       await expect(diagram).toBeFocused();
-      // The sticky role labels stay inside the diagram, so they never cover the app header.
+
       const covered = await diagram.evaluate(node => {
         const header = document.querySelector("header")!;
         window.scrollBy(0, node.getBoundingClientRect().top);

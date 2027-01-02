@@ -1,6 +1,6 @@
-// OB-1991: `ob spinoff trial ...`, the command layer shared by the local CLI and the API client. The store work
-// is one `runTrialOp` call (locally, or `POST /spinoffs/trial`); what only this machine can do (read the notes
-// file, write the two diffs, read each leg's transcripts and thread) happens here, before or after that call.
+
+
+
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -99,7 +99,7 @@ export async function runTrialCli(ctx: TrialCliCtx, io: TrialCliIO): Promise<voi
       const forfeit = str(ctx, "forfeit") ?? null;
       const notesPath = str(ctx, "notes");
       const notes = notesPath ? io.readFile(notesPath) : null;
-      // The measures are read here, where the transcripts and T3 are; a void records none.
+
       let measures: Awaited<ReturnType<typeof collectLegMeasures>> | null = null;
       if (!isVoid) {
         const blind = await io.op({ op: "pair", ref });
@@ -153,8 +153,8 @@ export function liveMeasureDeps(
           return threadMeasures(await read(leg.thread_id), leg.handoff_at);
         }
       : undefined,
-    // No first-time gate reader: the PR's `gate` check on its first pushed head is not kept anywhere ob reads,
-    // so a leg reads "not recorded" unless it was sent back (a sendback is a failed first gate).
+
+
   };
 }
 

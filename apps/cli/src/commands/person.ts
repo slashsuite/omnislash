@@ -8,9 +8,9 @@ import { orm } from "../db/orm.ts";
 import { asStore, type Store } from "../db/store.ts";
 import { person } from "../db/schema.ts";
 
-// ---------------------------------------------------------------------------
-// Model
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface PersonRow {
   id: number;
@@ -48,17 +48,17 @@ export interface PersonFields {
   id_number?: string | null;
 }
 
-// The handles the schema guarantees unique (partial-unique index, one per person).
+
 const KEY_COLUMNS = ["github_login", "linear_user_id", "slack_user_id"] as const;
 
-// Key-handle name → its Drizzle column (the conflict-check targets).
+
 const KEY_COLUMN_MAP = {
   github_login: person.github_login,
   linear_user_id: person.linear_user_id,
   slack_user_id: person.slack_user_id,
 } as const;
 
-// CLI flag → column. role/email/notes reuse existing global flags.
+
 const FLAG_MAP: ReadonlyArray<readonly [string, keyof PersonFields]> = [
   ["role", "role"],
   ["github", "github_login"],
@@ -75,9 +75,9 @@ const FLAG_MAP: ReadonlyArray<readonly [string, keyof PersonFields]> = [
   ["id-number", "id_number"],
 ];
 
-// ---------------------------------------------------------------------------
-// Pure helpers
-// ---------------------------------------------------------------------------
+
+
+
 
 /** Display label for a person: "Real Name (role)" or just the name. Pure. */
 export function personDisplay(p: PersonRow): string {
@@ -113,17 +113,17 @@ export function normHandle(s: string): string {
   return s.trim().replace(/^@/, "").toLowerCase();
 }
 
-// ---------------------------------------------------------------------------
-// Data access
-// ---------------------------------------------------------------------------
+
+
+
 
 export function getPerson(db: Database, id: number): PersonRow | null {
   return (orm(db).select().from(person).where(eq(person.id, id)).get() as PersonRow | undefined) ?? null;
 }
 
 export function listPersons(db: Database): PersonRow[] {
-  // `id` breaks the tie so two people sharing a real_name keep a stable order (and the same one the
-  // store-aware `listPersonsFor` produces on either engine).
+
+
   return orm(db).select().from(person).orderBy(asc(person.real_name), asc(person.id)).all() as PersonRow[];
 }
 
@@ -438,9 +438,9 @@ export function rmPerson(db: Database, id: number): boolean {
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// Commands
-// ---------------------------------------------------------------------------
+
+
+
 
 /** Build person fields from flags. `allowClear` includes empty strings (to NULL a field on `set`). */
 export function personFieldsFromFlags(flags: Record<string, unknown>, allowClear: boolean): PersonFields {

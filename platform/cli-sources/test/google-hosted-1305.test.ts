@@ -1,9 +1,9 @@
-// ob 1305 -- the pure half of the hosted Google flow: the one-time state store and the callback page.
-//
-// The state is the CSRF guard for the API's only unauthenticated routes, so these are the rules it must
-// keep regardless of HTTP: single use, short TTL, an expired state refused as expired on every retry (never
-// burned, never usable again, OB-1935), a named reason for every refusal, and a bounded set because a mint
-// is unauthenticated.
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import {
   GOOGLE_CALLBACK_PATH,
@@ -51,7 +51,7 @@ describe("the hosted state store (1305)", () => {
     const states = createGoogleStateStore();
     const state = states.mint(URI, 1_000);
     expect(states.burn(state, 1_000 + STATE_TTL_MS + 1)).toEqual({ ok: false, reason: "expired" });
-    // OB-1935: expired is refused without burning, so a retry still reads as expired (never usable).
+
     expect(states.burn(state, 1_000 + STATE_TTL_MS + 2)).toEqual({ ok: false, reason: "expired" });
   });
 
@@ -70,7 +70,7 @@ describe("the hosted state store (1305)", () => {
     const states = createGoogleStateStore();
     const first = states.mint(URI, 0);
     for (let i = 0; i < 1_000; i++) states.mint(URI, 0);
-    // The oldest was evicted; the newest is still usable.
+
     expect(states.burn(first, 0)).toEqual({ ok: false, reason: "unknown" });
     expect(states.burn(states.mint(URI, 0), 0).ok).toBe(true);
   });
@@ -79,9 +79,9 @@ describe("the hosted state store (1305)", () => {
     const states = createGoogleStateStore();
     const state = states.mint(URI, 1_000);
     expect(states.inspect(state, 1_001)).toEqual({ ok: true, redirectUri: URI, issuedAt: 1_000, account: "personal" });
-    // Still usable by the callback.
+
     expect(states.burn(state, 1_002).ok).toBe(true);
-    // …and only then does it read as a replay.
+
     expect(states.inspect(state, 1_003)).toEqual({ ok: false, reason: "reused" });
   });
 
@@ -91,7 +91,7 @@ describe("the hosted state store (1305)", () => {
     expect(states.inspect("nope")).toEqual({ ok: false, reason: "unknown" });
     const state = states.mint(URI, 1_000);
     expect(states.inspect(state, 1_000 + STATE_TTL_MS + 1)).toEqual({ ok: false, reason: "expired" });
-    // An inspect never burns, so this expired state is still refused as expired (not as a replay).
+
     expect(states.burn(state, 1_000 + STATE_TTL_MS + 2)).toEqual({ ok: false, reason: "expired" });
   });
 

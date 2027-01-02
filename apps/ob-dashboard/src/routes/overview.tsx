@@ -4,9 +4,9 @@ import { RoleSwimlanes } from "../components/RoleSwimlanes.tsx";
 import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { getMachine } from "../server/machine.ts";
 
-// OS-261, OS-308: the role state machine drawn as persona swimlanes (RoleSwimlanes), the same tickets as /machine on
-// the same states. Clicking a state's title opens the list of its tickets under the lanes; a ticket's ref on a card,
-// or a row in that list, opens it in the item drawer.
+
+
+
 
 export const Route = createFileRoute("/overview")({
   validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),

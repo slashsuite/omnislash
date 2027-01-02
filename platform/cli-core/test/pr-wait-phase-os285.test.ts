@@ -1,6 +1,6 @@
-// OS-285: pr-wait is the PR-opened hook for spinoff.phase. A builder runs it right after `gh pr create` and after
-// every later push, so on start it moves the building row whose branch is the PR head to pr_ci. Driven end to end
-// against a fake `gh` and a fake `ob` on PATH: no network, no GitHub, no tracker.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,7 +74,7 @@ const row = (over: Partial<Row> = {}): Row => ({ id: 41, ticket_ref: "OS-9", rep
 
 describe("pr-wait marks a building row pr_ci (OS-285)", () => {
   test("an open PR on a building row's branch and repo moves that row to pr_ci, then watches as before", async () => {
-    // a trial's leg b (same ticket, newer, branch os-9-b) does not hide leg a's row
+
     const f = fakes([row({ id: 42, branch: "os-9-b" }), row()]);
     const r = await prWait(f.dir);
     expect(r.code).toBe(0);

@@ -1,9 +1,9 @@
-// OB-2704: `ob spinoff handoff` read its own row's item back over the API by the row's internal id, as a bare
-// number, and the host's typed-input guard (OB-1754) refused it once the id sequences had drifted: FL-15 is
-// item 2641 and OB-2641 is another item, so "2641" read as ambiguous and the handoff stopped, with no ref, a
-// row id or the typed key alike. Here the same drift is small: PS-1 is item 1 and OB-1 is item 2.
-//
-// The real CLI client talks to the real API server (createObApi) over a SQLite store, in process: no network.
+
+
+
+
+
+
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,7 +56,7 @@ function fakeT3(): { seam: T3Seam; sends: T3SendInput[] } {
         : key === "interrupt"
           ? async () => {}
           : key === "then"
-            ? undefined // not a promise: an async seam lookup awaits it
+            ? undefined
             : unused(String(key)),
   });
   return { seam, sends };
@@ -125,7 +125,7 @@ describe("a handoff whose row's item id is also another project's number (OB-270
       const fake = fakeT3();
       restores.push(__setT3Seam(fake.seam));
       const ref = how[0] === "row" ? String(row.id) : how[0];
-      // with no argument the handoff picks the row whose worktree the caller stands in
+
       const here = process.cwd();
       process.chdir(wt);
       restores.push(() => process.chdir(here));
@@ -136,7 +136,7 @@ describe("a handoff whose row's item id is also another project's number (OB-270
     });
   }
 });
-// OS-334: the conflict note sent the row's item id bare, so the same drift refused it as ambiguous.
+
 describe("a conflict note on a row whose item id is also another project's number (OS-334)", () => {
   test("the conflict note path writes to the row's own item, not refused as ambiguous", async () => {
     const { db, ps, ob, transport } = await drifted();
@@ -188,8 +188,8 @@ describe("a conflict note on a row whose item id is also another project's numbe
   });
 });
 
-// OS-335: pin the guard's `trusted: byId && action === "notes"`. Both colliding items must be visible to the
-// token, or the handler's scope check settles the ambiguity on its own and the guard's trust goes unexercised.
+
+
 describe("a token scoped to both colliding projects (OS-335)", () => {
   const BOTH = "bea-scoped-token-0123456789abcdef0123456789abcd";
   /** drifted(), with OB-1 moved into a second project "otherslash" so one token sees both items. */

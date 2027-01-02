@@ -1,7 +1,7 @@
-// OS-240: Jacobus's T3 favourite models, the options of the Models page's model dropdowns. T3 keeps them in its
-// settings.json (`favorites: [{provider, model}]`) on the machine he runs T3 on, which is not the server the
-// dashboard runs on, so `ob models sync-favorites` reads them there and stores the last list in the server setting
-// `t3_favorite_models`. Pure apart from the file read; the store or API goes in as a ConfigIO.
+
+
+
+
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";

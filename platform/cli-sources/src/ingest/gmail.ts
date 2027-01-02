@@ -48,7 +48,7 @@ function sinceToGmailQuery(since: string): string {
     const day = String(d.getUTCDate()).padStart(2, "0");
     return `after:${y}/${m}/${day}`;
   }
-  return since; // unrecognized → pass through as a raw Gmail query
+  return since;
 }
 
 const DAY_SECONDS = 86_400;
@@ -78,7 +78,7 @@ function resolveAbsoluteBackfillQuery(
   return `after:${Math.floor(nowMs / 1000) - Number(rel[1]) * DAY_SECONDS}`;
 }
 
-// --- pure, unit-testable helpers -------------------------------------------
+
 
 /** Case-insensitive header lookup on a Gmail payload. */
 export function header(payload: GmailMessagePart | undefined, name: string): string | null {
@@ -126,7 +126,7 @@ function internalDateToIso(internalDate: string | undefined): string {
   return new Date(ms).toISOString();
 }
 
-// --- ingestion --------------------------------------------------------------
+
 
 /**
  * Everything one Gmail message contributes to its row, derived from the API payload alone. PURE, and
@@ -155,7 +155,7 @@ async function ingestMessage(store: Store, msg: GmailMessage, account: string): 
   const person = fields.fromAddr ? await resolvePersonFor(store, fields.fromAddr) : null;
 
   return store.txn("record the email", async (tx) => {
-    // A retried transaction starts from nothing, so the flag is decided inside the body (317).
+
     const existing = (await tx.q
       .select({ id: tx.t.emailMessage.id })
       .from(tx.t.emailMessage)
@@ -176,11 +176,11 @@ async function ingestMessage(store: Store, msg: GmailMessage, account: string): 
       raw: JSON.stringify(msg),
       account,
     });
-    // NO FTS MAINTENANCE HERE, and that is the point rather than an omission. The old sqlite path had to
-    // hand-write an `email_fts` shadow row on every insert because fts5 virtual tables have no triggers
-    // in this repo. Postgres has no shadow table: ob 322 declared `search_vec` GENERATED ALWAYS ... STORED
-    // on email_message, so the insert above already recomputed the index. A row can no longer be stored
-    // and left unsearchable, which was a real failure mode of the hand-maintained form.
+
+
+
+
+
     await recordEventFor(tx, {
       ts: fields.ts,
       source: "gmail",
@@ -199,16 +199,16 @@ async function ingestMessage(store: Store, msg: GmailMessage, account: string): 
 }
 
 async function buildClient(store: Store, account: string): Promise<GoogleClient> {
-  // Store-first (personal falls back to the legacy token file); throws a clean error when neither is present.
+
   const { token, persist } = await getGoogleToken(store, undefined, account);
   return new HttpGoogleClient(token, persist, { onInvalidGrant: googleInvalidGrantRecorder(store, account) });
 }
 
 export interface GmailSyncResult {
-  messages: number; // messages fetched this run
-  skipped: number; // 404/403 on an individual GET — gone, counted so a mass-skip is visible
-  ingested: number; // NEW rows landed (post-dedup)
-  cursor: string | null; // GMAIL_CURSOR (the historyId) after the run
+  messages: number;
+  skipped: number;
+  ingested: number;
+  cursor: string | null;
 }
 
 export interface GmailSyncOpts {
@@ -310,19 +310,19 @@ export async function syncGmail(
   let skipped = 0;
   let capped = false;
   let maxHistoryId = newCursor ? Number(newCursor) : 0;
-  let oldestMs = Number.POSITIVE_INFINITY; // oldest internalDate fetched (backfill resume bound)
-  const seen = new Set<string>(); // dedupe ids within this run (a message can recur across history pages)
+  let oldestMs = Number.POSITIVE_INFINITY;
+  const seen = new Set<string>();
 
-  // Fetch + ingest one message id, honoring the per-run cap. Returns false only when the cap refuses a GET
-  // (sets `capped`). An id already stored (or seen this run) is skipped with no GET and no count, so the
-  // cap is hit only when an id is LEFT unpulled: a list that runs out exactly at `max` reads as complete.
-  // A 404/403 on the GET is a vanished id (deleted between list and fetch): log, count as skipped, keep
-  // going. Session-bad errors (401, 429, timeout, network) still abort.
+
+
+
+
+
   const pull = async (id: string): Promise<boolean> => {
     if (seen.has(id)) return true;
     const storedAs = await storedEmailAccount(store, id);
     if (storedAs !== null) {
-      // The same Gmail id already stored from another account: the first row stays, the clash is counted.
+
       if (storedAs !== account) skipped++;
       seen.add(id);
       return true;
@@ -350,7 +350,7 @@ export async function syncGmail(
     return true;
   };
 
-  // One backfill run, fresh (`point` null) or resumed. Writes its own cursors at the end.
+
   const runBackfill = async (point: BackfillPoint | null) => {
     let h: string;
     let q: string;
@@ -379,8 +379,8 @@ export async function syncGmail(
       newCursor = h;
       return;
     }
-    // No dated message fetched (the cap counts successful GETs, so this needs messages with no usable
-    // internalDate): keep the previous bound so the next run lists the same range rather than losing it.
+
+
     const before = Number.isFinite(oldestMs) ? Math.floor(oldestMs / 1000) + 1 : prevBefore;
     const next: BackfillPoint = { h, q, ...(before !== undefined ? { before } : {}) };
     await setCursorFor(store, backfillKey, JSON.stringify(next));
@@ -391,10 +391,10 @@ export async function syncGmail(
     return { messages: fetched, skipped, ingested, cursor: newCursor };
   }
 
-  // OB-1949: walk the history records in order. A record is FINISHED once every id it added was pulled,
-  // skipped as stored/seen, or skipped as gone. The walk stops at the first refused GET, so the finished
-  // records are a contiguous prefix and a capped run's cursor (the last finished record's own id) never
-  // passes unprocessed work. A message's historyId is its LATEST change, so it is never used as a cursor.
+
+
+
+
   let lastFinishedId: string | null = null;
   let finishedAny = false;
   try {
@@ -408,7 +408,7 @@ export async function syncGmail(
         finishedAny = true;
         if (h.id) lastFinishedId = h.id;
       }
-      // The page historyId is the mailbox head: only a COMPLETE run may fast-forward to it.
+
       const hid = Number(resp.historyId);
       if (Number.isFinite(hid) && hid > maxHistoryId) maxHistoryId = hid;
       pageToken = resp.nextPageToken;
@@ -425,8 +425,8 @@ export async function syncGmail(
   } else if (lastFinishedId) {
     newCursor = lastFinishedId;
   } else if (finishedAny) {
-    // Real Gmail records carry ids; without one the next run re-walks from the same cursor, which still
-    // progresses because stored ids cost no GET.
+
+
     warn(`gmail: capped history run finished records with no id; cursor stays at ${cursor}`);
   }
   if (newCursor) await setCursorFor(store, historyKey, newCursor);
@@ -468,7 +468,7 @@ export async function syncGmailAccounts(
   client?: GmailClientSource,
 ): Promise<GmailMultiSyncResult> {
   const listed = opts.account ? [opts.account] : await listGoogleAccounts(store);
-  // A personal account still on the legacy token file has no secret `google`, so the list misses it.
+
   if (!opts.account && !listed.includes(PERSONAL_ACCOUNT) && (await hasLegacyGoogleTokenFile(store))) {
     listed.unshift(PERSONAL_ACCOUNT);
   }
@@ -493,7 +493,7 @@ export async function syncGmailAccounts(
   return out;
 }
 
-// --- read side --------------------------------------------------------------
+
 
 export interface EmailHit {
   id: string;
@@ -505,14 +505,14 @@ export interface EmailHit {
   person_id: number | null;
 }
 
-// --- the read side (337) ------------------------------------------------------------------------------
-//
-// ORDER BY ON A NULLABLE COLUMN, checked rather than assumed. Both queries order by `ts` DESC, and `ts`
-// IS nullable -- exactly the shape where Postgres sorts NULLs FIRST. It cannot bite here: the ONE writer
-// of this table is `ingestMessage` above, whose `ts` comes from `internalDateToIso`, which returns the
-// epoch instant for a missing or unparseable internalDate and never null. So there is no null-ts row to
-// sort. `id` (the Gmail message id, the primary key) breaks ties so two messages sharing a millisecond do
-// not swap places between runs.
+
+
+
+
+
+
+
+
 
 const EMAIL_HIT_COLS = (t: Store["t"]) => ({
   id: t.emailMessage.id,

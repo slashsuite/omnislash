@@ -1,6 +1,6 @@
-// OB-1751: a bare number that is the internal id of one item AND `OB-<n>` of another is refused, naming both,
-// instead of silently resolving to the internal id (`ob note 149` wrote to OB-142; `ob spinoff 1750` launched
-// a builder for HC-32). In-process against a fresh SQLite database.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -24,9 +24,9 @@ describe("a bare number that is also a different OB-n key (OB-1751)", () => {
     const { db, ps, a } = await drifted();
     const c = await bareNumberCollision(db, "1");
     expect(c).toMatchObject({ idItem: ps, idItemRef: "PS-1", keyItem: a, keyRef: "OB-1" });
-    expect(await bareNumberCollision(db, "3")).toBeNull(); // OB-3 does not exist
-    expect(await bareNumberCollision(db, "OB-1")).toBeNull(); // not bare
-    expect(await bareNumberCollision(db, "99")).toBeNull(); // names no item as an id
+    expect(await bareNumberCollision(db, "3")).toBeNull();
+    expect(await bareNumberCollision(db, "OB-1")).toBeNull();
+    expect(await bareNumberCollision(db, "99")).toBeNull();
   });
 
   test("a number whose id item IS OB-<n> is no collision", async () => {

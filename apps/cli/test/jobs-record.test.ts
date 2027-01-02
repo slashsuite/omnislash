@@ -23,7 +23,7 @@ describe("ob jobs record", () => {
   test("--started twice with no result counts one unfinished run", async () => {
     const db = freshDbPath();
     await runCli(db, ["jobs", "record", "cert-renew", "--started"]);
-    await Bun.sleep(5); // runCli runs in this process: two attempts in one millisecond would count none
+    await Bun.sleep(5);
     await runCli(db, ["jobs", "record", "cert-renew", "--started"]);
     expect(certRow((await runCli(db, ["jobs"])).out)).toContain("1 unfinished run(s) in a row");
   });

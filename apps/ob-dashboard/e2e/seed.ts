@@ -1,6 +1,6 @@
-// The back door. Puts the e2e store's model_routes back to SEED_ROUTES, so each test starts from the same
-// world. Run as a script by the specs' beforeEach, and called by e2e/serve.ts at start. It also puts the home page's world back
-// (seedHome); `bun e2e/seed.ts home empty` leaves the home with nothing to review and no focus.
+
+
+
 import { openDb } from "../../cli/src/db.ts";
 import { sqliteStoreFor, type Store } from "../../cli/src/db/store.ts";
 import { setConfig } from "../../cli/src/config.ts";
@@ -61,7 +61,7 @@ async function resetItem(store: Store, id: string, todayRank: number | null): Pr
 export async function seedHome(store: Store, state: HomeSeed): Promise<void> {
   const review = await itemTitled(store, REVIEW_TITLE);
   const [ref] = (await store.q.select({ ref: store.t.item.ref }).from(store.t.item).where(eq(store.t.item.id, review))) as { ref: string | null }[];
-  // createItem gives it an OB ref; the builder's ticket is an OS ref, so it gets one (the first on this store).
+
   if (ref?.ref !== REVIEW_REF) {
     const got = await assignRef(store, review, "OS");
     if (got !== REVIEW_REF) throw new Error(`seed: the review item got ${got}, not ${REVIEW_REF}`);
@@ -134,8 +134,8 @@ export async function seedTimeline(store: Store): Promise<void> {
       .set({ ...set, block_reason: null, block_owner: null, today_rank: null, updated_at: set.closed_at ?? set.created_at })
       .where(eq(t.item.id, id));
   }
-  // OS-277: the timeline places a decision at its decided_at, which createItem stamps with now; pin it to the
-  // seeded filing time, as a real filing would have it, so the world holds at any hour.
+
+
   await setDecidedAt(store, ids.decision, items.find(([id]) => id === ids.decision)![1].created_at);
 
   await store.q.delete(t.event).where(inArray(t.event.item_id, Object.values(ids)));
@@ -166,7 +166,7 @@ export async function seedTimeline(store: Store): Promise<void> {
         ["2026-11-11T11:00:00.000Z", "building", "handed-off"],
         ["2026-11-11T12:00:00.000Z", "handed-off", "landed"],
       ],
-      // Written by hand here; a real land records pr_url from the branch's merged PR (OS-163).
+
       { pr_url: TIMELINE_PR },
     ),
     ...row(9002, [
@@ -183,7 +183,7 @@ export async function seedGroup(store: Store): Promise<void> {
   const [row] = (await store.q.select({ id: store.t.item.id }).from(store.t.item).where(eq(store.t.item.title, SIBLING_TITLE)).limit(1)) as { id: string }[];
   const id = row?.id ?? (await createItem(store, { type: "task", title: SIBLING_TITLE, projectId: SIBLING_PROJECT, priority: 2 }));
   await resetItem(store, id, null);
-  // Ranked 9, so it sits after QUEUE_PROJECT's ranked high items (1 to 3) in the merged high band.
+
   await store.q
     .update(store.t.item)
     .set({ priority: 2, queue_rank: 9, created_at: SIBLING_OPENED, updated_at: "2025-12-31T00:00:00.000Z" })
@@ -203,7 +203,7 @@ export async function seedMachine(store: Store): Promise<void> {
     const [got] = (await store.q.select({ id: t.item.id, ref: t.item.ref }).from(t.item).where(eq(t.item.title, r.title)).limit(1)) as { id: string; ref: string | null }[];
     const id = got?.id ?? (await createItem(store, { type: "task", title: r.title, projectId: MACHINE_PROJECT, priority: 2 }));
     await resetItem(store, id, null);
-    // createItem in a side project leaves no ref; a builder's ticket always has one, so it gets the next OS ref.
+
     const ref = got?.ref ?? (await assignRef(store, id, "OS"));
     await store.q.insert(t.spinoff).values({
       id: r.id,
@@ -222,7 +222,7 @@ export async function seedMachine(store: Store): Promise<void> {
     const [got] = (await store.q.select({ id: t.item.id }).from(t.item).where(eq(t.item.title, p.title)).limit(1)) as { id: string }[];
     const id = got?.id ?? (await createItem(store, { type: "task", title: p.title, projectId: MACHINE_PROJECT, priority: 2 }));
     await resetItem(store, id, null);
-    // OS-260: the body decides backlog or drilling (a `## Drilled` section), so a test's note on it is undone too.
+
     await store.q.update(t.item).set({ body: p.body }).where(eq(t.item.id, id));
     if (!got && p.tags.length > 0) await addTags(store, id, [...p.tags]);
   }

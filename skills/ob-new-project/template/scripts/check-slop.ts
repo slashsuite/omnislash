@@ -5,7 +5,7 @@
 import { globSync, readFileSync } from "node:fs";
 
 const TODO_WITHOUT_REF = /\b(TODO|FIXME|XXX|HACK)\b(?!\s*\((?:ob\s*)?#?[\w-]*\d+\))/;
-// Two signals, so prose does not trip it: a statement keyword AND a trailing ; { } or ).
+
 const CODE_IN_COMMENT =
   /^\s*\/\/\s*(?:const|let|var|import|export|return|await|if|for|while|function|throw)\b.*[;{})]\s*$/;
 

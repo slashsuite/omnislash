@@ -1,5 +1,5 @@
-// The good-night lock end to end: `ob night` on a local store and over the in-process API. Every case gets its own
-// $HOME, so this machine's ~/.cache/ob-good-night never leaks in and two API clients really are two machines.
+
+
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -175,7 +175,7 @@ describe("ob night on a local store", () => {
     const h = await local();
     expect((await h.run(["night", "start"])).code).toBe(0);
     const before = await decisions(h.store);
-    // The test runs inside a checkout, where the project would be inferred from the cwd, so it passes an empty one.
+
     const r = await h.run(["night", "end", "--urgent", "prod is down", "--project", ""]);
     expect(r.code).toBe(2);
     expect(r.err).toContain("--project");
@@ -307,7 +307,7 @@ function fakeServer(): FakeServer {
 
 /** A client whose `remote_host` is the fake server; `replica` seeds its replica from the server as it is now. */
 async function remoteClient(server: FakeServer, replica: boolean): Promise<string> {
-  // Its own directory: the replica sits beside the database, and a shared temp dir would hand it to other tests.
+
   const p = migratedDbPath(join(mkdtempSync(join(scratch, "client-")), "omnislash.sqlite"));
   const db = openDb(p);
   await setConfig(db, "remote_host", "ob@server");
@@ -326,7 +326,7 @@ describe("the good-night lock on a remote_host client, through run()", () => {
   test("close and spinoff drain are refused while the server is locked, even from a replica that predates the lock", async () => {
     const server = fakeServer();
     expect((await addProject((a) => runCli(server.path, a), "proj", "--kind", "side")).code).toBe(0);
-    // Seeded before the lock, and not dirty: the replica says nothing of it.
+
     const p = await remoteClient(server, true);
     await startNight(server.store, { until, host: "desk" });
 
@@ -345,7 +345,7 @@ describe("the good-night lock on a remote_host client, through run()", () => {
     const server = fakeServer();
     expect((await addProject((a) => runCli(server.path, a), "proj", "--kind", "side")).code).toBe(0);
     await startNight(server.store, { until, host: "desk" });
-    // The replica still holds the lock; the server's end of it is what counts.
+
     const p = await remoteClient(server, true);
     await endNight(server.store, { why: "a prod fire", project: "proj" });
 
@@ -429,7 +429,7 @@ describe("ob night over the API", () => {
     const { api, store, run } = await serve();
     await startNight(store, { until: new Date(Date.now() + 10 * HOUR).toISOString(), host: "desk" });
     const until = await untilOf(store);
-    // The server's refusal carries the ISO time; only the client turns it into a wall time.
+
     const raw = await api(new Request(`http://api-host.local${OB_API_PREFIX}/night/end`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, body: JSON.stringify({ why: null, project: null }) }));
     expect(raw.status).toBe(409);
     expect(await raw.text()).toContain(until);

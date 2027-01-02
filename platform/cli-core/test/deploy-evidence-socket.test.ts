@@ -35,7 +35,7 @@ function staged() {
   chmodSync(dir, 0o710);
   put("passwd", accounts);
   put("group", group);
-  // Validate distinct synthetic accounts before mapping them to this unprivileged process.
+
   writeFileSync(client, read(client).replace("/run/omnislash-evidence", dir)
     .replace("/etc/passwd", path("passwd")).replace("/etc/group", path("group"))
     .replace("return uids[READER], uids[PUBLISHER], group", `
@@ -354,7 +354,7 @@ for (const fault of ["stdout", "stderr", "exit", "interrupt", "diagnostic"]) {
     const f = staged();
     const module = resolve(f.operator, "../reconcile.py");
     if (fault === "interrupt") {
-      // Python selectors can absorb InterruptedError until the outer deadline.
+
       writeFileSync(f.server, read(f.server).replace("deadline = monotonic() + 8",
         `deadline = monotonic() + 1
     open("${f.path("supervisor")}", "w").write(str(os.getpid()))`)

@@ -1,10 +1,10 @@
-// ob 415 -- `ob gmail` / `ob cal` / `ob agenda` over the API. Store reads plus sync ON THE HOST
-// using secret `google`. `ob google auth` is SPLIT (420): loopback RUNS here, persist via secret API.
-//
-// The CLIENT half runs against a STUBBED transport (no network, no token file, no database), following
-// api-client-353's seam. The SERVER half runs against a REAL store through the ob 325 harness -- a local
-// cluster on a unix socket, no network and no live database. Sync injects a fake GoogleClient so it
-// never hits Google.
+
+
+
+
+
+
+
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -311,7 +311,7 @@ describe("`ob cal` / `ob agenda` over a stub transport (415)", () => {
   });
 });
 
-// --- server half: a real store, reads of what was written; sync uses a fake Google client -------------
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 
@@ -482,7 +482,7 @@ describe("POST /gmail/sync and /cal/sync use the injected Google client (415)", 
     await withApi(async ({ call, google }) => {
       const res = await call("/gmail/sync", { method: "POST", body: {} });
       expect(res.status).toBe(200);
-      // An empty first backfill is complete, so it stores the profile historyId (OB-1914).
+
       expect(res.body).toEqual({
         messages: 0,
         skipped: 0,

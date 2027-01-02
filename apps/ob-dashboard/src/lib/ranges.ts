@@ -1,6 +1,6 @@
-// OS-176: the Models page's range editor, as pure steps over the rows being typed. A row's from and to stay the
-// text in its boxes until a save, so a half-typed number is never lost; `rangesOf` turns them into numbers for the
-// save, and the server (model-routes.ts) judges the set: a gap or an overlap comes back as the CLI's own refusal.
+
+
+
 
 export interface DraftRange<T> {
   from: string;

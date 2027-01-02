@@ -1,5 +1,5 @@
-// OS-239: a builder or role route without a provider prefix runs on each T3 project's own default model, so
-// `ob models set` and the dashboard's writes refuse one, and `ob models show` flags one already stored.
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +54,7 @@ describe("OS-239: builder and role routes name their provider", () => {
       expect((await ob(["models", "set", "role.architect", "claude-opus-5-5"])).code).not.toBe(0);
       expect((await ob(["models", "show", "--json"])).out).not.toContain('"server"');
 
-      // What 2026-11-26 had stored: bare builder and role ids, written before this check (raw, as an older ob did).
+
       const stored = { active: "default", fallback: [], profiles: { default: { routes: { "builder.1-10": { chain: ["claude-opus-5-5"] }, "role.architect": { chain: ["claude-opus-5-5"] }, checker: { chain: ["claude-haiku-5-5"] } } } } };
       expect((await ob(["config", "set", "model_routes", JSON.stringify(stored)])).code).toBe(0);
       const shown = await ob(["models", "show"]);
@@ -65,19 +65,19 @@ describe("OS-239: builder and role routes name their provider", () => {
       const json = JSON.parse((await ob(["models", "show", "--json"])).out) as { bare_routes: Array<{ route: string; models: string[]; source: string }> };
       expect(json.bare_routes.map((b) => b.route).sort()).toEqual(["builder.1-10", "role.architect"]);
 
-      // fixed by hand, as on the day: the flag goes away; the defaults (bare, never stored) are never flagged
+
       expect((await ob(["models", "set", "builder.1-10", "claudeAgent:claude-opus-5-5"])).code).toBe(0);
       expect((await ob(["models", "set", "role.architect", "claudeAgent:claude-opus-5-5"])).code).toBe(0);
       expect((await ob(["models", "show"])).out).not.toContain("warning: these builder or role routes");
       expect((await ob(["models", "unset", "builder"])).code).toBe(0);
       expect(JSON.parse((await ob(["models", "show", "--json"])).out).bare_routes).toEqual([]);
 
-      // The old tier form stores builder.complex: the fix names that key, keeps the whole chain, and only claude-* ids get claudeAgent:.
+
       const tiers = { active: "default", fallback: [], profiles: { default: { routes: { "builder.complex": { chain: ["claude-opus-5-5", "antigravity:gemini-4-neon", "gemini-4-neon"] } } } } };
       expect((await ob(["config", "set", "model_routes", JSON.stringify(tiers)])).code).toBe(0);
       expect((await ob(["models", "show"])).out).toContain("fix: ob models set builder.complex claudeAgent:claude-opus-5-5,antigravity:gemini-4-neon,<provider>:gemini-4-neon");
 
-      // A bare id in this machine's file is fixed in the file, not on the server.
+
       expect((await ob(["config", "set", "model_routes", ""])).code).toBe(0);
       writeFileSync(modelsFile, JSON.stringify({ active: "local", profiles: { local: { routes: { "builder.1-10": { chain: ["claude-opus-5-5"] } } } } }));
       const local = await ob(["models", "show"]);

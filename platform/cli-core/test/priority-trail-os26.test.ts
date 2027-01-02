@@ -1,7 +1,7 @@
-// OS-26: a change to an item's stored priority leaves one `priority_change` event on the Decisions trail
-// (from, to, actor, note), a no-op writes nothing, and `ob block --owner` keeps the owner on the blocked
-// transition. The readers that filter on `transition` (lastBlockedFrom, the spinoff-check scans) never see a
-// priority row. In-memory / temp sqlite, the real API handlers over a faked socket, no network.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { rmSync } from "node:fs";
@@ -203,7 +203,7 @@ describe("block owner and the transition readers (OS-26)", () => {
       "transition:in_progress→blocked",
       "transition:open→in_progress",
     ]);
-    // The transition-only readers never see the priority row.
+
     const transitions = await eventsForItemFor(store, id, 50, { source: "ob", type: DECISION_TYPE });
     expect(transitions).toHaveLength(3);
     const pc = await store.q.select().from(store.t.event).where(and(eq(store.t.event.item_id, id), eq(store.t.event.type, PRIORITY_CHANGE_TYPE)));

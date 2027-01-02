@@ -5,10 +5,10 @@ import { resolveScope } from "../../../../platform/dashboard-kit/src/server/grou
 import { providedStore } from "../../provided-store.ts";
 import { buildTimeline, placeDecisions, rangeBounds, type Cursor, type TimelineEvent, type TimelineRow, type TimelineView } from "../lib/timeline.ts";
 
-// OS-27: one project's timeline (OS-185: a group's projects together, or one project's) over a range of whole UTC days, read-only. Two reads through the store's orm
-// builder: the project's ticket items, and one ranged read of the trail (`event`,
-// source ob, type transition or priority_change) for that project's items. lib/timeline.ts buildTimeline does
-// the rest. Only getTimeline is exported, so the client build keeps none of the store imports above.
+
+
+
+
 
 /** Item types that are tickets, as `ob list` counts them. Learnings, references and hunt rows are left out. */
 const TICKET_TYPES = ["task", "decision", "roadmap"];
@@ -45,7 +45,7 @@ async function timelineView(input: TimelineInput): Promise<TimelineView> {
     .from(t.item)
     .leftJoin(t.decisionDetail, eq(t.decisionDetail.item_id, t.item.id))
     .where(and(inArray(t.item.project_id, scope.projectIds), inArray(t.item.type, TICKET_TYPES)))) as TimelineRow[];
-  // OS-216: a decision is placed at its decided_at (an imported overnight night), not at its filing.
+
   const items = placeDecisions(rows);
 
   const events = (await store.q

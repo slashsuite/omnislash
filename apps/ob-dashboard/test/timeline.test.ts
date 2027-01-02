@@ -1,5 +1,5 @@
-// OS-27: buildTimeline, the Timeline page's pure fold of a project's items and its ranged trail into tiles, the
-// weekly table and a page of the feed. The e2e (e2e/timeline.spec.ts) drives the same on a seeded store.
+
+
 import { describe, expect, test } from "bun:test";
 import { PRIORITY_CHANGE_TYPE as RECORDED } from "../../cli/src/decisions.ts";
 import { buildTimeline, placeDecisions, PRIORITY_CHANGE_TYPE, type TimelineEvent, type TimelineItem } from "../src/lib/timeline.ts";
@@ -84,7 +84,7 @@ describe("buildTimeline (OS-27)", () => {
       ev("a", "2026-11-18T14:00:00.000Z", { from: "handed-off", to: "landed", spinoff_row: 7, pr_url: "https://github.com/o/r/pull/12" }),
       ev("b", "2026-11-19T10:00:00.000Z", { from: NONE, to: "queued", spinoff_row: 8 }),
       ev("b", "2026-11-19T11:00:00.000Z", { from: "queued", to: "building", spinoff_row: 8 }),
-      // A row's note, not a step: it neither ends the row's line nor shows as a status move.
+
       ev("b", "2026-11-19T11:30:00.000Z", { from: "usage", to: "over-usage", spinoff_row: 8 }),
     ];
     const off = buildTimeline(items, events, RANGE);
@@ -157,7 +157,7 @@ describe("buildTimeline (OS-27)", () => {
     }
     expect(got).toEqual(all);
     expect(got).toHaveLength(7);
-    // Every page reports the whole range's tiles.
+
     expect(buildTimeline(items, [], { ...RANGE, limit: 3 }).tiles.opened).toBe(7);
   });
 

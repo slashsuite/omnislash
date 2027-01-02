@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { MIN_SHM_FREE_BYTES, SHM_DIR, noexecIn, scratchParent, shmInfo } from "./scratch-root.ts";
 
-// OB-2024. The suite's throwaway SQLite files stalled for seconds in btrfs writeback under a parallel gate,
-// so the per-run scratch moves to tmpfs where the machine has a usable one, and stays put where it has not.
+
+
 
 const TMPFS = 0x01021994;
 const BTRFS = 0x9123683e;

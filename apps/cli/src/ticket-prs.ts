@@ -34,7 +34,7 @@ export async function ticketPrs(s: Store, id: string, projectId: string | null, 
     const named = label.exec(text);
     if (!link && !named) return;
     const key = link ? `${link[1]}#${link[2]}` : `${named![1] ?? ""}#${named![2]}`;
-    // A bare number without a URL cannot establish repository identity.
+
     const identity = !link && !named?.[1] ? `event:${eventId}` : key.toLowerCase();
     const prior = prs.get(identity);
     if (prior) {

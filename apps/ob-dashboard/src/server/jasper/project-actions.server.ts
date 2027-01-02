@@ -40,7 +40,7 @@ export async function projectActions(store: Store, session: Session | null, quer
   const result: Actions = {};
   const directory = staffDirectoryFor(store);
   const asked = new Map<string, ReturnType<typeof directory.employment>>();
-  // A holder can appear on several releases in one batch.
+
   const once: typeof directory = {
     employment(email) {
       const answer = asked.get(email) ?? directory.employment(email);

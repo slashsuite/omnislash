@@ -16,7 +16,7 @@ import { teamAllowsMachine } from "../team.ts";
 import type { RoleBackend } from "../commands/role.ts";
 import { resolveRepoWith, type SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 
-// UUIDv5 in the URL namespace. The slug alone identifies the team across stores and machines.
+
 export function teamGroup(team: Pick<Team, "name" | "display_name" | "icon">): T3ThreadGroup {
   const hash = createHash("sha1")
     .update(Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex"))
@@ -48,7 +48,7 @@ function checkoutPath(path: string) {
 export function buildMembership(repo: string, itemProject: string | null, projects: Member[], checkouts: Record<string, string>, home = homedir()) {
   const direct = isAbsolute(repo) ? basename(repo) : repo;
   const aliases = new Set<string>();
-  // A directory name is only a candidate when it actually names a project.
+
   if (!isAbsolute(repo) || projects.some(p => p.id === direct || p.name === direct)) aliases.add(direct);
   const configured = checkouts[direct];
   const folders = teamFolders(home);
@@ -78,7 +78,7 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   const items = projects.filter(p => p.id === itemProject || p.name === itemProject);
   const matches = [...repos, ...items];
   const teams = new Set(matches.map(p => p.team_name));
-  // A legacy absolute path must resolve back from its project on this machine.
+
   if (isAbsolute(repo) && (!repos[0] || effective(repos[0].id) !== path)) mismatch = true;
   const reason = repos.length > 1 || items.length > 1 ? "ambiguous membership"
     : mismatch || aliases.size !== 1 || !repos[0] || !aliases.has(repos[0].id) || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
@@ -136,7 +136,7 @@ function validContext(row: T3Thread | T3ThreadSummary) {
     (!("group" in row) || row.group === null || (!!row.group && validGroup(row.group)));
 }
 
-// The tool schema allows compact list summaries. The final read must be a full header.
+
 function threadSkip(threadId: string, thread: T3Thread, summary: T3ThreadSummary | undefined): string | null {
   if (thread?.threadId !== threadId || !writableThread(thread)) return "unverified";
   if (!summary || (summary.projectId !== undefined && summary.projectId !== thread.projectId)) return "unknown";
@@ -216,7 +216,7 @@ async function inspectThread(seam: T3Seam, scan: GroupScan, threadId: string, si
   if (summary.group) return "already grouped";
   if (stillOwned && !await stillOwned()) return "ownership changed";
   signal.throwIfAborted();
-  // T3 has no conditional group action. Keep the final read adjacent to the write.
+
   const thread = await readThreadHeader(seam, threadId, signal);
   signal.throwIfAborted();
   const reason = threadSkip(threadId, thread, summary);
@@ -239,8 +239,8 @@ async function lookup(seam: T3Seam, key: string, signal: AbortSignal) {
   return seam.launchByRequest(key, signal);
 }
 
-// A role's launch key includes a nonce and an explicit adoption has no key. Keep one local
-// fingerprint per seat so a later command can distinguish either from a legacy title match.
+
+
 async function roleProof(run: RoleRun, verified: boolean, signal: AbortSignal) {
   const dir = credentialPath() + ".bindings";
   const key = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -406,7 +406,7 @@ export async function teamGroups(team: TeamView, open: () => Promise<RoleRun[]>,
     for (const row of rows.filter(activeBuild)) {
       const item = row.item_id ? await bounded(() => reads.itemProject(row.item_id!)).catch(() => null) : null;
       const binding = buildBinding(reads, rows, row, item, projects ?? [], checkouts ?? {});
-      // Visible item or checkout IDs can identify a preview candidate even when the project list is restricted.
+
       const candidate = team.members.some(id => id === item || id === basename(row.repo) || binding.membership.aliases.has(id));
       if (!candidate && !binding.membership.teams.has(team.name)) continue;
       const source = "build #" + row.id;

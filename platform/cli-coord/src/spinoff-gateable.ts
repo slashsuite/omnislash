@@ -87,7 +87,7 @@ export interface GateablePair {
 
 function stateToken(state: string | null): string | null {
   if (!state) return null;
-  // The token is the verdict word; trailing punctuation (`State: landable: gate green`) is not part of it (1618).
+
   return state.match(/^State:\s+([\w-]+)/)?.[1] ?? null;
 }
 
@@ -237,7 +237,7 @@ function groupTrialPairs(rows: GateableRow[], pairs: GateablePair[]): GateableRo
       complexity: row.complexity,
       model: null,
       state: null,
-      // a pair is judged on both diffs, so half a pair is not landable yet
+
       landable: building.length === 0 && legs.some((l) => l.landable),
       paths: [],
       rebuild,

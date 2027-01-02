@@ -10,12 +10,12 @@ import { parsePayload, type EventRow } from "../events.ts";
 import { MACHINE_SHADOW_SOURCE } from "../machine-shadow.ts";
 import { inFlightPrsFor, type InFlightPr, type PrState } from "./status.ts";
 
-// ob brief (138 Part A): assemble the WORK-STATE material for a topic so a reply to a
-// "what's the status of X / where's your work on Y" question can be drafted specifically and
-// accurately. It reports facts from the tracker — it never drafts prose. Use --json for
-// structured output or read the default text. Two forms:
-//   ob brief <id>        — a single item (local id or linear_ref) + its links/events
-//   ob brief --in-flight — everything in flight: open PRs by state + open items
+
+
+
+
+
+
 
 const PR_STATES: PrState[] = ["addressing-comments", "waiting-review", "authoring"];
 
@@ -144,7 +144,7 @@ export async function buildItemBrief(db: Database | Store, row: ItemRow): Promis
     return { rel_type: l.rel_type, direction: l.direction, id: l.other, title: other?.title ?? null, status: other?.status ?? null };
   }));
   const events = recentEvents(await eventRows(db), (row2, p) => {
-    // OS-169: the state-machine shadow's `machine_would_refuse` rows are telemetry, not the item's story.
+
     if (row2.source === MACHINE_SHADOW_SOURCE) return false;
     if (row2.item_id === row.id) return true;
     return !!ticket && p.entity === ticket;
@@ -231,8 +231,8 @@ export interface InFlightBrief {
 export async function buildInFlightBrief(db: Database | Store): Promise<InFlightBrief> {
   const s = asStore(db);
   const prs = await inFlightPrsFor(db);
-  // Open, non-done items, ORDERED BY `item.id`: an ORDER BY-less read is rowid order on SQLite and
-  // whatever the query optimiser chooses on Postgres, and this list is rendered.
+
+
   const items = (await s.q
     .select({ id: s.t.item.id, title: s.t.item.title, status: s.t.item.status })
     .from(s.t.item)

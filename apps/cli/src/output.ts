@@ -43,7 +43,7 @@ export function itemView(item: ItemRow, focusProject: string | null, raises: Rai
     focusProject,
     raised: raise?.priority,
   });
-  // OS-216: name the dependent only when the raise is what set the effective priority.
+
   const raisedBy = raise && raise.priority === eff && eff !== effectivePriority({ priority: item.priority, projectId: item.project_id, focusProject })
     ? (raise.viaRef ?? raise.via)
     : null;
@@ -120,8 +120,8 @@ function renderTable(views: ItemView[]): string {
   return [fmt(headers), ...rows.map(fmt)].join("\n");
 }
 
-// Every byte of machine-readable stdout goes through print(), so counting here is what lets run() hold
-// the "--json is never both silent and successful" guarantee in ONE place (149).
+
+
 let stdoutBytes = 0;
 
 export function print(text: string): void {
@@ -134,8 +134,8 @@ export function print(text: string): void {
 export function printRaw(text: string): void {
   if (text.length === 0) return;
   stdoutBytes += text.length;
-  // Bun's process.stdout.write to a pipe is asynchronous (unlike console.log, which blocks), so the entry
-  // point must wait for it before `process.exit`, or the tail of a large value is dropped (OB-1829).
+
+
   pendingWrites.push(new Promise<void>((resolve) => process.stdout.write(text, () => resolve())));
 }
 

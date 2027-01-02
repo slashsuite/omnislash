@@ -1,6 +1,6 @@
-// `ob night`: the good-night lock. The subcommands, the flags and every printed line live HERE, once; the local
-// command and the API client differ only in the backend they pass (the store, or HTTP), so the two cannot print two
-// formats or exit with two sets of codes. The rules are `../night.ts`.
+
+
+
 import { hostname } from "node:os";
 import type { Ctx } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
@@ -80,7 +80,7 @@ export async function runNight(ctx: NightCtx, be: NightBackend): Promise<void> {
     const until = nextUntil(flag(ctx, "until") ?? DEFAULT_UNTIL);
     const r = await localTimes(be.start({ until, host: hostname() }));
     mirror(() => writeNightFile(r.lock.until));
-    // The lock is written and is what matters: a T3 that cannot list its tasks is one warning, never a failure.
+
     let scheduled: ScheduledBeforeLock[] | null = null;
     if (be.scheduled && ctx.mode !== "quiet") {
       try {
@@ -120,7 +120,7 @@ export async function runNight(ctx: NightCtx, be: NightBackend): Promise<void> {
   if (sub === "end") {
     const urgent = flag(ctx, "urgent");
     if (urgent !== undefined && urgent.trim() === "") throw new UsageError('night end --urgent needs the reason: ob night end --urgent "<why>"');
-    // The project is resolved on this machine, as `ob add` does, so an API call never asks the server's cwd.
+
     const project = flag(ctx, "project") ?? flag(ctx, "repo") ?? (urgent !== undefined ? (inferProjectSpec(process.cwd())?.name ?? null) : null);
     const r = await localTimes(be.end({ why: urgent?.trim() ?? null, project }));
     if (r.ended) mirror(() => removeNightFile());

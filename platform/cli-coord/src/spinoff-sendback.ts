@@ -4,17 +4,17 @@ import type { SpinoffRow } from "./commands/spinoff.ts";
 import { isNeedsHuman } from "./spinoff-gateable.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
 
-const HANDED_OFF_STORED = "ready-for-gate"; // READY_FOR_GATE in commands/spinoff.ts, kept local so this module imports only types from it
+const HANDED_OFF_STORED = "ready-for-gate";
 
-// `ob spinoff sendback <ref> --note '<what to fix>'` (OB-1805): the architect's half of a send-back.
-//
-// Before it, an architect that found a failing gate or UI review on a handed-off PR just messaged the builder
-// by hand. The row stayed `handed-off`, so `ob spinoff gateable` kept listing it as landable while the
-// builder reworked it, and the builder's second `ob spinoff handoff` could not tell the architect anything
-// (the note was keyed on the State line, which a fix leaves unchanged; now it is keyed on the head SHA).
-//
-// The sequence is shared by the local command and the API client, exactly like `abandon`: one decision
-// order, with the IO injected, so the two cannot drift.
+
+
+
+
+
+
+
+
+
 
 /** The refusal a row that cannot be sent back earns, by name; null when it can. Pure. */
 function sendBackRefusal(row: Pick<SpinoffRow, "id" | "ticket_ref" | "status" | "launcher" | "t3_thread_id">): string | null {
@@ -86,7 +86,7 @@ export async function sendBackSpinoff(row: SpinoffRow, deps: SendBackDeps, note:
   try {
     await deps.flip();
   } catch (err) {
-    // An API client can lose the response after the server committed the change: say the row is unknown, not unchanged.
+
     throw new AppError(
       `could not confirm the send-back of ${row.ticket_ref}: ${(err as Error).message}. The row may already read building and the builder was NOT told: ` +
         `check 'ob spinoff show ${row.ticket_ref}', then send the same command again if it still reads handed-off, or message the builder yourself if it reads building.`,

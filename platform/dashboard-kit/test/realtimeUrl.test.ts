@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import { REALTIME_WS_PATH, realtimeWsUrl, sidecarBaseUrl } from "../src/lib/realtimeUrl.ts";
 import { REALTIME_WS_PATH as SERVER_WS_PATH, isSidecarPath } from "../../../apps/cli/src/realtime.ts";
 
-// 358: the page reaches the sidecar on its OWN origin under a path. The rule this file exists to stop
-// regressing is narrow and absolute: no URL the browser builds for the sidecar may name a port of our
-// choosing. It used to name 5051, which was right on the LAN and unreachable through the Cloudflare
-// tunnel (354), and that single wrong URL cost the WhatsApp thread, the avatars, the media and the
-// live badge at once.
+
+
+
+
+
 
 describe("the sidecar is reached on the page's own origin (358)", () => {
   test("the http proxies are root-relative, so there is no host and no port at all", () => {
@@ -42,7 +42,7 @@ describe("the sidecar is reached on the page's own origin (358)", () => {
       expect(realtimeWsUrl(loc)).not.toContain("5051");
     }
     expect(sidecarBaseUrl()).not.toContain("5051");
-    // and the module itself carries no port constant to drift back in.
+
     const src = readFileSync(new URL("../src/lib/realtimeUrl.ts", import.meta.url), "utf8");
     expect(src).not.toMatch(/REALTIME_PORT/);
   });

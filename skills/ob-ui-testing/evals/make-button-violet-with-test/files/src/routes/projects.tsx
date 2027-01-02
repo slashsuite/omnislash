@@ -13,7 +13,7 @@ export function ProjectsPage({ initial, canCreate }: { initial: Project[]; canCr
     const problem = validateProjectName(name, projects.map((p) => p.name));
     if (problem) return setError(problem);
     setPending(true);
-    const res = await createProject(name); // POST /api/projects
+    const res = await createProject(name);
     setPending(false);
     if (!res.ok) return setError(res.status === 409 ? "A project with that name exists" : "Could not save, try again");
     setProjects(await listProjects());

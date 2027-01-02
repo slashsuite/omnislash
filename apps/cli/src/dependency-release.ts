@@ -8,7 +8,7 @@ import { AppError } from "./errors.ts";
 import { recordArchitectMessage } from "./inbox.ts";
 import { isProjectHeld } from "./project-status.ts";
 
-// Match roadmap progress, including older rows whose status and timestamp disagree.
+
 const finished = ["done", "merged", "archived"];
 class ScopeChanged extends Error {}
 
@@ -16,8 +16,8 @@ function identities({ t }: Store) {
   return { itemId: t.item.id, projectId: t.item.project_id, assigned: t.project.team_name, team: t.team.name };
 }
 
-// Include the source even when it blocks nothing. The same predicate discovers and
-// re-reads every target, including tasks that were ineligible during discovery.
+
+
 function involved({ q, t }: Store, id: string) {
   const link = t.itemLink;
   const targets = q.select({ id: link.toItem }).from(link).where(and(eq(link.fromItem, id), eq(link.relType, "blocks")));
@@ -40,7 +40,7 @@ export async function lockReleaseItems(tx: Store, projects: string[], ids: strin
     await lock(q.select({ id: t.project.id }).from(t.project)
       .where(inArray(t.project.id, projects)).orderBy(t.project.id), "share");
   }
-  // Reciprocal and overlapping closes must start with the same item order.
+
   const items = q.select({ id: t.item.id, status: t.item.status, closed: t.item.closed_at }).from(t.item)
     .where(inArray(t.item.id, ids)).orderBy(t.item.id);
   return tx.kind === "postgres" ? lock(items, "no key update") : items;
@@ -56,8 +56,8 @@ async function prepare(tx: Store, id: string) {
   return rows;
 }
 
-// One fresh statement after the guarded close. Other incoming blockers, tags and
-// builds are evidence at this snapshot. Taking more row locks here could deadlock.
+
+
 export async function observe(tx: Store, id: string, target?: string) {
   const { q, t } = tx;
   const { item, project, team, itemLink: link, itemTag, tag, spinoff: run } = t;
@@ -67,7 +67,7 @@ export async function observe(tx: Store, id: string, target?: string) {
     .where(and(eq(link.toItem, item.id), ne(link.fromItem, link.toItem), eq(link.relType, "blocks")));
   const owner = q.select({ id: itemTag.tagId }).from(itemTag).innerJoin(tag, eq(tag.id, itemTag.tagId))
     .where(and(eq(itemTag.itemId, item.id), inArray(sql`lower(trim(${tag.name}))`, [NEEDS_OWNER_TAG, FOR_OWNER_TAG])));
-  // Only a legacy row with no recorded item can be matched by a current or former ref.
+
   const ref = sql<string>`upper(trim(${run.ticket_ref}))`;
   const alias = q.select({ id: t.itemRef.item_id }).from(t.itemRef)
     .where(and(eq(t.itemRef.item_id, item.id), eq(t.itemRef.ref, ref)));

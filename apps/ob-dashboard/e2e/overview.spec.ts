@@ -1,8 +1,8 @@
-// OS-261, OS-308: the Overview page (the role machine as persona swimlanes), from a reseeded store, against the built
-// app (e2e/serve.ts). The world is e2e/world.ts MACHINE_*: three open tickets, one queued (pending), one handed to the
-// architect (ready-for-gate), one failed. Each ticket's chip on a state's card is named "<ref> <title>, in <state
-// label>" (RoleSwimlanes), so the spec asks for a chip by its title and the state it must sit in. The live updates, the
-// counts and the state lists come from the page shell both pages share (MachinePage), which machine.spec.ts drives.
+
+
+
+
+
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,7 @@ test("each in-flight row sits in its state, and the one that waits on a person i
   await expect(dot(page, MACHINE_ROWS.queued.title, "Waiting for a free builder slot")).toHaveCount(1);
   await expect(dot(page, MACHINE_ROWS.handed.title, "Waiting for the sentinel")).toHaveCount(1);
   await expect(dot(page, MACHINE_ROWS.failed.title, "Start failed or stuck")).toHaveCount(1);
-  // The failed end and the owner's planning call are the states a person must act on.
+
   await expect(page.getByText("2 need a person", { exact: true })).toBeVisible();
 });
 

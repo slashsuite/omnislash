@@ -9,16 +9,16 @@ import { orm } from "../db/orm.ts";
 import { testUser } from "../db/schema.ts";
 import { hasSecret, masterKeyForWrite, setSecret } from "../secrets.ts";
 
-// -----------------------------------------------------------------------------
-// Test-account registry (137). Each test-user's secret lives in the encrypted
-// `secret` store (135) under the namespaced key `test-user:<label>` — NOT in a
-// per-user macOS Keychain item. `test_user.secret_ref` holds that store key.
-// The store's single master key still lives in the Keychain (the shared key for
-// everything, via `defaultMasterKey`), replacing the per-test-user items.
-// The secret VALUE is written on `add` (read from stdin) and NEVER printed by
-// add/list/show — this module only ever writes or existence-checks a secret,
-// it never decrypts a stored value back out.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
 
 export interface TestUserRow {
   id: number;
@@ -220,14 +220,14 @@ export async function cmdTestUser(ctx: Ctx): Promise<void> {
   if (sub === "add") {
     const label = ctx.args[1];
     if (!label) throw new UsageError("test-user add requires a <label>");
-    // The secret VALUE comes from stdin (never argv — no shell history), like `ob secret set`.
+
     const value = (await Bun.stdin.text()).trim();
     if (!value) {
       throw new UsageError(
         "test-user add: no secret value on stdin (pipe it in, e.g. `pbpaste | ob test-user add <label>`)",
       );
     }
-    // Resolve the key before the row exists, so a refused key leaves no orphan row (OB-1911).
+
     const key = (await masterKeyForWrite(ctx.store)).get();
     const row = await addTestUserFor(ctx.store, {
       label,

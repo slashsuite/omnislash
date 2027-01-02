@@ -9,9 +9,9 @@ import { provideStore } from "../../provided-store.ts";
 import { machineStamp } from "../lib/machine.ts";
 import { machineView } from "./machine-view.ts";
 
-// OS-317: the Machine page compares the server's stamp with the one it computes from the realtime snapshot, which
-// carries only the in-flight spinoff rows (OS-316). A server stamp over every row never matches, so each page load
-// would run an extra router.invalidate().
+
+
+
 test("the server stamp equals machineStamp over the realtime snapshot's spinoffs (OS-317)", async () => {
   const db = freshDb();
   const insert = (ref: string, status: string, phase: string | null = null) =>

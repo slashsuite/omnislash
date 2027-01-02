@@ -1,5 +1,5 @@
-// OS-132: `POST /spinoffs` refuses a `model` with an empty half by name (400), so a raw call or an older
-// client cannot queue a row that would only fail at drain. T3's catalog stays the client's check.
+
+
 
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";

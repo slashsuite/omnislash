@@ -1,14 +1,14 @@
-// `ob lease run <resource> -- <command...>` (OB-2071): hold one lease for as long as a command runs.
-//
-// The browser test runs (Storybook, Playwright) are the heaviest jobs on the desktop, and several of
-// them at once overwhelm the CPU, so each takes the machine-wide `cpu:browser` slot first and waits for
-// it. Doing that with `lease acquire --wait` and `lease release` by hand leaks the lease whenever the run
-// is killed, so this wrapper acquires, keeps the lease alive while the child runs, and ALWAYS releases:
-// normal exit, a failing command, Ctrl-C, SIGTERM. A run killed without a signal (a crash, kill -9)
-// frees the slot when its TTL lapses.
-//
-// The lease calls arrive as a small interface so the same loop serves the local database (`cmdLease`)
-// and the API client (`apiLease`).
+
+
+
+
+
+
+
+
+
+
+
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { constants, homedir, tmpdir } from "node:os";
@@ -175,7 +175,7 @@ export function escapedArgv(unit: string, envFile: string, command: string[], ca
   return [
     "systemd-run", "--user", "--wait", "--pipe", "--quiet", "--collect", "--same-dir", "--expand-environment=no",
     `--unit=${unit}`, "--property=TimeoutStopSec=10",
-    // The cap's backstop (OB-2229): systemd stops the unit at the cap even if ob itself has died.
+
     ...(capS ? [`--property=RuntimeMaxSec=${capS}`] : []),
     "--", process.execPath, SHIM, envFile, String(process.pid), "--", ...command,
   ];
@@ -199,7 +199,7 @@ function systemctl(args: string[]): void {
   try {
     Bun.spawn(["systemctl", "--user", ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   } catch {
-    // no systemctl: the shim's own watch on ob ends the command
+
   }
 }
 
@@ -267,7 +267,7 @@ async function taskslashAnswers(bin: string, timeoutMs = TASKSLASH_STATUS_TIMEOU
     try {
       proc.kill("SIGKILL");
     } catch {
-      // already gone
+
     }
     return false;
   }
@@ -317,7 +317,7 @@ async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere:
       try {
         started?.child.kill(sig);
       } catch {
-        // already gone
+
       }
     }
   };
@@ -347,7 +347,7 @@ async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere:
       }
       if (started) {
         code = await started.child.exited;
-        // The shim deletes the env file on start: one still there means the unit never ran the client.
+
         if (started.envFile && existsSync(started.envFile) && !signalled) {
           log("could not start taskslash as a user service; running it directly, under the inherited RTTIME limit");
           rmSync(started.envFile, { force: true });
@@ -357,8 +357,8 @@ async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere:
     }
     if (!started && !signalled) {
       try {
-        // Its own session: a terminal's Ctrl-C reaches the client once, from ob, never also straight from the
-        // terminal, so the job is not sent the same Ctrl-C twice (a test runner reads a second one as "force quit").
+
+
         started = { child: Bun.spawn(argv, { env, stdin: "inherit", stdout: "inherit", stderr: "inherit", detached: true }) };
       } catch (err) {
         log(`cannot run '${bin}': ${(err as Error).message}`);
@@ -396,7 +396,7 @@ export function leaseRunCap(resource: string, max: unknown): number | null {
   if (max === undefined || max === null || max === false) return cpu ? LEASE_RUN_CPU_CAP_S : null;
   const text = String(max).trim();
   const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
-  // setTimeout fires at once past 2^31-1 ms, so a larger cap would stop the run at its start.
+
   if (!Number.isSafeInteger(n) || n < 1 || n > LEASE_RUN_MAX_CAP_S) throw new UsageError(`lease run --max must be a whole number of seconds, 1 to ${LEASE_RUN_MAX_CAP_S} (got '${text}')`);
   if (cpu && n > LEASE_RUN_CPU_CAP_S) {
     throw new UsageError(
@@ -428,7 +428,7 @@ function capLine(resource: string, capS: number, elapsedMs: number): string {
 }
 
 export function planLeaseRun(args: string[], flags: { ttl?: unknown; holder?: unknown; max?: unknown }): LeaseRunPlan {
-  // args[0] is "run": the router has split `lease run <resource> -- <command...>` into positionals.
+
   const resource = args[1];
   const command = args.slice(2);
   if (!resource) throw new UsageError("lease run requires a <resource> and a command: ob lease run cpu:browser -- <command...>");
@@ -457,7 +457,7 @@ function defaultHolder(cwd: string = process.cwd()): string {
     const branch = r.exitCode === 0 ? r.stdout.toString().trim() : "";
     if (branch && branch !== "HEAD") where = branch;
   } catch {
-    // no git: the directory name stands
+
   }
   return `${where}:${leaseHolderId()}`;
 }
@@ -473,8 +473,8 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
   const heldHere = (process.env[LEASE_RUN_HELD_ENV] ?? "").split(",").filter(Boolean);
   const nested = heldHere.includes(opts.resource);
 
-  // A `cpu:` run goes through the TaskSlash daemon when it answers (OB-2234). A nested run keeps the nested
-  // path below: its parent is already a job. No daemon: the lease, exactly as before, with nothing printed.
+
+
   if (!nested && opts.resource.startsWith("cpu:") && opts.capS) {
     const client = await findTaskslash();
     if (client) {
@@ -495,10 +495,10 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
     const first = signalled === null;
     signalled = signalled ?? sig;
     if (started?.unit) {
-      // The command is not ob's child and not in the terminal's process group, so ob always passes the
-      // signal on, to the shim only (it forwards to the command). A second signal, or 10 s after a SIGTERM
-      // without an exit, stops the unit outright: SIGTERM to everything in it, then SIGKILL. A Ctrl-C gets
-      // no deadline: a test runner's teardown takes as long as it takes, as it did before the escape.
+
+
+
+
       const unit = started.unit;
       if (!first) {
         systemctl(["stop", "--no-block", unit]);
@@ -510,7 +510,7 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
       try {
         child?.kill(sig);
       } catch {
-        // the child already exited
+
       }
     }
     wake?.();
@@ -522,10 +522,10 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
   });
   const signalCode = () => 128 + (signalNumber(signalled) ?? 0);
 
-  // Marks the thread title `⏳` once a wait really starts (OB-2153) and `🔒` once the lease is held (OB-2169), and
-  // restores it however the run ends.
-  // Each resource has its own marker, so a run nested in another for a DIFFERENT resource marks its own beside the
-  // outer one; one for the SAME resource takes the nested path below and marks nothing (OB-2169).
+
+
+
+
   const title = opts.title ?? leaseWaitTitle(opts.resource, log);
   let held = false;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -534,9 +534,9 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
     if (nested) {
       log(`${opts.resource} is already held by the enclosing lease run; running the command under it`);
     } else {
-      // Wait. The sleep is async and woken by a signal, so Ctrl-C while queued exits without ever holding.
-      // An attempt the ob API did not answer is "not yet", never a reason to run without the lease or to
-      // give up (OB-2157): a deploy restart refuses connections for a few seconds.
+
+
+
       let told: string | null = null;
       const outage = apiOutageReporter(opts.resource, log);
       for (;;) {
@@ -551,7 +551,7 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
           log(`waiting for ${opts.resource}, held by ${r.holder}`);
         }
         if (r) await title.waiting();
-        // A signal during the mark found no sleep to wake; do not start one.
+
         if (signalled) return signalCode();
         await new Promise<void>((resolve) => {
           const t = setTimeout(resolve, opts.pollMs ?? LEASE_RUN_POLL_MS);
@@ -564,13 +564,13 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
       }
       if (signalled) return signalCode();
       if (told) log(`acquired ${opts.resource}`);
-      // `🔒` from the grant to the release (OB-2169). Not awaited: the command starts at once, and the finally
-      // below waits for the restore, which chains after this mark, before exit.
+
+
       void title.holding();
 
-      // A beat that finds another holder means our row lapsed during an outage longer than the TTL and
-      // someone took it. The run keeps going (stopping a browser run halfway wastes it, and an overlap costs
-      // CPU, not data), says so once, and the release at the end cannot remove the other holder's lease.
+
+
+
       let lost = false;
       heartbeat = setInterval(() => {
         if (beating) return;
@@ -581,8 +581,8 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
               log(`LOST ${opts.resource}: now held by ${r.holder}; this run is no longer protected by the lease`);
             }
           },
-          // An outage gets one short line: the client's full "could not reach" text is what a run that never
-          // ran used to print (OB-2157), and this run is still going.
+
+
           (err: unknown) =>
             log(
               isApiTransient(err)
@@ -596,30 +596,30 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
     }
 
     const env = { ...process.env, [LEASE_RUN_HELD_ENV]: [...new Set([...heldHere, opts.resource])].join(",") };
-    // The cap counts from the grant, never the wait (OB-2229). A nested run is covered by its parent's cap.
+
     const capS = nested ? null : (opts.capS ?? null);
     const grantedAt = Date.now();
     const overCap = () => capS !== null && Date.now() - grantedAt >= capS * 1000;
     if (capS !== null) {
-      // Fires even after a signal: a teardown that hangs past the cap must not keep the slot (the exit code
-      // is still 128 + that signal, which is checked first).
+
+
       capTimer = setTimeout(() => {
         capped = true;
         log(capLine(opts.resource, capS, Date.now() - grantedAt));
         if (started?.unit) {
-          // SIGTERM to everything in the unit, SIGKILL after its TimeoutStopSec (10 s).
+
           systemctl(["stop", "--no-block", started.unit]);
         } else {
           try {
             child?.kill("SIGTERM");
           } catch {
-            // already gone
+
           }
           killTimer = setTimeout(() => {
             try {
               child?.kill("SIGKILL");
             } catch {
-              // already gone
+
             }
           }, stopAfterMs());
         }
@@ -639,13 +639,13 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
     if (escaped) {
       code = await child!.exited;
       if (signalled) return signalCode();
-      // systemd's RuntimeMaxSec may stop the unit a moment before ob's own timer fires: still the cap.
+
       if (capped || overCap()) {
         if (!capped) log(capLine(opts.resource, capS!, Date.now() - grantedAt));
         return LEASE_RUN_CAP_EXIT;
       }
-      // The shim deletes the env file first thing, so a file still there means the unit never ran the
-      // command (no user manager, no D-Bus): run it the old way rather than fail a run that never started.
+
+
       if (started?.envFile && existsSync(started.envFile)) {
         log("could not start the command as a user service; running it directly, under the inherited RTTIME limit");
         rmSync(started.envFile, { force: true });
@@ -664,7 +664,7 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
       if (signalled) return signalCode();
       if (capped) return LEASE_RUN_CAP_EXIT;
     }
-    // A child killed by a signal reports exitCode null; pass it on as the shell does.
+
     return code ?? 128 + (signalNumber(child!.signalCode) ?? 1);
   } finally {
     if (stopTimer) clearTimeout(stopTimer);
@@ -672,14 +672,14 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
     if (killTimer) clearTimeout(killTimer);
     if (started?.envFile) rmSync(started.envFile, { force: true });
     if (heartbeat) clearInterval(heartbeat);
-    // A refresh still in flight would re-create the row after the release below.
+
     if (beating) await beating;
-    // A signalled run tries once and leaves the rest to the TTL: Ctrl-C and SIGTERM exit as promptly as
-    // before OB-2157 (a supervisor's SIGKILL follows its SIGTERM soon after).
+
+
     if (held) await releaseWithRetry(signalled ? { ...opts, releaseWindowMs: 0 } : opts);
-    // Restored before ob exits, on every path out of a wait or a hold: the command's end, a signal, or an error.
+
     await title.done();
-    // Only now: a second Ctrl-C during a slow release (over the API) must not kill ob mid-release.
+
     for (const [sig, h] of handlers) process.off(sig, h);
   }
 }

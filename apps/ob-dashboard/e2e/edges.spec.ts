@@ -65,7 +65,7 @@ test("lists, releases and forms keep their width on a wide screen", async ({ pag
       await expect(heading).toBeVisible();
       await expectNoSideScroll(page, width);
       if (width !== 2560) continue;
-      // The column is the nearest box around the title that carries a width cap.
+
       const measured = await heading.evaluate(el => {
         let box = el.parentElement;
         while (box && getComputedStyle(box).maxWidth === "none") box = box.parentElement;

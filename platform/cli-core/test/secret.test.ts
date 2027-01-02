@@ -27,14 +27,14 @@ function tmpPath(): string {
   return join(tmpdir(), `ob-secret-${randomUUID()}`);
 }
 
-const KEY = inMemoryMasterKey(); // fixed in-memory 32-byte key — NO real Keychain, NO real tokens
+const KEY = inMemoryMasterKey();
 
 describe("crypto (AES-256-GCM) — 135", () => {
   test("encrypt → decrypt round-trips (incl. unicode + JSON)", async () => {
     const key = KEY.get();
     for (const plain of ["xoxb-opaque-token", '{"access_token":"a","refresh_token":"r"}', "ünïcödé 🔐"]) {
       const enc = encrypt(plain, key);
-      // ciphertext is base64 and NOT the plaintext
+
       expect(enc.ciphertext).not.toContain(plain);
       expect(decrypt(enc, key)).toBe(plain);
     }
@@ -57,11 +57,11 @@ describe("crypto (AES-256-GCM) — 135", () => {
   test("tampered ciphertext / auth tag is rejected", async () => {
     const key = KEY.get();
     const enc = encrypt("secret-value", key);
-    // flip a byte in the ciphertext
+
     const bad = Buffer.from(enc.ciphertext, "base64");
     bad[0] = bad[0]! ^ 0xff;
     expect(() => decrypt({ ...enc, ciphertext: bad.toString("base64") }, key)).toThrow();
-    // flip the auth tag
+
     const badTag = Buffer.from(enc.authTag, "base64");
     badTag[0] = badTag[0]! ^ 0xff;
     expect(() => decrypt({ ...enc, authTag: badTag.toString("base64") }, key)).toThrow();
@@ -74,7 +74,7 @@ describe("store operations — 135", () => {
     const db = lease.store;
     const key = KEY.get();
 
-    expect(await getSecret(db, "ha", key)).toBeNull(); // absent → null (clean)
+    expect(await getSecret(db, "ha", key)).toBeNull();
     expect(await hasSecret(db, "ha")).toBe(false);
 
     await setSecret(db, "ha", "ha-value", key);
@@ -82,11 +82,11 @@ describe("store operations — 135", () => {
     expect(await getSecret(db, "ha", key)).toBe("ha-value");
     expect(await hasSecret(db, "ha")).toBe(true);
 
-    // update in place
+
     await setSecret(db, "ha", "ha-rotated", key);
     expect(await getSecret(db, "ha", key)).toBe("ha-rotated");
 
-    // list returns names + updated_at ONLY — never the value or ciphertext
+
     const rows = await listSecrets(db);
     expect(rows.map((r) => r.name).sort()).toEqual(["ha", "linear"]);
     const serialized = JSON.stringify(rows);
@@ -94,9 +94,9 @@ describe("store operations — 135", () => {
     expect(serialized).not.toContain("lin_value");
     for (const r of rows) expect(r.updated_at).toBeTruthy();
 
-    // rm
+
     expect(await removeSecret(db, "ha")).toBe(true);
-    expect(await removeSecret(db, "ha")).toBe(false); // idempotent
+    expect(await removeSecret(db, "ha")).toBe(false);
     expect(await getSecret(db, "ha", key)).toBeNull();
     await lease.release();
   }, PG_BUDGET);
@@ -141,7 +141,7 @@ describe("reader with file fallback — 135", () => {
       return true;
     };
     try {
-      expect(await readManagedSecret(db, "ha", KEY)).toBe("from-file"); // trimmed
+      expect(await readManagedSecret(db, "ha", KEY)).toBe("from-file");
     } finally {
       (process.stderr.write as unknown) = origWrite;
     }
@@ -153,7 +153,7 @@ describe("reader with file fallback — 135", () => {
   test("neither store nor file → clean AppError", async () => {
     const lease = await freshPgStore();
     const db = lease.store;
-    await setConfig(db, "ha_token_path", tmpPath()); // guaranteed absent
+    await setConfig(db, "ha_token_path", tmpPath());
     let err: unknown;
     try {
       await readManagedSecret(db, "ha", KEY);
@@ -176,7 +176,7 @@ describe("ob secret import — 135", () => {
     writeFileSync(githubFile, "gh_imported\n");
     await setConfig(db, "ha_token_path", haFile);
     await setConfig(db, "github_key_path", githubFile);
-    // google points at a guaranteed-absent file
+
     await setConfig(db, "google_token_path", tmpPath());
 
     const first = await importSecrets(db, KEY);
@@ -185,11 +185,11 @@ describe("ob secret import — 135", () => {
     expect(byName.github).toBe("imported");
     expect(byName.google).toBe("absent");
 
-    // ciphertext landed + decrypts to the file contents (trimmed)
+
     expect(await getSecret(db, "ha", KEY.get())).toBe("ha-imported");
     expect(await getSecret(db, "github", KEY.get())).toBe("gh_imported");
 
-    // idempotent: a re-run skips the already-stored ones, does not change the value
+
     const second = await importSecrets(db, KEY);
     const byName2 = Object.fromEntries(second.map((r) => [r.name, r.action]));
     expect(byName2.ha).toBe("exists");

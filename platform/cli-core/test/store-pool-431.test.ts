@@ -1,8 +1,8 @@
-// ob 431: every postgresStore SQL client is capped at max: 3.
-//
-// Bun's default pool is ~10. The database host's max_connections is 50. Four live processes at the default
-// exhaust the cluster (53300). This file asserts the options object, by injecting the constructor,
-// and never opens a database.
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

@@ -1,29 +1,29 @@
-// A scoped user's spinoff records the T3 thread it was dispatched from, and the readying note of that row is sent
-// to that thread. So a scoped user may name only a thread that is theirs as far as the server can tell: one in
-// their token's `threads` list, or the builder thread (spinoff.t3_thread_id) of one of their own launched spinoffs.
-// Anything else is refused with 403 and nothing is queued; a dispatch that names no thread is not checked. Even a
-// thread of theirs is refused when it is the owner's or a role run's (see foreignClaim).
-//
-// A thread in the token's `threads` list is the server owner's word, so it outranks another scoped user's claim on
-// that thread (their spinoff, builder thread or T3 agent row). It does not outrank the owner's own rows, a team role
-// run, or the same thread bound to another token.
-//
-// The threads a scoped user records elsewhere are checked the same way: the builder thread and session a stamp
-// writes (refuseForeignStampThread) and the session an agent registers with (refuseForeignAgentThread), so a user
-// cannot record another user's thread as their own, which would both free it for their dispatch and refuse it to
-// its owner.
-//
-// The limit: the server cannot ask T3 who owns a thread. A thread it has never seen, stamped first by a scoped user
-// onto their own launched row, is taken as theirs. Binding every user's threads with `--thread` closes that, since a
-// thread bound to one token is refused to every other.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { builderIdOf } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import type { Store } from "../db/store.ts";
 import { ApiFault } from "./fault.ts";
 
 const T3_LAUNCHER = "t3";
-// A row counts as its user's builder thread only once a launch stamped it: a failed or pending row's thread
-// was never shown to be theirs.
+
+
 const LAUNCHED = ["launched", "ready-for-gate", "merged"];
 
 /** Who the guard checks for. `bound` is the caller's own token list; `boundElsewhere`, every other token's. */
@@ -37,7 +37,7 @@ function refuse(field: string, threadId: string, why: string): never {
   throw new ApiFault("forbidden", 403, `${field} ${threadId} is ${why}`);
 }
 
-// An archive table has its live table's columns (schema.ts archiveOf), which its built type does not carry.
+
 function spinoffTables(store: Store) {
   return [store.t.spinoff, store.t.archiveSpinoff as unknown as typeof store.t.spinoff];
 }
@@ -155,12 +155,12 @@ export async function refuseForeignStampThread(
   threads: { field: string; id: string | null }[],
 ): Promise<void> {
   const builder = (await refuseForeignRow(store, caller, rowId, "stamps")) ?? undefined;
-  // A launched stamp registers the builder agent again (session, launcher, worktree), so any write counts.
+
   if (builder !== undefined) await refuseAgentTakeover(store, caller, builder, { sessionId: null, any: true });
   for (const { field, id } of threads) {
     if (!id) continue;
-    // The builder id comes from the row's branch, which the caller chose, so it is left out only when one of the
-    // caller's own rows already records this thread: a role agent's id never earns its thread that way.
+
+
     const except = builder !== undefined && (await recordedOnOwnRow(store, caller.actor, id)) ? builder : undefined;
     const why = await foreignClaim(store, caller, id, except);
     if (why) refuse(field, id, why);
@@ -210,7 +210,7 @@ export async function refuseForeignAgentThread(
 ): Promise<void> {
   await refuseAgentTakeover(store, caller, agentId, { sessionId, launcher: action.launcher, removes: action.removes });
   if (!sessionId) return;
-  // Writing an agent's own session back (a heartbeat or status register) records nothing new, so claims nothing.
+
   const a = store.t.agent;
   const [same] = await store.q.select({ id: a.id }).from(a).where(and(eq(a.id, agentId), eq(a.session_id, sessionId))).limit(1);
   if (same) return;

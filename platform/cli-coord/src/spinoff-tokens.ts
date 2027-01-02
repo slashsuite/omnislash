@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { existsSync, readdirSync, readFileSync, statSync, realpathSync } from "node:fs";
 import { Database } from "bun:sqlite";
 
-// Token usage of a spun-off agent, recovered from its Claude Code session transcript(s) (#55). Claude
-// Code writes each session to ~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl, where <encoded-cwd>
-// is the worktree's absolute cwd with every "/" and "." replaced by "-" (the leading slash therefore
-// becomes a leading dash). Every assistant event carries `message.usage`; summing across all of them
-// gives the per-spinoff totals. Kept pure + base-dir-injected so tests point it at a fixture dir.
+
+
+
+
+
 
 export interface TokenUsage {
   inputTokens: number;
@@ -80,7 +80,7 @@ export function sumSessionTokens(baseDir: string, worktree: string): TokenUsage 
       try {
         event = JSON.parse(trimmed);
       } catch {
-        continue; // malformed line — skip
+        continue;
       }
       const u = event.message?.usage;
       if (!u || event.type !== "assistant") continue;
@@ -94,12 +94,12 @@ export function sumSessionTokens(baseDir: string, worktree: string): TokenUsage 
   return usage;
 }
 
-// --- per-SESSION totals (#142) ----------------------------------------------
-// `sumSessionTokens` above sums EVERY transcript in a project dir, which is right for a spinoff (a fresh
-// worktree with one session in it) and wrong for an architect, whose cwd is the repo root: there the dir
-// accumulates every session ever run there, so the "session" total is really an all-time repo total.
-// These two read ONE session instead. Deliberately separate rather than a flag on the function above, so
-// the reconcile path's meaning does not change.
+
+
+
+
+
+
 
 /**
  * Sum one session's transcript (`<sessionId>.jsonl`) in a worktree's project dir. Zeros when that file is
@@ -122,7 +122,7 @@ export function sessionTokens(baseDir: string, worktree: string, sessionId: stri
     try {
       event = JSON.parse(trimmed);
     } catch {
-      continue; // malformed line, skip
+      continue;
     }
     const u = event.message?.usage;
     if (!u || event.type !== "assistant") continue;
@@ -166,19 +166,19 @@ export const CLAUDE_PROJECTS_DIR_ENV = "OMNISLASH_CLAUDE_PROJECTS_DIR";
 
 /** The default reader used at reconcile: the real ~/.claude/projects for a worktree (or the env override). */
 export function readSpinoffTokens(worktree: string, home?: string): TokenUsage {
-  // An explicit `home` wins; the env override only replaces the default (OB-1993: Bun's homedir() ignores a runtime HOME).
+
   const override = home === undefined ? process.env[CLAUDE_PROJECTS_DIR_ENV] : undefined;
   return sumSessionTokens(override ? override : defaultClaudeProjectsDir(home ?? homedir()), worktree);
 }
 
-// --- the opencode engine seat (0023) ---------------------------------------
-// opencode keeps no `~/.claude/projects` transcripts: a launch composed for the `opencode` engine leaves
-// its token accounting in opencode's own SQLite database (`session` table), keyed by the absolute session
-// `directory` instead of an encoded project-dir, with the four buckets as SUM-able columns rather than
-// per-message usage blocks. So the opencode reader mirrors `readSpinoffTokens`' contract — same
-// `TokenUsage`, same "wrong engine on the wrong dir reads zeros rather than throws" grace — but reads a
-// single SUM over that table instead of walking jsonl lines. Kept beside the claude reader, never
-// folded into it, so `readSpinoffTokens`' semantics cannot change by indirection.
+
+
+
+
+
+
+
+
 
 /** The env override (and the default) for the opencode DB path the opencode reader queries. */
 const OPENCODE_DB_PATH_ENV = "OMNISLASH_OPENCODE_DB_PATH";
@@ -248,7 +248,7 @@ export function readOpencodeSpinoffUsage(worktree: string, dbPath: string = defa
           )
           .all(...dirs) as Array<Record<string, unknown>>)[0];
       } catch {
-        continue; // this machine's opencode has no such table
+        continue;
       }
       if (!r) continue;
       usage.inputTokens += num(r.input_tokens);
@@ -260,7 +260,7 @@ export function readOpencodeSpinoffUsage(worktree: string, dbPath: string = defa
         const c = (db.query(`SELECT SUM(cost) AS cost FROM ${table} WHERE directory IN (${placeholders})`).all(...dirs) as Array<Record<string, unknown>>)[0];
         if (c && c.cost !== null && c.cost !== undefined && Number.isFinite(Number(c.cost))) cost = (cost ?? 0) + Number(c.cost);
       } catch {
-        // an older table with no cost column: tokens only
+
       }
     }
   } finally {

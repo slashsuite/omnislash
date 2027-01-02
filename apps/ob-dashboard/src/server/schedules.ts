@@ -12,11 +12,11 @@ import {
   type WriteContext,
 } from "../../../../platform/dashboard-kit/src/server/writes.ts";
 
-// OS-312: the Schedules page's server functions over OS-310's `ob schedule` jobs. The store comes from serve.ts
-// (providedStore), never opened here. The list is every job, enabled and paused, with its newest runs. Pause,
-// resume, run now and delete go through the kit's guarded writes: a cross-site POST is refused, and so is plain
-// HTTP to a host that is not this machine. "Run now" only makes the job due; the next `ob role tick` on a machine
-// fires it. Nothing here runs a command.
+
+
+
+
+
 
 export type { ScheduledJobRun, ScheduledJobWithRuns, ScheduleWriteResult };
 

@@ -64,7 +64,7 @@ function compare(a: Bucket, b: Bucket) {
   for (const key of ["day", "provider", "model"] as const) {
     if (a[key] !== b[key]) return a[key] < b[key] ? -1 : 1;
   }
-  // Canonical addition order keeps floating point subtotals stable across shuffled snapshots.
+
   for (const key of costKeys) {
     const difference = (a.costs?.[key] ?? 0) - (b.costs?.[key] ?? 0);
     if (difference) return difference;

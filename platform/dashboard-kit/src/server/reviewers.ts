@@ -1,5 +1,5 @@
-// OB-2173: the Reviewers page's save path, kept out of the server-fn file so it tests without a store.
-// The checks are the CLI's own (validateReviewReaders), so the page and `ob review readers` refuse alike.
+
+
 
 import { ReviewReadersError, saveReviewReaders, validateReviewReaders, type ConfigIO, type ReviewReaders } from "../../../../apps/cli/src/review-readers.ts";
 

@@ -82,7 +82,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
       setPath([...path, next]);
       requestAnimationFrame(() => backButton.current?.focus());
     } else {
-      // Escape restores the opener while the previous drawer can still be animating out.
+
       opener.current = event.currentTarget;
       setDrawerKey(key => key + 1);
       setPath([next]);

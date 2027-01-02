@@ -1,6 +1,6 @@
-// A red run of main's own gate that fails on the dependency audit files one high ticket in the repo's project,
-// names it in the sentinel note, and gets a note (never a close) when main is green again. Schedule and dispatch
-// runs count as main's gate; a pull_request run does not. Repos are invented.
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -61,7 +61,7 @@ async function rig() {
       if (/\/actions\/runs\/\d+\/jobs/.test(path)) return { jobs: state.jobs } as T;
       const m = path.match(/^\/repos\/([^/]+\/[^/]+)\/actions\/runs\?(.*)$/);
       if (m) {
-        expect(m[2]).not.toContain("event="); // GitHub takes one event per query: the events are filtered in code
+        expect(m[2]).not.toContain("event=");
         return { workflow_runs: state.runs[m[1]!] ?? [] } as T;
       }
       throw new Error(`unexpected GET ${path}`);

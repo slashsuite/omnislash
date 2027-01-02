@@ -1,9 +1,9 @@
-// The google command plugin, bundled with ob: gmail, cal, agenda and google. Turn it on by listing this
-// file in plugins.json (apps/cli/docs/commands.md, "Bundled plugins").
-//
-// The local halves (platform/cli-sources), the server routes, the credentials code and the daemon jobs
-// stay in core. Only the commands moved here. The gmail-sync and cal-sync daemon jobs run `ob gmail sync`
-// and `ob cal sync`, so the machine that runs them must list this plugin.
+
+
+
+
+
+
 import { cmdAgenda, cmdCal, renderAgenda } from "../../../../platform/cli-sources/src/commands/calendar.ts";
 import {
   cmdGmail,
@@ -114,7 +114,7 @@ async function apiGmail(ctx: ApiCtx): Promise<void> {
   }
 
   if (sub === "attachment") {
-    // The host fetches from Gmail; the files are written HERE, on the machine the human is on.
+
     const res = await usageOn400(
       ctx.client.gmailAttachments(
         messageIdArg(ctx.args),
@@ -162,8 +162,8 @@ async function apiGmail(ctx: ApiCtx): Promise<void> {
     const account = draftAccount(ctx.flags, "send-draft");
     const hash = confirmedSendHash(ctx.flags);
     if (hash === undefined) refuseUnconfirmed(await usageOn400(ctx.client.gmailDraftShow(id, account)));
-    // OB-1910: the client only carries the hash; the host re-reads the draft and decides the match.
-    // A refusal on the host (stale hash, Trash) is a 400: exit 2 here too, as the local command does.
+
+
     const res = await usageOn400(ctx.client.gmailSendDraft(id, { confirm: true, hash }, account));
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderSent(res));
     return;
@@ -248,7 +248,7 @@ async function apiGoogle(ctx: ApiCtx): Promise<void> {
   const account = assertAccountName(typeof ctx.flags.account === "string" ? ctx.flags.account : PERSONAL_ACCOUNT);
   const secret = googleSecretName(account);
   if (sub === "auth-url") {
-    // The account goes to the host in the request body and stays in the minted state, never in the URL.
+
     const res = await usageOn400(ctx.client.googleAuthUrl(account === PERSONAL_ACCOUNT ? {} : { account }));
     print(res.url);
     return;
@@ -257,7 +257,7 @@ async function apiGoogle(ctx: ApiCtx): Promise<void> {
     throw new UsageError(`unknown google subcommand '${sub ?? ""}' (auth|auth-url)`);
   }
   const { creds, stored: storedGoogle } = await resolveApiGoogleClientCreds(ctx);
-  // The client creds come from secret google; the merge base is the account's own previous token.
+
   const stored = secret === "google" ? storedGoogle : await readSecretOrNull(ctx, secret);
   const { unreachableDatabase, unreachableStore } = await import("../../src/api/run.ts");
   const { scopes } = await runGoogleAuth(
@@ -273,8 +273,8 @@ async function apiGoogle(ctx: ApiCtx): Promise<void> {
       ...ctx.googleAuth,
       creds,
       persist: async (json) => {
-        // Merge over the stored token read above (no extra call) so a response with no
-        // refresh_token keeps it (OB-1916). With --client flags nothing was read: no merge.
+
+
         const value = stored
           ? JSON.stringify(mergeGoogleToken(previousGoogleToken(stored), JSON.parse(json) as GoogleToken), null, 2)
           : json;

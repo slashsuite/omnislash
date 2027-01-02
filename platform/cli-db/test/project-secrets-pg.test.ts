@@ -1,6 +1,6 @@
-// Project secrets on Postgres: migration 0011 applies, and a rotate and a remove of the same name
-// that run at once end as one of the two serial orders would: no version survives the remove.
-// Real local cluster over a unix socket (the ob 325 harness), no network, no live DB.
+
+
+
 import { randomBytes } from "node:crypto";
 import { expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
@@ -23,7 +23,7 @@ test("a rotate racing a remove of the same project secret leaves no version behi
         rotateProjectSecret(store, key, { projectId: project.id, name, value: "two", by: "bob", now }),
         removeProjectSecret(store, { projectId: project.id, name }),
       ]);
-      // Remove first: rotate finds nothing. Rotate first: remove deletes both versions.
+
       expect(removed).toBe(rotated.ok ? 2 : 1);
       expect(await readProjectSecret(store, key, { projectId: project.id, name, now })).toBeNull();
     }

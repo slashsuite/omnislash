@@ -1,9 +1,9 @@
-// The slack command plugin, bundled with ob. `slack unread` reads the Slack messages ingested before the
-// poll was retired (208). Turn it on by listing this file in plugins.json (apps/cli/docs/commands.md,
-// "Bundled plugins").
-//
-// The data code (recentSlackMessages, renderSlackUnread) stays in core: the shared server serves
-// /api/ob/slack/unread from it. Only the command moved here.
+
+
+
+
+
+
 import { cmdSlack, renderSlackUnread } from "../../src/commands/slack.ts";
 import { print } from "../../src/output.ts";
 import { UsageError, definePlugin, type ApiCtx } from "../../src/plugin-api.ts";
@@ -37,7 +37,7 @@ export default definePlugin({
     slack: {
       handler: cmdSlack,
       apiHandler: apiSlack,
-      // No flags: `--limit` is a core string flag, shared as is.
+
       help: {
         summary: "Read previously ingested Slack messages (read-only)",
         usage: ["slack unread [--limit <n>]"],

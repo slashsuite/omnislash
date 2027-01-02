@@ -10,14 +10,14 @@ import { clearCredentialCheck, getSecret, masterKeyForWrite, setSecret, type Mas
 import { mergeGoogleToken, previousGoogleToken, type GoogleToken } from "../google.ts";
 import { assertAccountName, googleSecretName, PERSONAL_ACCOUNT } from "../google-accounts.ts";
 
-// -----------------------------------------------------------------------------
-// `ob google auth` (129): installed-app loopback OAuth 2.0 flow that mints the
-// GoogleToken JSON the Gmail/Calendar connectors (126/127) read from
-// google_token_path. The human authorizes in their own browser; the only network
-// call this makes is the code→token exchange, which lives behind an injectable
-// seam (TokenExchanger) so tests never touch Google. Secrets land ONLY in the
-// token file (chmod 600) — they are never logged or printed.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
 
 const AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URI = "https://oauth2.googleapis.com/token";
@@ -146,9 +146,9 @@ export function clientCredsFromStoredGoogleJson(text: string): ClientCreds | nul
 export function resolveClientCreds(ctx: Ctx): ClientCreds {
   const fromFlags = resolveClientCredsFromFlags(ctx.flags);
   if (fromFlags) return fromFlags;
-  // 337: settings.ts's synchronous sqlite-only read, not config.ts's async getConfig. resolveClientCreds
-  // is a sync throw-or-return that google-auth.test.ts asserts with expect(() => ...).toThrow, and this
-  // command is not ported. The key has no DEFAULTS entry, so an unset row reads as "".
+
+
+
   const settingPath = setting(ctx.db, "google_oauth_client_path");
   if (settingPath) return readClientSecretFile(settingPath);
   throw new UsageError(
@@ -156,7 +156,7 @@ export function resolveClientCreds(ctx: Ctx): ClientCreds {
   );
 }
 
-// --- token exchange (the ONLY network seam; injected as a fake in tests) --------
+
 
 interface TokenExchangeParams {
   code: string;
@@ -226,7 +226,7 @@ function defaultOpenUrl(url: string): void {
   try {
     Bun.spawn(["open", url], { stdout: "ignore", stderr: "ignore" });
   } catch {
-    /* best-effort — the URL is also printed as a fallback */
+
   }
 }
 
@@ -304,7 +304,7 @@ export interface GoogleAuthDeps {
  * the code on the callback, exchange it (injectable seam), and write the token file (chmod 600).
  */
 export async function runGoogleAuth(ctx: Ctx, deps: GoogleAuthDeps = {}): Promise<{ scopes: string[] }> {
-  // The account picks only where the token is stored; the client creds still come from secret google.
+
   const secret = googleSecretName(assertAccountName(ctx.flags.account ?? PERSONAL_ACCOUNT));
   const creds = deps.creds ?? resolveClientCreds(ctx);
   const scopes = resolveScopes(ctx.flags.scopes);
@@ -334,9 +334,9 @@ export async function runGoogleAuth(ctx: Ctx, deps: GoogleAuthDeps = {}): Promis
     if (!resp.access_token) throw new AppError("token exchange returned no access_token");
 
     const token = tokenResponseToGoogleToken(resp, creds);
-    // Store the token encrypted (secret `google`, or `google-account-<name>` for --account) — never a loose ~/.google_token file.
-    // 420: the API-client path injects persist → POST /secrets (it merges itself). Local path still uses
-    // the store, merged over the stored token so a response with no refresh_token keeps it (OB-1916).
+
+
+
     if (deps.persist) {
       await deps.persist(JSON.stringify(token, null, 2));
     } else {
@@ -346,7 +346,7 @@ export async function runGoogleAuth(ctx: Ctx, deps: GoogleAuthDeps = {}): Promis
       try {
         prevRaw = await getSecret(store, secret, masterKey.get());
       } catch {
-        prevRaw = null; // no readable previous token means no merge, never an error
+        prevRaw = null;
       }
       const merged = mergeGoogleToken(previousGoogleToken(prevRaw), token);
       await setSecret(store, secret, JSON.stringify(merged, null, 2), masterKey.get());
@@ -373,8 +373,8 @@ export async function cmdGoogle(ctx: Ctx): Promise<void> {
     return;
   }
   if (sub === "auth-url") {
-    // 1305: the hosted flow's receiver lives on the API host, so this half needs the API client. The
-    // desktop loopback flow above is untouched and remains the answer for a machine with a browser.
+
+
     throw new UsageError(
       "google auth-url prints the HOSTED authorize URL and needs the API (set OMNISLASH_API / ~/.omnislash_api_url); use `ob google auth` for the desktop loopback flow",
     );

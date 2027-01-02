@@ -1,6 +1,6 @@
-// Where a project's checkout can be on this machine when `repo_checkouts` does not say: in a team folder
-// (`~/dev/<team>/<name>`), else at `~/dev/<name>`. A team folder is marked by the team's home in it, so finding one
-// needs no server and is the same on every machine. Nothing here imports a command.
+
+
+
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +34,7 @@ export function teamFolders(home: string): string[] {
 /** Every place a project's checkout can be, best first; `~/dev/<name>` is always the last. Pass `teams` to look up many names. */
 export function checkoutCandidates(name: string, home: string, teams: string[] = teamFolders(home)): string[] {
   const dev = join(home, "dev");
-  // Any case: on a case-insensitive disk `Home` is the home repo too.
+
   const inTeams = name.toLowerCase() === TEAM_HOME_DIR ? [] : teams.map((team) => join(dev, team, name));
   return [...inTeams, join(dev, name)];
 }

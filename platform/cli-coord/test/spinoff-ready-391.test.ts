@@ -87,8 +87,8 @@ describe("pickSpinoffForReady (391)", () => {
 
   test("refuses a merged id by NAME rather than picking another row (1188)", () => {
     const rows = [launched({ id: 9, status: "merged" }), launched({ id: 10, ticket_ref: "other" })];
-    // 1188: a landed row's refusal says it landed, not that it is "not launched" — the difference a
-    // architect acting on a stale note needs. The sha comes from an injected reader (this function is pure).
+
+
     expect(() => pickSpinoffForReady(rows, { ref: "9" })).toThrow(/nothing to gate; 391 has already landed/);
     expect(() => pickSpinoffForReady(rows, { ref: "9", landedShaFor: () => "1a9ca3fc" })).toThrow(
       "nothing to gate; 391 landed as 1a9ca3fc",
@@ -160,7 +160,7 @@ describe("watch + status + reconcile see ready-for-gate (391)", () => {
       await markSpinoffReady(db, row);
       expect((await watchReconcileTick(db, state, () => {}, () => false)).map((d) => d.outcome)).toEqual(["handed off"]);
       expect(await watchReconcileTick(db, state, () => {}, () => false)).toEqual([]);
-      // the architect merges the PR: the branch is on main, reconcile lands the row
+
       expect((await watchReconcileTick(db, state, () => {}, () => true)).map((d) => d.outcome)).toEqual(["landed on main"]);
       expect(await watchReconcileTick(db, state, () => {}, () => true)).toEqual([]);
     } finally {
@@ -178,7 +178,7 @@ describe("watch + status + reconcile see ready-for-gate (391)", () => {
     const handed = (await listSpinoffs(db, "ready-for-gate"))[0]!;
     expect(handed.reported_at).not.toBeNull();
     await markSpinoffSentBack(db, handed);
-    // sent back: off the handed-off list, nothing new to report
+
     expect(await watchReconcileTick(db, state, (d) => emitted.push(d.outcome), () => false)).toEqual([]);
     await markSpinoffReady(db, (await listSpinoffs(db, "launched"))[0]!);
     const again = await watchReconcileTick(db, state, (d) => emitted.push(d.outcome), () => false);
@@ -254,11 +254,11 @@ describe("ob spinoff ready CLI (391)", () => {
   test("marks by ticket and prints the architect next step", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath);
-    // A real directory: since 1188 a readying decision requires the checkout it is about to still exist.
+
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-391-"));
     await seedLaunched(db, "391", "391", wt);
-    // `status --porcelain` answers empty (a clean checkout) — the same stub shape the 471 dirty test uses.
-    // The worktree has the row's own branch checked out, so the handoff gates that branch.
+
+
     const restore = __setSh((cmd) =>
       cmd.includes("--abbrev-ref")
         ? { ok: true, err: "", out: "391\n" }

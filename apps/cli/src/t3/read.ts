@@ -36,9 +36,9 @@ import type { Store } from "../db/store.ts";
 import { T3_LAUNCHER, readThreadHeader, t3Seam, type T3Seam } from "./dispatch.ts";
 import { T3Error, type T3Project, type T3Thread } from "./client.ts";
 
-// ---------------------------------------------------------------------------
-// The ob half — which thread belongs to which ticket
-// ---------------------------------------------------------------------------
+
+
+
 
 /** The spinoff row fields the join reads. Structural, so a `SpinoffRow` satisfies it as it is. */
 export interface T3SpinoffRow {
@@ -83,8 +83,8 @@ export function storeT3RowSource(db: Database | Store): T3RowSource {
   return {
     spinoffs: async () => (await listSpinoffs(db)) as T3SpinoffRow[],
     agents: async () => {
-      // `includeExpired` matters: an idle architect's row ages out of the live list after its TTL, and a
-      // live-only read would report a live architect thread as unattributed.
+
+
       const rows = (await listAgents(db, { includeExpired: true })) as AgentRow[];
       return rows.map((r) => ({
         id: r.id,
@@ -242,9 +242,9 @@ export async function withT3Read<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// The T3 half — the threads, as T3 reports them
-// ---------------------------------------------------------------------------
+
+
+
 
 /** T3's own documented shape for handing a human a thread. The id is NOT URL-encoded. Pure. */
 export function threadLink(threadId: string): string {
@@ -396,10 +396,10 @@ export function needsYouReason(thread: Pick<T3ThreadView, "pendingRequestCount" 
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// The read view — what every read caller sees (the `Threads` block in `ob status`,
-// `t3 status` and `t3 tree`)
-// ---------------------------------------------------------------------------
+
+
+
+
 
 /**
  * The read surface's whole answer: T3's threads, the ones needing the human, and — when a side could not
@@ -445,8 +445,8 @@ export async function readT3View(
   try {
     read = await readT3Threads(await readT3Seam(seam), opts);
   } catch (err) {
-    // Only the SEAM's own failures are tolerated here. Anything else is a bug in ob, and reporting a bug
-    // as "could not read T3" would send the reader to `ob t3 doctor` for a problem T3 cannot see.
+
+
     if (!(err instanceof T3Error)) throw err;
     return unreadT3View(err.message);
   }
@@ -455,8 +455,8 @@ export async function readT3View(
   try {
     rows = await readT3RowInput(source);
   } catch (err) {
-    // A source failure IS the other machine's (the API, the store), so it is tolerated — and the threads
-    // stay visible, unattributed. The pure join below is deliberately outside this catch.
+
+
     rowsError = (err as Error).message;
   }
   const threads = joinThreadsToRows(read.threads, rows ? indexT3Rows(rows) : new Map());
@@ -515,9 +515,9 @@ export function renderT3ThreadLine(t: T3ThreadView, indent = "  "): string {
   return `${indent}${bits.join("  ")}${pending}`;
 }
 
-// ---------------------------------------------------------------------------
-// `ob t3 projects`
-// ---------------------------------------------------------------------------
+
+
+
 
 /** One registered T3 project, as ob reports it. Read live; never mirrored into a table (1124). */
 export interface T3ProjectView {
@@ -570,9 +570,9 @@ export function renderT3Projects(rows: T3ProjectView[]): string {  const out: st
   return out.join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// `ob t3 tree`
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface T3TreeNode {
   threadId: string;
@@ -672,9 +672,9 @@ function renderT3TreeNode(node: T3TreeNode, indent: string): string[] {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// `ob t3 open`
-// ---------------------------------------------------------------------------
+
+
+
 
 /**
  * The thread a ticket's spinoff row is stamped with, newest row first. `ticketRef` matches the ob ITEM the

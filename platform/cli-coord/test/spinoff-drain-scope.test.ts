@@ -16,8 +16,8 @@ import {
   type SpinoffLaunchConfig,
 } from "../src/commands/spinoff.ts";
 
-// OB-1796: `ob spinoff drain` launches the caller's repo, not every repo's. Everything here runs against a
-// fake T3 with each expected worktree pre-created, so nothing real launches and no network is touched.
+
+
 
 const bases: string[] = [];
 afterEach(() => {
@@ -55,7 +55,7 @@ describe("OB-1796 drain scope", () => {
       expect(r.scope).toBe("A");
       expect(t3.launches).toHaveLength(1);
       const rows = await listSpinoffs(db, "pending");
-      expect(rows.map((s) => s.ticket_ref)).toEqual(["B-1"]); // still queued: never claimed, never failed
+      expect(rows.map((s) => s.ticket_ref)).toEqual(["B-1"]);
       const text = renderDrainLines(r, { merged: [], blocked: [], mirrored: [], db_failures: [] } as never).join("\n");
       expect(text).toContain("B-1: skipped, queued for repo B, not A");
     } finally {
@@ -69,7 +69,7 @@ describe("OB-1796 drain scope", () => {
     await queueBoth(db, a, b);
     const t3 = installFakeT3([a, b]);
     try {
-      // cwd sits in A, the flag names B (by slug): the flag wins.
+
       const scope = resolveDrainScope(cfg, { repo: "B", cwd: a, home: "/nonexistent" });
       const r = await drainSpinoffs(db, "", {}, undefined, scope);
       expect(r.launched).toEqual(["B-1"]);
@@ -86,11 +86,11 @@ describe("OB-1796 drain scope", () => {
     mkdirSync(worktreePath(a, "a-1"), { recursive: true });
     const t3 = installFakeT3([a, b]);
     try {
-      // the scope comes from a PATH (the cwd), the row carries a SLUG; both name the same checkout
+
       const scope = resolveDrainScope(cfg, { cwd: a, home: "/nonexistent" });
       const r = await drainSpinoffs(db, "", {}, undefined, scope);
       expect(r.skipped_other_repo).toEqual([]);
-      expect(r.launched.length + r.failed.length).toBe(1); // attempted: in scope
+      expect(r.launched.length + r.failed.length).toBe(1);
     } finally {
       t3.restore();
     }

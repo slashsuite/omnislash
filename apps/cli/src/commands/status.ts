@@ -19,14 +19,14 @@ import { NON_QUEUE_TYPES } from "../status.ts";
 import { listDeploys, notOkLiveDeploy, type DeployRow } from "./deploy.ts";
 import { readT3View, renderT3ThreadsBlock, storeT3RowSource, type T3ReadView, type T3RowSource } from "../t3/read.ts";
 
-// ob status (046): a NOW snapshot — agents · in-flight PRs by state · blocked · live deploy (when not ok) · focus · recent journal.
+
 
 interface OpenItem {
   id: string;
-  ref: string | null; // 1949: `PS-12`, what the status board prints; null for a keyless project's item
+  ref: string | null;
   title: string;
   status: string;
-  priority: string | null; // human name (urgent|flake|high|medium|low), or null when unset — drives the UI priority pill (QW1)
+  priority: string | null;
   block_reason: string | null;
   block_owner: string | null;
   today_rank: number | null;
@@ -65,8 +65,8 @@ export async function openItemsFor(db: Database | Store): Promise<OpenItem[]> {
     })
     .from(s.t.item)
     .leftJoin(s.t.project, eq(s.t.project.id, s.t.item.project_id))
-    // OB-2004: a reference document is not work, so it is never in focus or blocked, whatever its rank.
-    // OS-337: nor is a decided decision, the same rule as `ob list --open`.
+
+
     .where(and(ne(s.t.item.status, "done"), not(inArray(s.t.item.type, NON_QUEUE_TYPES)), notDecidedDecision(s)))
     .orderBy(
       sql`${s.t.item.today_rank} is null`,
@@ -125,7 +125,7 @@ export function inFlightPrs(db: Database): InFlightPr[] {
 
   const out: InFlightPr[] = [];
   for (const [pr, p] of latestPrSynced(rows)) {
-    if (p.merged_at || p.closed_at) continue; // not in flight
+    if (p.merged_at || p.closed_at) continue;
     const human = orm(db)
       .select({ one: sql`1` })
       .from(prComment)
@@ -160,7 +160,7 @@ export async function inFlightPrsFor(db: Database | Store): Promise<InFlightPr[]
 
   const out: InFlightPr[] = [];
   for (const [pr, p] of latestPrSynced(rows)) {
-    if (p.merged_at || p.closed_at) continue; // not in flight
+    if (p.merged_at || p.closed_at) continue;
     const human = (await s.q
       .select({ one: sql`1` })
       .from(s.t.prComment)
@@ -182,7 +182,7 @@ function latestPrSynced(rows: Array<{ payload: string | null }>): Map<string, Pr
     } catch {
       continue;
     }
-    if (p.pr) latest.set(p.pr, p); // later id overwrites → latest facts win
+    if (p.pr) latest.set(p.pr, p);
   }
   return latest;
 }
@@ -201,7 +201,7 @@ function shapeInFlightPr(pr: string, p: PrSynced, hasHumanComment: boolean): InF
   };
 }
 
-// Most-actionable first.
+
 const PR_STATE_ORDER: PrState[] = ["addressing-comments", "waiting-review", "authoring"];
 
 export interface StatusSnapshot {
@@ -214,7 +214,7 @@ export interface StatusSnapshot {
   focus: OpenItem[];
   frontier: FrontierView | null;
   journal: ReturnType<typeof orderJournal>;
-  completed_spinoffs: SpinoffRow[]; // recently reconciled-to-done spinoffs (#36): so the architect sees results
+  completed_spinoffs: SpinoffRow[];
   /**
    * Why the frontier section is absent, when it is absent for a reason worth saying (337). Null when the
    * frontier is present, and null when it is absent for the reasons it always could be (no wayfinder dir
@@ -259,25 +259,25 @@ export async function buildStatus(db: Database | Store, fetchIssues?: IssueFetch
   const s = asStore(db);
   const agents = await attachAgentTeams(s, await listAgents(s));
   const open = await openItemsFor(s);
-  // The LIVE frontier fetch needs a GitHub token from the unported credential path, so under Postgres it
-  // is named rather than silently omitted — an absent section reads exactly like an empty frontier. An
-  // INJECTED fetcher (the dashboard, the tests) needs no token and runs on either engine.
+
+
+
   const frontierBlocked = s.kind === "postgres" && !fetchIssues;
   return {
     agents,
-    // The "needs a human" bucket: `needs-human` is the LIVE word a builder stamps when it parks on the owner,
-    // and `manual-review` is the RETIRED one old rows still hold (1189 — read here, never written). Both
-    // belong in this section; a builder waiting on the human must not read as an ordinary working agent.
+
+
+
     needs_review: agents.filter((a) => a.status === "needs-human" || a.status === "manual-review"),
     working: agents.filter((a) => a.status !== "needs-human" && a.status !== "manual-review"),
     in_flight_prs: await inFlightPrsFor(s),
     blocked: open.filter((i) => i.status === "blocked"),
     live_deploy: notOkLiveDeploy(await listDeploys(s)),
     focus: open.filter((i) => i.today_rank !== null),
-    frontier: frontierBlocked ? null : await readFrontier(s, process.cwd(), fetchIssues), // (060/221)
+    frontier: frontierBlocked ? null : await readFrontier(s, process.cwd(), fetchIssues),
     frontier_note: frontierBlocked ? FRONTIER_UNDER_POSTGRES : null,
     journal: orderJournal(await listJournal(s, { since: new Date(Date.now() - 24 * 3600 * 1000).toISOString() })),
-    completed_spinoffs: await recentlyDoneSpinoffs(s), // recently done spinoffs (#36) — cheap, newest first
+    completed_spinoffs: await recentlyDoneSpinoffs(s),
   };
 }
 
@@ -308,10 +308,10 @@ export interface StatusReport extends StatusSnapshot {
   night_lock?: { until: string } | null;
 }
 
-// Every enrichment field is OPTIONAL because ob 353's API client renders this from `GET /status`, which
-// answers with the plain StatusSnapshot. Absent means the renderer degrades VISIBLY -- a journal handle prints
-// as itself rather than acquiring a name that is not its own, and the triage banner is simply not
-// claimed. A wrong label would be the ob 237 class; a missing one is not.
+
+
+
+
 
 /** Assemble the report `ob status` and `GET /status` both render (353). */
 async function buildStatusReport(db: Database | Store, fetchIssues?: IssueFetcher): Promise<StatusReport> {
@@ -348,8 +348,8 @@ export function statusJson(s: StatusReport): string {
       focus: s.focus,
       frontier: s.frontier ? s.frontier.takeable.map((t) => ({ id: t.id, title: t.title })) : [],
       frontier_note: s.frontier_note,
-      // 1124: T3's live threads, read on THIS machine. `null` = not read (an API host has no T3);
-      // `error` set = T3 could not be read, which the human view says in words too.
+
+
       threads: s.threads
         ? {
             threads: s.threads.threads,
@@ -377,7 +377,7 @@ export function renderStatusReport(s: StatusReport): string {
   const { needs_review: needsReview, working, in_flight_prs: prs, blocked, live_deploy: liveDeploy, focus, frontier, journal, completed_spinoffs: completedSpinoffs } = s;
   const out: string[] = ["Status — what's happening now"];
 
-  // The good-night line opens the report, above the heading.
+
   if (s.night_lock) out.unshift(nightLine(s.night_lock));
 
   const banner = triageBanner(s.triage_count ?? 0);
@@ -399,8 +399,8 @@ export function renderStatusReport(s: StatusReport): string {
     for (const a of working) out.push(`  ${a.id}\t${agentStateLabel(a.status, a.run)}\t${a.ticket ?? "-"}\t${a.branch ?? "-"}`);
   }
 
-  // 1124: T3's live threads. Present when T3 answered, and ONE line saying it could not be read when it
-  // did not — a silently missing section reads as "nothing is running", which is the failure this stops.
+
+
   if (s.threads) {
     out.push("", "Threads");
     out.push(...renderT3ThreadsBlock(s.threads));

@@ -1,8 +1,8 @@
-// OS-178: a scoped API token reaches only the route families and the projects its entry names.
-//
-// Over a REAL Postgres store (the ob 325 harness), like api-352: the filter is asserted on the rows that come
-// back, not on the status code alone. The tokens file is a real file in a scratch directory, re-read per
-// request, so the permission refusal and `revoke` are the real code path.
+
+
+
+
+
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -155,7 +155,7 @@ describe("the tokens file (OS-178)", () => {
 
     const auth = authenticate(ALICE, ADMIN, () => refused);
     expect(auth).toEqual({ ok: false, disabledMessage: refused.message });
-    // The admin token is never affected by a broken tokens file.
+
     expect(authenticate(ADMIN, ADMIN, () => refused)).toEqual({ ok: true, principal: { user: "admin", all: true } });
   });
 
@@ -194,7 +194,7 @@ describe("ob api-token (OS-178)", () => {
     try {
       await run(["add", "carol"], { project: "alpha, beta" });
       const token = out.join("").trim();
-      expect(token.length).toBeGreaterThanOrEqual(43); // 32 bytes base64url
+      expect(token.length).toBeGreaterThanOrEqual(43);
       const entries = readTokensForEdit(path);
       expect(entries).toEqual([{ user: "carol", sha256: sha256Hex(token), projects: ["alpha", "beta"], families: [...OB_API_SCOPABLE_FAMILIES] }]);
       expect(statSync(path).mode & 0o777).toBe(0o600);
@@ -232,7 +232,7 @@ describe("ob api-token (OS-178)", () => {
   test("a world-readable file is refused for editing, naming the path", () => {
     const path = tokensFile([alice()], 0o640);
     expect(() => readTokensForEdit(path)).toThrow(path);
-    // Rewriting it is the fix: the file comes back 0600 and loads.
+
     writeTokens([alice()], path);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(readTokensForEdit(path)).toEqual([alice()]);
@@ -251,7 +251,7 @@ describe("a scoped token over the API (OS-178)", () => {
             continue;
           }
           const res = await call(concrete(r.path), { method: r.method, ...(r.method === "POST" ? { body: {} } : {}) });
-          // OS-179: a route opens only when marked `scoped`, and a non-GET only when marked `write`.
+
           const granted = r.scoped !== undefined && OB_API_SCOPABLE_FAMILIES.includes(r.family) && (r.method === "GET" || r.scoped === "write");
           if (granted) expect(res.status, `${r.method} ${r.path}`).not.toBe(403);
           else {
@@ -261,7 +261,7 @@ describe("a scoped token over the API (OS-178)", () => {
           expect(res.text).not.toContain(ALICE);
           expect(res.text).not.toContain(sha256Hex(ALICE));
         }
-        // Named in the ticket, and an unmapped path and a PATCH fail safe.
+
         for (const p of ["/secrets", "/gmail/search", "/whatsapp/recent", "/status", "/snapshot", "/no-such-family", "/items/x/y/z"]) {
           expect((await call(p)).status, p).toBe(403);
         }
@@ -298,18 +298,18 @@ describe("a scoped token over the API (OS-178)", () => {
         expect(detail.body.item.links.map((l: any) => l.other)).toEqual([ids.a2]);
         expect(detail.text).not.toContain("zebra beta secret");
 
-        // The focus project is a project id: beta's is not the scoped token's to see, alpha's is.
+
         await setConfig(store, "focus_project", "beta");
         for (const p of ["/next", "/items", "/search?q=zebra"]) expect((await call(p)).body.focus_project, p).toBeNull();
         await setConfig(store, "focus_project", "alpha");
         expect((await call("/next")).body.focus_project).toBe("alpha");
 
-        // The admin still sees everything.
+
         const all = await call("/items?state=all", { token: ADMIN });
         expect(all.body.items.map((i: any) => i.id)).toContain(ids.b1);
-        // The admin sees both readings of a bare number that collides with an OB-<n>, and is refused as
-        // before; the scoped token cannot see the OB-<n> item, so for it the number is just the id.
-        expect(refs.a1).toBe(ids.a1); // alpha has no key, so the bare id is a1's only handle
+
+
+        expect(refs.a1).toBe(ids.a1);
         expect(refs.loose).toBe(`OB-${ids.a1}`);
         expect((await call(`/items/${refs.a1}`, { token: ADMIN })).status).toBe(400);
       });
@@ -327,7 +327,7 @@ describe("a scoped token over the API (OS-178)", () => {
         expect(missing.status).toBe(404);
         expect(hidden.body.error.code).toBe(missing.body.error.code);
         expect((await call(`/items/${refs.loose}`)).status).toBe(404);
-        // OS-179: a team outside the scope reads like an unknown one.
+
         expect((await call("/items?team=anything")).status).toBe(404);
         for (const p of ["/items?project=beta", "/next?project=beta", "/items?project=nope", "/next?project=nope"]) {
           expect((await call(p)).status, p).toBe(404);
@@ -340,15 +340,15 @@ describe("a scoped token over the API (OS-178)", () => {
   test(
     "a bare number is the item the token can see; only when it sees both readings is it refused, naming neither",
     async () => {
-      // loose holds OB-<a1's id>. Scoped to alpha, the bare id is a1 (loose is out of scope).
+
       await withScopedApi(tokensFile([alice(["alpha"])]), async ({ store, call, ids, refs, setPath }) => {
         expect(refs.loose).toBe(`OB-${ids.a1}`);
         expect((await call(`/items/${ids.a1}`)).body.item.id).toBe(ids.a1);
-        // Move loose into beta (it keeps OB-<n>): scoped to beta, the bare number is loose, not out-of-scope a1.
+
         await store.q.update(store.t.item).set({ project_id: "beta" }).where(eq(store.t.item.id, ids.loose));
         setPath(tokensFile([alice(["beta"])]));
         expect((await call(`/items/${ids.a1}`)).body.item.id).toBe(ids.loose);
-        // Both visible: refused, and the message names neither item.
+
         setPath(tokensFile([alice(["alpha", "beta"])]));
         const both = await call(`/items/${ids.a1}`);
         expect(both.status).toBe(400);
@@ -366,7 +366,7 @@ describe("a scoped token over the API (OS-178)", () => {
         expect((await call("/items")).status).toBe(200);
         expect((await call("/next")).status).toBe(403);
 
-        // Revoked: the next request is a plain 401, no restart.
+
         setPath(tokensFile([]));
         expect((await call("/items")).status).toBe(401);
 
@@ -378,7 +378,7 @@ describe("a scoped token over the API (OS-178)", () => {
         expect(res.body.error.message).toContain(open);
         expect(res.text).not.toContain(sha256Hex(ALICE));
         expect(res.text).not.toContain(ALICE);
-        // The admin is untouched by the broken file.
+
         expect((await call("/items", { token: ADMIN })).status).toBe(200);
       });
     },

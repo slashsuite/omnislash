@@ -11,8 +11,8 @@ import { registerAgent } from "../src/agent.ts";
 import { enqueueSpinoff, type EnqueueInput } from "../src/commands/spinoff.ts";
 import { __setSh } from "./sh-no-pr.ts";
 
-// OB-1805: a re-handoff after a send-back reaches the architect, and a sent-back row stops reading handed-off.
-// No live T3 and no live DB: a fake seam, a fake git and a temp database.
+
+
 
 const restores: Array<() => void> = [];
 afterEach(() => {
@@ -113,11 +113,11 @@ describe("the readying note's key is the head SHA (OB-1805)", () => {
     restores.push(__setT3Seam(fake.seam));
 
     expect((await runCli(dbPath, ["spinoff", "handoff", "1805"])).code).toBe(0);
-    expect((await runCli(dbPath, ["spinoff", "handoff", "1805"])).code).toBe(0); // same commit again
-    head.sha = SHA_B; // the fix: a new commit, State: landable unchanged
+    expect((await runCli(dbPath, ["spinoff", "handoff", "1805"])).code).toBe(0);
+    head.sha = SHA_B;
     expect((await runCli(dbPath, ["spinoff", "handoff", "1805"])).code).toBe(0);
 
-    // OS-56: the key is the stored handoff's: a repeat on one commit stores nothing new, so nothing is delivered.
+
     const stored = db.query("SELECT id, client_key FROM role_message ORDER BY id").all() as Array<{ id: number; client_key: string }>;
     expect(stored).toHaveLength(2);
     expect(stored[0]!.client_key).toContain(SHA_A);
@@ -170,7 +170,7 @@ describe("ob spinoff sendback (OB-1805)", () => {
     expect(fake.sends[0]!.threadId).toBe(BUILDER_THREAD);
     expect(fake.sends[0]!.message).toContain("fix the lint error in x.ts");
     expect(fake.sends[0]!.message).toContain("ob spinoff handoff");
-    // the sidebar stops saying the builder is waiting on the architect
+
     expect(db.query("SELECT status FROM agent WHERE id = '1805'").get()).toMatchObject({ status: "working" });
   });
 
@@ -192,7 +192,7 @@ describe("ob spinoff sendback (OB-1805)", () => {
     expect(back.code).toBe(0);
     expect(statusOf(db)).toBe("ready-for-gate");
     expect((await runCli(dbPath, ["spinoff", "gateable", "-q"])).out).toContain("1805");
-    // the re-handoff note went out under the NEW commit's id (sentinel thread), the send-back under the builder's
+
     const toSentinel = fake.sends.filter((s) => s.threadId === SENTINEL_THREAD);
     expect(toSentinel).toHaveLength(1);
     expect(toSentinel[0]!.clientRequestId).toBe(`ob-role-msg-${SENTINEL_THREAD}-1`);

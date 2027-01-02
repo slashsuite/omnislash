@@ -1,6 +1,6 @@
-// ob 416 — kill the unrouted third class. Every HANDLER is API-routed or local-only.
-//
-// CLIENT half: stubbed transport, no network, no token file, no database, no live Google.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { HANDLERS } from "../../../apps/cli/src/cli.ts";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
@@ -62,7 +62,7 @@ describe("every HANDLER is classified (416)", () => {
     for (const command of Object.keys(HANDLERS)) {
       const classified = API_ROUTED_COMMANDS.has(command) || LOCAL_ONLY_COMMANDS.has(command);
       expect(classified, command).toBe(true);
-      // run.ts only calls unroutedRefusal when !local && !isApiRouted.
+
     }
     expect(unroutedRefusal("not-a-handler", BASE)).toContain("not routed through the ob API yet");
   });

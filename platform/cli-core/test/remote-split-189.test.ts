@@ -18,9 +18,9 @@ import {
 import { dumpReplicaBytes, gunzip, readMeta, replicaPath, replicaToken } from "../../../apps/cli/src/replica.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 
-// ob 189: the SPLIT class -- a command whose side effect runs HERE and whose database half runs on the
-// server. Nothing in this file shells out to ssh, spawns a session or touches the network: the spawn is
-// seamed and every remote interaction goes through the injected RemoteExec 183 added.
+
+
+
 
 interface FakeServer extends RemoteExec {
   calls: string[][];
@@ -49,8 +49,8 @@ function fakeServer(serverDbPath: string): FakeServer {
       if (fake.failWrite) {
         return { code: 1, connectionFailed: false, stdout: "", stderr: "error: the server said no\n" };
       }
-      // Apply the sub-invocation for real, against the server's own database, so the assertions read the
-      // row the server actually holds rather than a stub's idea of it.
+
+
       if (argv[0] === "agent" && argv[1] === "register") {
         const at = (name: string): string | undefined => {
           const i = argv.indexOf(`--${name}`);
@@ -110,8 +110,8 @@ async function runCliWith(
 
 describe("split class: classification (189)", () => {
   test("every HANDLERS command still lands in exactly one class, split included", () => {
-    // 183's exhaustiveness test, extended rather than worked around: a command added later must still be
-    // reachable by the architect, and the safe default is still REMOTE.
+
+
     const known = new Set(["local", "replica", "remote", "nodb", "split", "refused"]);
     const unclassified = Object.keys(HANDLERS).filter(
       (command) => !known.has(planExecution({ command, args: [], flags: {}, host: "ob@server" }).mode),
@@ -125,8 +125,8 @@ describe("split class: classification (189)", () => {
   });
 
   test("no invocation is both an allowlisted read and a split command", () => {
-    // The read allowlist and the split table must not overlap: an overlap would make the answer depend on
-    // check order, which is exactly the ambiguity the tables exist to remove.
+
+
     expect(isReadInvocation("whois", [], {})).toBe(true);
     expect(isSplitInvocation("whois", [])).toBe(false);
     expect(isSplitInvocation("spinoff", ["drain"])).toBe(true);
@@ -139,11 +139,11 @@ describe("split class: classification (189)", () => {
       ["daemon", []],
       ["daemon", ["install"]],
       ["web", []],
-      // 191: the three spinoff sweeps, once their database half was separable into steps
+
       ["spinoff", ["drain"]],
       ["spinoff", ["cleanup"]],
       ["spinoff", ["reconcile"]],
-      // 1589: the bare enqueue opens its T3 thread here, so its DB half crosses and its launch does not
+
       ["spinoff", ["189"]],
     ] as [string, string[]][]) {
       expect(planExecution({ command, args, flags: {}, host: "h" }).mode).toBe("split");
@@ -151,9 +151,9 @@ describe("split class: classification (189)", () => {
   });
 
   test("the candidates that turned out NOT to belong stay remote", () => {
-    // `ob spinoff queue <ticket>` only queues a row (1589: the bare `ob spinoff <ticket>` launches and is
-    // split) and leftover writes stay a DB row plus a best-effort browser tab, so both are pure writes and
-    // correctly remote.
+
+
+
     for (const [command, args] of [
       ["spinoff", ["queue", "189"]],
       ["standup", ["generate"]],
@@ -171,11 +171,11 @@ describe("split class: classification (189)", () => {
   });
 
   test("only `ports`, `lease run` and `spinoff sweep` are refused: 191 separated the spinoff member, 2041 and 2071 added the ones that cannot split", () => {
-    // 189 refused `spinoff drain|cleanup`. 191 gave drain a claim/stamp protocol and made cleanup a
-    // split member. OB-2041's `ports` reads ss/ufw/route here and leases on the server, which one ssh hop
-    // cannot do, so it is refused by name under `remote_host`.
-    // OB-2071: `lease run` starts its command on this machine, so over ssh it would run on the server.
-    // `spinoff sweep` deletes worktrees on this disk by the server's rows, read again before each delete.
+
+
+
+
+
     expect(Object.keys(REFUSED_COMMANDS)).toEqual(["ports", "lease", "spinoff"]);
     expect(refusalWhy("spinoff", ["sweep"])).not.toBeNull();
     expect(refusalWhy("lease", ["run", "cpu:browser", "--", "true"])).not.toBeNull();
@@ -195,8 +195,8 @@ describe("split class: classification (189)", () => {
   });
 
   test("the step commands are the database half itself, so they stay REMOTE", () => {
-    // `spinoff claim|stamp|land|reclaim` (191) are ordinary writes: dispatched whole, they land on the
-    // server, which is exactly where they belong. Classifying them as split would send them nowhere.
+
+
     for (const args of [["claim"], ["stamp"], ["land"], ["reclaim"]]) {
       expect(planExecution({ command: "spinoff", args, flags: {}, host: "h" }).mode).toBe("remote");
     }
@@ -235,7 +235,7 @@ describe("split class: the two halves through run() (189)", () => {
     const db = openDb(dbPath);
     await setConfig(db, "remote_host", host);
     db.close();
-    // Seed the replica off the server so the read half needs no refresh mid-test.
+
     const server = openDb(serverDbPath);
     await Bun.write(replicaPath(dbPath), gunzip(dumpReplicaBytes(server)));
     server.close();
@@ -249,8 +249,8 @@ describe("split class: the two halves through run() (189)", () => {
   }
 
   test("a split member with an EMPTY database half dispatches nothing at all", async () => {
-    // `daemon status` reads launchd, never ctx.db. It must run HERE and leave the replica clean, since a
-    // needless dirty flag costs the next read a whole refresh for a server that never moved.
+
+
     const serverPath = serverDb();
     const { dbPath, exec } = await client("ob@server", serverPath);
     const res = await runCliWith(dbPath, ["daemon", "status", "--json"], exec);
@@ -263,7 +263,7 @@ describe("split class: the two halves through run() (189)", () => {
     const serverPath = serverDb();
     const { dbPath, exec } = await client("ob@server", serverPath);
     await runCliWith(dbPath, ["spinoff", "drain", "--all", "--json"], exec);
-    // whatever else it did, it never shipped the sweep itself to the server
+
     expect(exec.calls.filter((c) => c[0] === "spinoff" && c[1] === "drain")).toEqual([]);
   });
 });
@@ -280,7 +280,7 @@ describe("split class: inert with no remote_host (189)", () => {
     expect(daemon.code).toBe(0);
     expect((JSON.parse(daemon.out) as { action: string }).action).toBe("status");
     expect(daemon.err).toBe("");
-    // nothing about the replica plumbing is touched with no host configured
+
     expect(existsSync(replicaPath(dbPath))).toBe(false);
   });
 
@@ -288,8 +288,8 @@ describe("split class: inert with no remote_host (189)", () => {
 
 describe("split class: agent register --session (189)", () => {
   test("the DB half of an architect launch is expressible as a real ob command", async () => {
-    // Without --session the server-side row carries no session id, and #126's whole point is that the tab
-    // can be resumed. The flag exists so the split's database half loses nothing.
+
+
     const dbPath = freshDbPath();
     const res = await runCli(dbPath, [
       "agent",
@@ -308,7 +308,7 @@ describe("split class: agent register --session (189)", () => {
     expect(res.code).toBe(0);
     expect((JSON.parse(res.out) as { session_id: string }).session_id).toBe("sess-abc");
 
-    // a re-register without it preserves the stored id (the heartbeat form)
+
     const again = await runCli(dbPath, ["agent", "register", "--id", "architect-acme", "--status", "working", "--no-lease", "--json"]);
     expect(again.code).toBe(0);
     expect((JSON.parse(again.out) as { session_id: string }).session_id).toBe("sess-abc");

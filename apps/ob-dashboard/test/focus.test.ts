@@ -161,7 +161,7 @@ describe("Today’s Focus data", () => {
     await leg(null, "merged", null, legacy, "/checkout/demo");
     await leg(other, "merged");
     await leg(other, "launched", "pr_ci", "live");
-    // Observe rows as the driver decodes them, before the projection drops unrelated work.
+
     const decoded = spyOn(store.t.spinoff.ticket_ref, "mapFromDriverValue");
     try {
       const { rows } = await current();

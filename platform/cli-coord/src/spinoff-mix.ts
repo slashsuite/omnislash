@@ -9,10 +9,10 @@ import { isSpikeEnd } from "./spinoff-spike.ts";
 import { isDemoEnd } from "./spinoff-demo.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
 
-// `ob spinoff mix` (ob 1550): is the dispatch mix what the 50/30/20 target says, and which model's
-// dispatches actually land? Read-only over the spinoff table plus the ticket's work tags. Nothing here
-// is stored: a stamp the table does not carry (provider, a re-dispatch marker) is reported missing or
-// derived, never invented.
+
+
+
+
 
 const TIER_TARGET: Readonly<Record<SpinoffTier, number>> = { simple: 50, medium: 30, complex: 20 };
 const TIER_ORDER: readonly SpinoffTier[] = ["simple", "medium", "complex"];
@@ -75,7 +75,7 @@ function blank(): Outcome {
 
 /** The row's score (OS-177): its complexity, or its tier stamp's alias for a row from before the column. Null = unrated. */
 function scoreOf(row: MixSource): number | null {
-  if (row.complexity == null && !row.tier) return null; // pre-0034: never folded into the default
+  if (row.complexity == null && !row.tier) return null;
   return complexityOf(row.complexity, row.tier);
 }
 
@@ -105,9 +105,9 @@ export function parseSince(raw: string | undefined): string | null {
 
 /** Ids of the rows re-dispatched at a higher tier than they ran at, without having landed. */
 export function redispatchedHigher(rows: MixSource[]): Set<number> {
-  // The ticket ref is the stable dispatch identity across the row's whole life (an item link can be
-  // absent on a pre-0032 row and present on its retry, so keying on it would split one ticket in two).
-  // The repo is part of the key because a bare `42` is a different ticket in every repo.
+
+
+
   const byTicket = new Map<string, MixSource[]>();
   for (const r of rows) {
     const key = `${r.repo}\u0000${r.ticket_ref}`;
@@ -121,9 +121,9 @@ export function redispatchedHigher(rows: MixSource[]): Set<number> {
     for (let i = 0; i < list.length; i++) {
       const row = list[i]!;
       if (row.status === "merged") continue;
-      // An unstamped tier cannot be compared with anything, so it is never claimed as an escalation
-      // (and a later unstamped row proves no escalation of its own) — the same reason it is not
-      // folded into `medium` in the tier share.
+
+
+
       const tier = tierOf(row);
       if (!tier) continue;
       const rank = TIER_ORDER.indexOf(tier);
@@ -142,18 +142,18 @@ function pct(n: number, total: number): number {
 }
 
 export function buildMix(everyRow: MixSource[], tags: MixTags, since: string | null): MixReport {
-  // An abandoned row (1697) was never a real dispatch: the architect started it by mistake and retired it.
-  // Dropped before anything else, so it cannot count as a launch, a failure, or the "earlier" half of a
-  // re-dispatch (a ticket re-dispatched after an abandon was not escalated by it).
-  // A closed spike (OB-1826) is the same: it committed nothing and merged nothing, so it is neither a launch nor
-  // a failure of the tier that ran it.
-  // An ended demo is not a build either: it ran a pinned copy and built nothing.
+
+
+
+
+
+
   const excluded = (r: MixSource) => isAbandoned(r) || isSpikeEnd(r) || isDemoEnd(r);
   const allRows = everyRow.filter((r) => !excluded(r));
   const abandoned = everyRow.filter((r) => isAbandoned(r) && (!since || r.request_at >= since)).length;
   const spikes = everyRow.filter((r) => isSpikeEnd(r) && (!since || r.request_at >= since)).length;
-  // Re-dispatch is judged over the whole table: the retry that proves a row was re-dispatched can
-  // sit outside the --since window while the row it replaced is inside it.
+
+
   const redispatched = redispatchedHigher(allRows);
   const rows = since ? allRows.filter((r) => r.request_at >= since) : allRows;
 
@@ -183,8 +183,8 @@ export function buildMix(everyRow: MixSource[], tags: MixTags, since: string | n
   }
 
   const total = rows.length;
-  // The share is over the RATED rows, not every row: a pre-0034 row has no tier, and dividing by it
-  // would read as "1.1% simple vs a 50% target" — a measurement of the missing stamp, not the mix.
+
+
   const rated = total - unstampedTier;
   const notes: string[] = [];
   if (unstampedTier > 0) {

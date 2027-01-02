@@ -22,7 +22,7 @@ const MAX_COMMAND_LINES = 80;
 const MAX_SPINOFF_LINES = 100;
 const MAX_SUMMARY_CHARS = 72;
 
-// Internal runtime/test-only env vars intentionally omitted from user-facing `ob help environment`.
+
 const INTERNAL_ENV_VARS = new Set([
   "OMNISLASH_ALLOW_REAL_KEYCHAIN",
   "OMNISLASH_DB_SYNCHRONOUS",

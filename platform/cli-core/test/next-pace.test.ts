@@ -1,6 +1,6 @@
-// `ob next` while weekly usage is more than 10 points ahead of the weekday share of the week gone: one line first,
-// then only critical, urgent, flake and high by effective priority. Above 98% the critical-only line wins.
-// In-process against fresh SQLite databases and usage-cache fixtures (`OB_USAGE_T3_CACHE`).
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +42,7 @@ async function seeded(): Promise<string> {
   for (const p of ["critical", "urgent", "flake", "high", "medium", "low"]) {
     expect((await runCli(dbPath, ["add", `item ${p}`, "--project", "acme", "--priority", p])).code).toBe(0);
   }
-  // No priority of its own, in the focus project: a derived high.
+
   expect((await runCli(dbPath, ["add", "item derived", "--project", "focus"])).code).toBe(0);
   expect((await runCli(dbPath, ["focus", "focus"])).code).toBe(0);
   return dbPath;

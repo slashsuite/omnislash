@@ -1,6 +1,6 @@
-// A team role's planned next steps (`ob role next`). A step is one line the role means to do. It outlives the run
-// that wrote it: the start brief lists every open step, and `ob role tick` wakes the role with the steps it has not
-// done yet. A step stays open until the role closes it as done or dropped.
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { nowIso } from "./db.ts";
@@ -95,7 +95,7 @@ export async function addRoleStep(db: Database | Store, team: string, role: Team
   const ticket = step.ticket?.trim() || null;
   const s = asStore(db);
   await requireTeam(s, team);
-  // A step for a role the tick cannot send to (a muse with no thread bound) would stop the team's tick every time.
+
   await requireRecipient(s, team, role);
   const [open] = await openRoleRuns(s, team, role);
   const t = s.t.roleStep;
@@ -173,7 +173,7 @@ export const ROLE_STEP_WAKE_MS = 15 * 60_000;
 export function stepWakeKey(team: string, role: string, steps: readonly Pick<RoleStep, "id" | "sent_runs">[], runId: number | null): string {
   const sorted = [...steps].sort((a, b) => a.id - b.id);
   const ids = sorted.map((s) => s.id).join(",");
-  // With no run, the send counts keep a later wake (after the started run ended) from matching the first message.
+
   return `role-step:${team}:${role}:${ids}:${runId ?? `none@${sorted.map((s) => s.sent_runs.length).join(",")}`}`;
 }
 

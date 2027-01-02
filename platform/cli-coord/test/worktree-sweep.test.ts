@@ -1,5 +1,5 @@
-// `ob spinoff sweep`: the keep or delete table, then the runner on real temp repos. HOME is never read here: every run
-// is given its own home folder, so a checkout under the developer's ~/dev cannot be reached.
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +29,7 @@ import {
   type SweepWorktree,
 } from "../src/worktree-sweep.ts";
 
-// --- the table ---------------------------------------------------------------
+
 
 const tree = (over: Partial<SweepWorktree> = {}): SweepWorktree => ({ path: "/w/a", listed: "/w/a", branch: "a", isMain: false, midway: null, locked: null, symlink: false, missing: false, repo: "/r", ...over });
 const row = (status: string, over: Partial<SweepRowFact> = {}): SweepRowFact => ({ id: 1, ticket_ref: "APP-12", status, repo: "/r", branch: "a", places: ["/w/a"], trial_leg: null, handed_off_at: null, pr: "unreadable", ...over });
@@ -38,8 +38,8 @@ const bound = (hold: string | null, path = "/w/a") => ({ threadId: "t1", title: 
 const handed = (pr: PrState) => facts({ rows: [row("ready-for-gate", { pr })] });
 
 describe("decideWorktree", () => {
-  // Landed and failed (abandoned) rows are not live, so the live read never returns them: they are the "no row" case,
-  // and apps/cli/test/worktree-sweep-cli.test.ts stores one of each.
+
+
   const table: Array<[string, SweepWorktree, SweepFacts, KeepRule | null]> = [
     ["the main checkout", tree({ isMain: true }), facts(), "main"],
     ["a linked worktree a project is configured with", tree(), facts({ checkouts: ["/w/a"] }), "checkout"],
@@ -116,9 +116,9 @@ describe("the parsers", () => {
     expect(of([pr("CLOSED")])).toBe("closed");
     expect(of([pr("MERGED"), pr("OPEN")])).toBe("open");
     expect(of([pr("CLOSED"), pr("MERGED")])).toBe("merged");
-    // Not this row's: another branch, a fork's branch of the same name, one that ended before the handoff.
+
     expect(of([pr("MERGED", { headRefName: "b" }), pr("MERGED", { isCrossRepository: true }), pr("MERGED", { closedAt: "2026-11-01T00:00:00Z" })])).toBe("none");
-    // A handoff whose time is not known ends nothing.
+
     expect(of([pr("MERGED")], null)).toBe("none");
   });
 
@@ -130,7 +130,7 @@ describe("the parsers", () => {
   });
 });
 
-// --- the runner --------------------------------------------------------------
+
 
 let home: string;
 let t3: FakeT3Install;
@@ -381,7 +381,7 @@ describe("sweepWorktrees on real repos", () => {
     git(teamHome, "config", "ob.team", "crew");
     const main = repo("crew/fixture");
     const gone = worktree(main, "gone", join(home, "dev", "crew", "fixture.gone"));
-    // A team's home that is inside a doomed worktree keeps it.
+
     const around = worktree(main, "around", join(home, "dev", "boat"));
     git(repo("boat/home"), "config", "ob.team", "boat");
     const res = await sweep([source()]);
@@ -394,13 +394,13 @@ describe("sweepWorktrees on real repos", () => {
     for (const team of ["boat", "crew"]) git(repo(`${team}/home`), "config", "ob.team", team);
     const at = (...to: string[]) => join(home, "dev", ...to);
     const dirty = (path: string) => (writeFileSync(join(path, "dirty"), "x"), join(path, "dirty"));
-    // ~/dev/one is a worktree of the team's checkout.
+
     const one = repo("boat/one");
     const loose = dirty(worktree(one, "loose", at("one")));
-    // The second team's copy is a worktree of the first's.
+
     const two = repo("boat/two");
     const copy = dirty(worktree(two, "copy", at("crew", "two")));
-    // ~/dev/three links to a main checkout inside another project's worktree.
+
     repo("boat/three");
     const other = repo("other");
     const around = worktree(other, "around");
@@ -450,7 +450,7 @@ describe("sweepWorktrees on real repos", () => {
     for (const [i, n] of names.entries()) renameSync(old[i]!, to(`fixture.${n}`));
     const r = await sweep([source()], { cwd: to("fixture.clean") });
     expect([r.removed, r.failed, branches(to("fixture"))]).toEqual([[], [], ["clean", "dirty", "main", "unpushed"]]);
-    // The records still work: git finds each worktree again.
+
     git(to("fixture"), "worktree", "repair", ...names.map((n) => to(`fixture.${n}`)));
     expect(names.map((n) => git(to(`fixture.${n}`), "branch", "--show-current").trim())).toEqual(names);
     expect(git(to("fixture.dirty"), "status", "--porcelain").trim()).toBe("?? file");
@@ -459,7 +459,7 @@ describe("sweepWorktrees on real repos", () => {
   test("a folder git will not take for the worktree is a failed line with git's message, and is left with its branch", async () => {
     const main = repo();
     const at = (n: string) => join(home, "wt", n);
-    // No .git file; a clone; an ordinary folder with a clone inside; another repo's worktree; a folder now reached through a symlink.
+
     for (const n of ["bare", "clone", "plain", "foreign"]) worktree(main, n);
     const far = worktree(main, "far", join(home, "old", "far"));
     rmSync(join(at("bare"), ".git"));
@@ -501,7 +501,7 @@ describe("sweepWorktrees on real repos", () => {
       const r = await sweep([source({ spinoffs: [liveRow("a", { status, worktree: "fixture.app-12" }), liveRow("b", { id: 2, ticket_ref: "APP-13", status, worktree: "fixture.app-13" })] })]);
       expect([r.removed, r.failed, existsSync(at), existsSync(adopted)]).toEqual([[], [], true, true]);
     }
-    // The launch names the folder after the ref, whatever short name the row holds.
+
     rmSync(join(git(at, "rev-parse", "--absolute-git-dir").trim(), "rebase-merge"), { recursive: true });
     expect(paths((await sweep([source({ spinoffs: [liveRow("a", { status: "pending", worktree: "x" })] })])).removed)).toEqual([adopted]);
   });
@@ -526,7 +526,7 @@ describe("sweepWorktrees on real repos", () => {
       const add = (at: number) => {
         if (++reads === at) worktree(other, "inner", inner);
       };
-      // The last process read, and the last rows read, before the delete.
+
       const restore = __setSweepProcesses(async () => {
         if (when === "processes") add(2);
         return [];
@@ -558,7 +558,7 @@ describe("sweepWorktrees on real repos", () => {
   test("a worktree of a repo ob does not list keeps the doomed one around it, in a dry run too", async () => {
     const main = repo();
     const alone = worktree(main, "alone");
-    // Deep in node_modules, and inside the .git folder of a clone.
+
     const deep = worktree(main, "deep");
     const clone = worktree(main, "clone");
     const unlisted = repo("unlisted");
@@ -604,7 +604,7 @@ describe("sweepWorktrees on real repos", () => {
         spinoffs: [
           liveRow("leg", { id: 2, ticket_ref: "APP-13", trial_leg: "b" }),
           liveRow("x", { id: 3, repo: "omnislash", branch: "refs/heads/os-x" }),
-          // Handed off on a new branch: its builder is still named by the ref.
+
           liveRow("app-15-fix", { id: 4, repo: "omnislash", ticket_ref: "APP-15" }),
         ],
         agents: [{ id: "app-12", worktree: old }],
@@ -664,7 +664,7 @@ describe("sweepWorktrees on real repos", () => {
     git(main, "commit", "-q", "--allow-empty", "-m", "low");
     git(main, "checkout", "-q", "-b", "top");
     git(main, "commit", "-q", "--allow-empty", "-m", "top");
-    // Stops at once, with low and top both still to be moved.
+
     expect(() => git(main, "-c", "sequence.editor=sed -i.bak 1ibreak", "rebase", "-q", "-i", "--update-refs", "--exec", "false", "--no-ff", "main")).not.toThrow();
     expect(git(main, "branch", "--show-current").trim()).toBe("");
     const away = worktree(main, "bisected", join(home, "away"));
@@ -729,7 +729,7 @@ describe("sweepWorktrees on real repos", () => {
       const r = await sweep([source({ leases: [{ resource: `worktree:${key}`, holder: "x", expired: false }] }, { checkouts: async () => named })]);
       expect([key, r.removed, r.kept.map((k) => k.rule).sort()]).toEqual([key, [], ["lease", "main"]]);
     }
-    // A launch adopts the branch's worktree wherever it already is.
+
     const adopted = [worktree(main, "c", join(home, "wt", "foo")), worktree(main, "feat/x", join(home, "wt", "bar"))];
     const leases = ["fixture.c", "fixture.feat/x", "fixture.b"].map((k) => ({ resource: `worktree:${k}`, holder: "x", expired: false }));
     expect((await sweep([source({ leases })])).removed).toEqual([]);
@@ -878,7 +878,7 @@ describe("no answer means no delete", () => {
       let reads = 0;
       const table: ProcessTable = [];
       const restore = __setSweepProcesses(async () => {
-        // The plan's read of the facts ends here: what changes now is seen only by the read before the delete.
+
         if (++reads === 1) {
           if (kind === "row") s.now = { ...s.now, spinoffs: [liveRow("a")] };
           if (kind === "lease") s.now = { ...s.now, leases: [{ resource: `worktree:${a}`, holder: "x", expired: false }] };
@@ -929,7 +929,7 @@ describe("no answer means no delete", () => {
         const page = await t3.seam.list(o);
         return { ...page, threads: page.threads.map((t) => ({ ...t, updatedAt })) };
       };
-      // The plan reads a settled thread's header last: what changes now is seen only by the read before the delete.
+
       const read: typeof t3.seam.read = async (id, o) => {
         if (kind.endsWith("read its header")) t3.threads[0]!.settled = false;
         const planned = structuredClone(await t3.seam.read(id, o));
@@ -972,7 +972,7 @@ describe("no answer means no delete", () => {
     for (const n of ["a", "b", "c"]) worktree(main, n);
     const s = source();
     let reads = 0;
-    // Two reads for the plan, two per delete.
+
     s.live = async () => {
       if (++reads > 4) throw new Error("the store went away");
       return s.now;

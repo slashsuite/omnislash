@@ -1,5 +1,5 @@
-// A team's spinoff rows, read from the store: shared by `ob role tick`'s findings and the scheduled jobs that fire only
-// while a build is in flight.
+
+
 import type { Store } from "./db/store.ts";
 import { listProjects } from "./project.ts";
 import { settingFor } from "./settings.ts";

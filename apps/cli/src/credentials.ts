@@ -23,34 +23,34 @@ import { accountOfSecret, googleSecretName, listGoogleAccounts, PERSONAL_ACCOUNT
 import { bridgeConfig, bridgeStatus, bridgeStatusHeadline, type BridgeDeps } from "../../../platform/cli-whatsapp/src/whatsapp/bridge.ts";
 import { readBridgeToken } from "../../../platform/cli-whatsapp/src/whatsapp/send.ts";
 
-// -----------------------------------------------------------------------------
-// The credential inventory (ob 219).
-//
-// Four credential failures surfaced in two days: gmail's token gone (152), slack's token never stored
-// (208), the router password absent (209), and github only ever living in the Mac's Keychain rather
-// than the store (185's audit). Every one was invisible until somebody read a log, and THREE of the
-// four were credentials the encrypted store does not hold, which is why this module is an inventory of
-// what ob DEPENDS ON rather than a listing of `ob secret list`.
-//
-// 208 then answered its own case differently, and the answer is a rule for this list: the fix was not
-// to obtain the Slack token, it was to retire the job that wanted one, so `slack` is NOT in the
-// inventory any more. 425 applied the same rule to `router-password` and `claude`: the weekly net pull
-// already skips the router, and the API host has no `claude` CLI, so both sat permanently FAILED and
-// taught the reader to ignore the inventory. `ob net pull --router` stays; it is not this list. A
-// credential nothing depends on would sit here permanently absent, and an inventory
-// that shows a missing credential nobody should ever create teaches the reader to ignore it.
-//
-// Each credential answers three questions: is it there, is it valid, and how do I refresh it. Presence
-// is free and always reads. Validity costs a provider call, so it happens ONLY when a person asks for
-// it (a click, or `ob creds check`), never on a page load and never on a timer; the verdict is recorded
-// in `credential_check` so the page can say "checked 3 minutes ago" without calling again. Refresh is
-// deliberately not one action: a static token is a paste, google is an OAuth loopback round trip,
-// and the page says which.
-//
-// A VALUE never leaves this module. Presence reads existence and size, never content; a check holds a
-// token only long enough to send it, and every detail string it produces is passed through
-// `redactDetail` with that token so a provider that echoes a credential back cannot put it on a page.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Where the credential actually lives, which is the thing that decides how it is refreshed. */
 type CredentialHome = "store" | "keychain" | "file" | "external";
@@ -141,8 +141,8 @@ export const CREDENTIALS: CredentialSpec[] = [
     label: "WhatsApp session (linked device)",
     home: "file",
     refresh: "qr",
-    // A real command, because this field is rendered as one: the pairing window only opens when the
-    // bridge starts, so restarting it is the actionable half and the scan happens on the Tokens page.
+
+
     command: "ob whatsapp bridge start  # then scan the QR on the dashboard Tokens page",
     purpose:
       "The whatsmeow pairing in the bridge's store. Everything WhatsApp depends on it: ingest, the feed, the drafts, the family update. It drops roughly every 20 days and re-pairing is a QR scan (274).",
@@ -191,7 +191,7 @@ function isPasteRefreshable(spec: CredentialSpec): boolean {
 const KEYCHAIN_SERVICE = "omnislash-master-key";
 const KEYCHAIN_ACCOUNT = "omnislash";
 
-// --- probes (the seam every non-store presence read goes through) -------------
+
 
 interface FileState {
   exists: boolean;
@@ -241,7 +241,7 @@ const realProbes: Probes = {
   },
 };
 
-// --- presence ----------------------------------------------------------------
+
 
 export interface CredentialCheckRow {
   name: string;
@@ -368,7 +368,7 @@ export async function credentialInventory(
   return out;
 }
 
-// --- recorded verdicts -------------------------------------------------------
+
 
 /**
  * How much of a check detail is kept. A reason to act, not a response body.
@@ -388,9 +388,9 @@ export async function recordCredentialCheck(
   at: string = nowIso(),
 ): Promise<CredentialCheckRow> {
   const detail = result.detail.trim().slice(0, DETAIL_MAX) || null;
-  // `ok` is a plain `integer` column on both sides of the port, not a drizzle `{ mode: "boolean" }` one,
-  // so the 0/1 written here is the literal stored value. It is read back through `readBool` rather than
-  // `=== 1`, because that is the comparison that survives the driver handing an integer back as a string.
+
+
+
   await store.q
     .insert(store.t.credentialCheck)
     .values({ name, checked_at: at, ok: result.ok ? 1 : 0, detail })
@@ -457,7 +457,7 @@ export async function lastCredentialCheck(
   return { name: row.name, checked_at: row.checked_at, ok: readBool(row.ok), detail: row.detail };
 }
 
-// --- live checks -------------------------------------------------------------
+
 
 interface CheckResult {
   ok: boolean;
@@ -554,14 +554,14 @@ async function checkGoogleToken(store: Store, secretName: string, { http, master
     } catch (err) {
       return { ok: false, detail: `the stored token is unusable: ${(err as Error).message}` };
     }
-    // A grant Google already refused is dead until a re-auth: no tokeninfo, no refresh POST.
+
     if (token.refresh_invalid_at) return { ok: false, detail: googleInvalidGrantDetail(secretName) };
     const at = now ? Date.parse(now) : Date.now();
     const expiry = token.expiry ? Date.parse(token.expiry) : token.expiry_ms ?? null;
     const values = [token.access_token, token.refresh_token, token.client_secret];
-    // An unexpired access token answers the question outright, and tokeninfo neither mutates nor costs
-    // quota. An expired one does not mean broken: the connectors refresh, so the real question becomes
-    // whether the refresh token still works, which the refresh grant answers without persisting anything.
+
+
+
     if (token.access_token && (expiry === null || expiry > at)) {
       const res = await http(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token.access_token)}`);
       if (STATUS_OK(res.status)) {
@@ -656,8 +656,8 @@ const CHECKERS: Record<string, Checker> = {
   async "opencode-zen"(store, { http, masterKey }) {
     const token = await storedValue(store, "opencode-zen", masterKey);
     if (!token) return { ok: false, detail: "not in the store" };
-    // Zen has no balance or usage endpoint (probed 2026-10-27: /balance /usage /billing /credits /me all
-    // 404), so this proves the KEY and nothing about the credit left. Listing models is free.
+
+
     const res = await http(`${OPENCODE_ZEN_BASE}/models`, { headers: { authorization: `Bearer ${token}` } });
     if (!STATUS_OK(res.status)) return { ok: false, detail: await opencodeRejection("OpenCode Zen", res, token) };
     return { ok: true, detail: redactDetail("OpenCode Zen accepted the key; it exposes no balance endpoint, so the credit left is not checked", [token]) };
@@ -668,8 +668,8 @@ const CHECKERS: Record<string, Checker> = {
     if (!presence.present) return { ok: false, detail: presence.detail };
     const stored = await listSecrets(store);
     if (stored.length === 0) return { ok: true, detail: `${presence.detail}, with no stored secret to decrypt as proof` };
-    // The only honest test of a master key is whether it still opens the store, so decrypt one secret
-    // and throw the plaintext away without looking at it.
+
+
     try {
       const value = await getSecret(store, stored[0]!.name, masterKey.get());
       if (value === null) return { ok: false, detail: `${stored[0]!.name} is in the store but read back as nothing` };
@@ -680,10 +680,10 @@ const CHECKERS: Record<string, Checker> = {
   },
 
   async whatsapp(store, { http, bridgeDeps }) {
-    // The same read `ob whatsapp bridge status` prints, verdict and all, rather than a second opinion on
-    // the same signals: the bridge exposes no login-state endpoint, so the honest answer is assembled from
-    // its log, its health probe and its stores, and that assembly already exists. Loopback only — the one
-    // "check" on this page that does not leave the machine.
+
+
+
+
     const cfg = await bridgeConfig(store);
     const status = await bridgeStatus(cfg, {
       readToken: () => softBridgeToken(store),
@@ -691,10 +691,10 @@ const CHECKERS: Record<string, Checker> = {
       fetch: bridgeDeps.fetch ?? http,
     });
     const headline = bridgeStatusHeadline(status);
-    // `health` is taken as given rather than re-derived with a stricter rule of this module's own: it
-    // already refuses to call a connected websocket an authenticated session (#119), and it already keeps
-    // "unknown" separate from both. A local rule that demanded whatsmeow's logged-in line would fail every
-    // bridge whose log had rotated past it, and a failed check raises an alert (rule 11).
+
+
+
+
     const ok = status.health === "healthy";
     const remedy = status.remedy ? ` — ${status.remedy}` : "";
     return { ok, detail: ok ? headline : `${headline}${remedy}` };
@@ -731,7 +731,7 @@ export async function runCredentialCheck(
   return recordCredentialCheck(store, spec.name, result, deps.now ?? nowIso());
 }
 
-// --- the write path ----------------------------------------------------------
+
 
 export interface RequestOrigin {
   /** "https:" or "http:", the protocol of the connection the request actually arrived on. */
@@ -800,7 +800,7 @@ export async function storeCredential(
   }
   const trimmed = value.trim();
   if (!trimmed) throw new AppError(`no value given for \`${spec.name}\``);
-  // setSecret is the same write `ob secret set` uses; the value goes straight into AES-256-GCM.
+
   await setSecret(store, spec.name, trimmed, (opts.masterKey ?? (await masterKeyForWrite(store))).get());
   await clearCredentialCheck(store, spec.name);
   return {

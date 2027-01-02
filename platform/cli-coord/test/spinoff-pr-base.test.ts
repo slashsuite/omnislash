@@ -1,6 +1,6 @@
-// A branch whose PR targets a base ahead of main (a `dev` branch) is measured against that base, not main: the
-// commit-message guard and the changed-file comparison read only the PR's own commits. Real git repos with an
-// origin; gh is faked behind the shell seam, every other command runs for real.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -84,7 +84,7 @@ function seed(opts: { pushDev?: boolean; ownMsg?: string } = {}): string {
   return dir;
 }
 
-// Local main is level with origin/main here, so mainRefFor answers the local `main`.
+
 const rowFor = (dir: string) => ({ repo: "igrow-app", branch: "feat", worktree: dir, ticket_ref: "APP-12" });
 
 describe("the PR base, not main", () => {

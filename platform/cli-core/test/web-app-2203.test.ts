@@ -7,9 +7,9 @@ import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import type { Ctx } from "../../../apps/cli/src/ctx.ts";
 import { cmdWeb, type WebDeps } from "../../../apps/cli/src/commands/web.ts";
 
-// OB-2199 step 1: `ob web --app <name> --port <n>`. A named app is served from apps/<name> on its own port.
-// OS-214: bare `ob web` serves apps/ob-dashboard, and no standalone :5051 realtime listener exists any more.
-// Fake spawn, as in the 2160 tests: no port is bound and nothing is built.
+
+
+
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -77,8 +77,8 @@ describe("bare ob web serves the OB dashboard (OS-214)", () => {
     const { deps, spawned } = fakeDeps({ appsDir: root });
     const out = await capture(() => cmdWeb(ctxFor({}), deps));
     expect(out).toContain("http://127.0.0.1:5050");
-    // The output names the temp apps/ directory, whose path may hold 5051 (a TMPDIR or a random suffix),
-    // so it is taken out first: only a served port or URL may fail this.
+
+
     const shown = out.replaceAll(root, "<apps>").replaceAll(tmpdir(), "<tmp>");
     expect(shown).not.toContain("5051");
     expect(out).not.toContain("realtime:");
@@ -177,7 +177,7 @@ describe("ob web --app and --port refusals (OB-2199 step 1)", () => {
       ctxFor({ app: "ob-dashboard", port: "5199", "tls-cert": join(root, "missing.pem"), "tls-key": join(root, "missing.key") }),
       deps,
     ).catch((e: unknown) => e);
-    // The refusal is the certificate's own (it names the missing path), not some other throw.
+
     expect((err as Error).message).toContain("missing.pem");
     expect(spawned).toEqual([]);
   });

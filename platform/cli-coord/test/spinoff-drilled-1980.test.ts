@@ -1,6 +1,6 @@
-// OB-1980: `ob spinoff <ref>` / `ob spinoff queue <ref>` refuse a new dispatch whose ticket has no `## Drilled`
-// content, as they do for a missing `## Done when`. In-process against a fresh SQLite database and a fake T3:
-// no network, no live store. The API path is covered in platform/cli-core/test/decisions-1515.test.ts.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

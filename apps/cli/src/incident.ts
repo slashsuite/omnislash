@@ -96,7 +96,7 @@ export async function renderIncidentMailFor(store: Store, ref: string, linkBase:
 export async function unroutedIncidents(store: Store, now: string, minutes: number) {
   const { incident: i, mailOutbox: m } = store.t;
   const cutoff = new Date(Date.parse(now) - minutes * 60_000).toISOString();
-  // The left join retains a single null row for a receipt with no recipients.
+
   return await store.q.select({ ref: i.ref, unsent: count(m.id) }).from(i)
     .leftJoin(m, and(eq(m.ref, i.ref), eq(m.kind, "incident_raised")))
     .where(and(lt(i.received_at, cutoff), isNull(m.sent_at))).groupBy(i.ref).orderBy(i.ref);

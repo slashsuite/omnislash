@@ -3,11 +3,11 @@ import type { Store } from "./db/store.ts";
 import { defaultMasterKey, getSecret } from "./secrets.ts";
 import { settingFor } from "./settings.ts";
 
-// -----------------------------------------------------------------------------
-// The one phone push `ob` sends on its own (1655): the 08:00 alert digest to the owner's phone through Home
-// Assistant. Everything else that reaches the owner is a ticket or a line they read. This is the single place that
-// speaks to `notify.*`, so the token handling and the "never print it" rule live in one function.
-// -----------------------------------------------------------------------------
+
+
+
+
+
 
 export interface NotifyDeps {
   /** Tests inject; production omits (global fetch). Nothing in a test ever reaches Home Assistant. */
@@ -37,7 +37,7 @@ export async function haCall(
       ...(init.body === undefined ? {} : { body: init.body }),
     });
   } catch (err) {
-    // A thrown fetch's message can carry the URL, never a header; the URL holds no secret.
+
     throw new AppError(`Home Assistant at ${host} could not be reached: ${(err as Error).message}`);
   }
   if (res.status < 200 || res.status >= 300) throw new AppError(`Home Assistant at ${host} answered HTTP ${res.status} to ${what}`);
@@ -54,7 +54,7 @@ export async function sendHaNotify(
   message: { title: string; body: string },
   deps: NotifyDeps = {},
 ): Promise<void> {
-  // The HA notify service the digest goes to, `notify.<ha_notify_service>` (a phone's `mobile_app_<device>`).
+
   const service = await settingFor(store, "ha_notify_service");
   if (!service) throw new AppError("cannot notify: set ha_host and ha_notify_service (ob config set)");
   try {

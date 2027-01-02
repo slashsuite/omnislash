@@ -1,5 +1,5 @@
-// OB-1695 — a drain launched a builder on a stale row (OB-1623 row 1017) whose ticket was already done and
-// whose commit was already on main. A pending row for finished work is left queued, with the way out named.
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { createItem, setStatus } from "../../../apps/cli/src/items.ts";

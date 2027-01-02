@@ -1,5 +1,5 @@
-// https://www.gov.za/about-sa/public-holidays (including the Monday after any Sunday holiday)
-// Election day: https://www.gov.za/documents/notices/public-holidays-act-declaration-fourth-day-november-2026-public-holiday
+
+
 const tables = {
   2026: [
     "01-01", "03-21", "04-03", "04-06", "04-27", "05-01", "06-16", "08-09",

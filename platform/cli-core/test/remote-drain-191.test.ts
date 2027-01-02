@@ -30,14 +30,14 @@ import {
   type SpinoffRow,
 } from "../../cli-coord/src/commands/spinoff.ts";
 
-// ob 191: `spinoff drain` as a SPLIT command. 189 refused it, because its database half was a per-row
-// claim/lease/launch/stamp pass in one sweep; here that sweep is separated into a CLAIM and a STAMP that
-// each cross the wire, with the launch itself staying on the machine that has the tabs.
-//
-// Nothing in this file shells out to ssh, spawns a real agent or touches the network: the spawn is
-// seamed, and every remote interaction goes through 183's injected RemoteExec. The "server" is a second
-// real database in a temp dir, and the step sub-invocations are applied to it by the same functions the
-// CLI handlers call.
+
+
+
+
+
+
+
+
 
 interface StepServer extends RemoteExec {
   calls: string[][];
@@ -130,7 +130,7 @@ function stepServer(serverDbPath: string): StepServer {
 let schemaCache: string | null = null;
 function primeSchemaCache(dbPath: string): void {
   if (schemaCache === null) {
-    // expectedFingerprint migrates its own scratch database; the primer path only says where the cache goes.
+
     const primer = join(mkdtempSync(join(tmpdir(), "ob-191-primer-")), "omnislash.sqlite");
     expectedFingerprint(primer);
     schemaCache = readFileSync(schemaCachePath(primer), "utf8");
@@ -234,7 +234,7 @@ describe("drain as a split command: the round trip (191)", () => {
     const dbPath = await client("ob@server", server);
 
     const res = await withLaunchSeams(async (spawned, events) => {
-      server.events = events; // one shared timeline, so the ORDER is what is asserted
+      server.events = events;
       const r = await runCliWith(dbPath, ["spinoff", "drain", "--all", "--json"], server);
       return { ...r, spawned };
     });
@@ -242,20 +242,20 @@ describe("drain as a split command: the round trip (191)", () => {
 
     expect(res.code).toBe(0);
     expect(server.events).toEqual(["claim", "launch", "stamp"]);
-    // the local half really happened HERE
+
     expect(res.spawned).toHaveLength(1);
-    // and the row moved on the SERVER, not on this machine
+
     const landed = syncAwait(listSpinoffs(server.db, "launched"));
     expect(landed.map((s) => s.ticket_ref)).toEqual([row.ticket_ref]);
-    expect(landed[0]!.t3_thread_id).toBe("t3-1"); // the T3 thread id, stamped on the SERVER in the same pass (1589)
+    expect(landed[0]!.t3_thread_id).toBe("t3-1");
     expect(landed[0]!.launcher).toBe("t3");
-    // 1189: the launcher registers the row but claims NO workflow word (the spinoff row says a launch is
-    // in flight); `?.status` is null only if the row exists, so this asserts both.
+
+
     expect(syncAwait(getAgent(server.db, row.branch))?.status).toBeNull();
     const clientDb = openDb(dbPath);
     expect(syncAwait(listSpinoffs(clientDb, "launched"))).toEqual([]);
     clientDb.close();
-    // the claim is answered, so nothing waits on its TTL
+
     expect(syncAwait(recordedHold(server.db, spinoffClaimKey(row.id)))).toBeNull();
   });
 
@@ -287,13 +287,13 @@ describe("the claim is atomic (191)", () => {
     rmSync(worktree, { recursive: true, force: true });
     expect(first.claimed?.id).toBe(row.id);
     expect(second.claimed).toBeNull();
-    expect(second.error).toBeNull(); // losing the race is not a failure, it is somebody else's launch
+    expect(second.error).toBeNull();
   });
 
   test("the property directly: the claim is ONE conditional statement, not a read then a write", async () => {
-    // Two SEPARATE connections to the same file, which is what two machines draining at once actually
-    // are. If the claim read the row and then wrote it, an interleaved pair would both see `pending`;
-    // because it is a single conditional UPDATE, the second one matches no row and returns nothing.
+
+
+
     const path = freshDbPath();
     const seed = openDb(path);
     const { row, worktree } = queueRow(seed);
@@ -328,9 +328,9 @@ describe("a crash between claim and stamp is recoverable (191)", () => {
   test("the row goes back to pending once the claim lapses, and a later drain launches it", async () => {
     const db = freshDb();
     const { row, worktree } = queueRow(db);
-    syncAwait(claimSpinoffRow(db, row.id)); // ... and the machine never comes back
+    syncAwait(claimSpinoffRow(db, row.id));
 
-    expect(syncAwait(reclaimSpinoffs(db))).toEqual([]); // still inside its TTL: nothing is taken from a live drain
+    expect(syncAwait(reclaimSpinoffs(db))).toEqual([]);
     expireClaim(db, row.id);
     const recovered = syncAwait(reclaimSpinoffs(db));
     expect(recovered).toEqual([{ id: row.id, ticket: row.ticket_ref, status: "pending", attempts: 1 }]);
@@ -367,7 +367,7 @@ describe("a crash between claim and stamp is recoverable (191)", () => {
     const r = await withLaunchSeams(async () => syncAwait(drainSpinoffs(db)));
     rmSync(worktree, { recursive: true, force: true });
     expect(r.reclaimed.map((e) => e.ticket)).toEqual([row.ticket_ref]);
-    expect(r.launched).toEqual([row.ticket_ref]); // reclaimed and relaunched in the same pass, locally
+    expect(r.launched).toEqual([row.ticket_ref]);
   });
 });
 
@@ -392,7 +392,7 @@ describe("partial failure: launched here, unrecorded there (191)", () => {
     expect(said).toContain("the server said no");
     expect(said).toContain(`ob spinoff stamp --id ${row.id} --outcome launched`);
     expect(said).toContain("ob spinoff reclaim");
-    // the row is left CLAIMED on the server, which is exactly what reclaim recovers
+
     expect(syncAwait(listSpinoffs(server.db, "launching")).map((s) => s.id)).toEqual([row.id]);
     expect(syncAwait(recordedHold(server.db, spinoffClaimKey(row.id)))?.expired).toBe(false);
   });
@@ -413,14 +413,14 @@ describe("partial failure: launched here, unrecorded there (191)", () => {
 
     expect(res.code).toBe(1);
     expect(res.err).toContain("the drain stopped");
-    expect(res.spawned).toEqual([]); // nothing launched
+    expect(res.spawned).toEqual([]);
     expect(syncAwait(listSpinoffs(server.db, "pending"))).toHaveLength(1);
   });
 
   test("a launcher that throws is stamped failed, with what the local half had resolved", async () => {
     const serverPath = serverDbPath();
     const server = stepServer(serverPath);
-    const { row } = queueRow(server.db); // its worktree dir is removed below, so ensureWorktree fails
+    const { row } = queueRow(server.db);
     const worktree = syncAwait(listSpinoffs(server.db, "pending"))[0]!.worktree;
     rmSync(worktree, { recursive: true, force: true });
     const dbPath = await client("ob@server", server);
@@ -430,8 +430,8 @@ describe("partial failure: launched here, unrecorded there (191)", () => {
       return await runCliWith(dbPath, ["spinoff", "drain", "--all", "--json"], server);
     });
 
-    expect(res.code).toBe(0); // the row failed; the drain itself did what it was asked
-    expect(server.events).toEqual(["claim", "stamp"]); // no launch between them
+    expect(res.code).toBe(0);
+    expect(server.events).toEqual(["claim", "stamp"]);
     const failed = syncAwait(listSpinoffs(server.db, "failed"));
     expect(failed.map((s) => s.id)).toEqual([row.id]);
     expect(failed[0]!.error).toContain("worktree create failed");
@@ -441,8 +441,8 @@ describe("partial failure: launched here, unrecorded there (191)", () => {
     const serverPath = serverDbPath();
     const server = stepServer(serverPath);
     const { row, worktree } = queueRow(server.db);
-    // taken AFTER the replica snapshot, so the client's pre-check cannot see it: the authoritative check
-    // is the one on the server, which is the point of doing it inside the claim.
+
+
     const dbPath = await client("ob@server", server);
     syncAwait(acquireLeases(server.db, [ticketLeaseKey(row.ticket_ref)], "architect-other", 1800));
 
@@ -467,8 +467,8 @@ describe("cleanup is a split command with a local checkout by definition (191)",
     const { row, worktree } = queueRow(server.db);
     syncAwait(claimSpinoffRow(server.db, row.id));
     syncAwait(stampSpinoff(server.db, { id: row.id, outcome: "launched", worktree, launcher: "headless" }));
-    syncAwait(releaseLeasesByHolder(server.db, row.branch)); // the agent has finished; its registry row is the residue cleanup clears
-    server.db.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(row.id); // OB-2159: a live row is never swept
+    syncAwait(releaseLeasesByHolder(server.db, row.branch));
+    server.db.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(row.id);
     const dbPath = await client("ob@server", server);
 
     const gitCalls: string[][] = [];
@@ -487,10 +487,10 @@ describe("cleanup is a split command with a local checkout by definition (191)",
     }
 
     expect(res.code).toBe(0);
-    // the git half ran against the repo named HERE, and was never dispatched
+
     expect(gitCalls.some((c) => c[0] === "git" && c[3] === "branch" && c.includes(row.branch))).toBe(true);
     expect(server.calls.filter((c) => c[0] === "spinoff" && c[1] === "cleanup")).toEqual([]);
-    // the database half is one `agent done` on the server
+
     expect(server.events).toContain("agent done");
     expect(syncAwait(getAgent(server.db, row.branch))).toBeNull();
   });
@@ -502,8 +502,8 @@ describe("cleanup is a split command with a local checkout by definition (191)",
     const { row, worktree } = queueRow(server.db);
     syncAwait(claimSpinoffRow(server.db, row.id));
     syncAwait(stampSpinoff(server.db, { id: row.id, outcome: "launched", worktree, launcher: "headless" }));
-    syncAwait(releaseLeasesByHolder(server.db, row.branch)); // the agent has finished; its registry row is the residue cleanup clears
-    server.db.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(row.id); // OB-2159: a live row is never swept
+    syncAwait(releaseLeasesByHolder(server.db, row.branch));
+    server.db.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(row.id);
     const dbPath = await client("ob@server", server);
     server.failStamp = true;
 
@@ -548,11 +548,11 @@ describe("INERT: with no remote_host nothing changed (191)", () => {
     expect(report.remote_error).toBeNull();
     const after = openDb(dbPath);
     expect(syncAwait(listSpinoffs(after, "launched")).map((s) => s.ticket_ref)).toEqual([row.ticket_ref]);
-    // 1189: the launcher registers the row but claims NO workflow word.
+
     expect(syncAwait(getAgent(after, row.branch))?.status).toBeNull();
     after.close();
-    // no replica, no staleness notice, no network: the pre-cutover path is untouched. stdout carries only
-    // the `--json` report this test just parsed.
+
+
     expect(res.err).not.toContain("replica");
     expect(res.err).not.toContain("stale");
   });
@@ -619,7 +619,7 @@ describe("the claim's bookkeeping (191)", () => {
     syncAwait(stampSpinoff(db, { id: row.id, outcome: "launched", worktree, launcher: "headless" }));
     rmSync(worktree, { recursive: true, force: true });
     expect(syncAwait(recordedHold(db, spinoffClaimKey(row.id)))).toBeNull();
-    expect(syncAwait(recordedHold(db, ticketLeaseKey(row.ticket_ref)!))?.holder).toBe(row.branch); // the agent holds it now
+    expect(syncAwait(recordedHold(db, ticketLeaseKey(row.ticket_ref)!))?.holder).toBe(row.branch);
   });
 
   test("the stamp records the launch time and the attempt, exactly as the one-pass sweep did", async () => {

@@ -1,13 +1,13 @@
-// ob 352 -- the worklist and the item query, as ONE core that both the CLI and the API call.
-//
-// `ob next` and `ob list` are the two reads the whole tracker is judged on, and until now their ordering
-// and filtering lived inside the command handlers, next to the printing. An API that re-implemented
-// either would have produced a worklist that was ALMOST the same as the terminal's -- the same items in a
-// slightly different order, which is precisely the kind of difference nobody notices and everybody acts
-// on. So the ordering moved here, the handlers call it, and there is one answer to "what is next".
-//
-// Pure over a Store: no printing, no flags, no argv. The CLI converts flags into `ItemQuery`; the API
-// validates JSON into the same shape.
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import type { Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
@@ -136,19 +136,19 @@ function sortItems(items: ItemRow[], focusProject: string | null, by: ItemSort, 
 export async function nextWorklist(db: Database | Store, opts: { project?: string | undefined; allowedProjects?: ReadonlySet<string> | undefined } = {}): Promise<NextResult> {
   const focusProject = await getFocusProject(db);
   let projectId: string | undefined;
-  // `!== undefined`, not truthiness: `--project "$SLUG"` with an empty variable must error, not print every project's queue.
+
   if (opts.project !== undefined) {
     const p = await getProject(db, opts.project);
     if (!p) throw new AppError(`no project '${opts.project}' (see: ob project list)`);
     projectId = p.id;
   }
   let items = (await queryItems(db, { open: true, projectId })).filter((i) => !NOT_WORK_TYPES.has(i.type));
-  // OS-134: a paused or archived project's items are not offered; naming the project with --project still shows them.
+
   if (projectId === undefined) {
     const held = new Set((await listProjects(db)).filter(isProjectHeld).map((p) => p.id));
     if (held.size > 0) items = items.filter((i) => i.project_id === null || !held.has(i.project_id));
   }
-  // OS-178: a scoped API token sees only its projects, its triage count included.
+
   const allowed = opts.allowedProjects;
   if (allowed) items = items.filter((i) => i.project_id !== null && allowed.has(i.project_id));
   const raises = await dependencyRaises(db, focusProject, opts.allowedProjects);
@@ -165,9 +165,9 @@ export async function listWorklist(db: Database | Store, query: ItemQuery, opts:
   let projectId: string | undefined;
   if (query.project) {
     const p = await getProject(db, query.project);
-    // An unknown name is passed THROUGH rather than rejected: `ob list --project foo` has always matched
-    // a raw project_id, and a filter that silently matched everything would be worse than one that
-    // matches nothing.
+
+
+
     projectId = p ? p.id : query.project;
   }
   let items = await queryItems(db, {

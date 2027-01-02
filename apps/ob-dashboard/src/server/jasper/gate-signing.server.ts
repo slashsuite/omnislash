@@ -29,8 +29,8 @@ const failed = "Signing is not available because the signing key could not be re
 const denied = "You cannot sign this part.";
 const unknown = "Could not confirm the signature. Reload the gate before trying again.";
 
-// PostgreSQL text cannot decode an escaped NUL or a lone surrogate. Match these
-// escapes and surrogate pairs, leaving escaped backslashes intact.
+
+
 const postgresUnicodeEscapes = String.raw`(?<!\\)((?:\\\\)*)\\u(?:0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
 
 async function readKey(store: Store, load: typeof loadSigningKey) {
@@ -49,8 +49,8 @@ async function soloHistory(s: Store, proof: NonNullable<Awaited<ReturnType<typeo
   const events = await s.q.query.event.findMany({
     columns: { payload: true },
     where: (e, { and, eq, gte }) => {
-      // Guard parsing in the expression itself. The last target wins, as in JSON.parse.
-      // A replacement longer than the target can never make a different target match.
+
+
       const replacement = String.raw`\1` + "~".repeat(target.length + 1);
       const journalTarget = s.kind === "postgres"
         ? sql`case when pg_input_is_valid(${e.payload}, 'json') then

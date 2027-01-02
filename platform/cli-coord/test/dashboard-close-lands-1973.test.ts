@@ -1,5 +1,5 @@
-// OB-1973: a ticket closed from the dashboard drawer lands its spinoff rows, like the CLI and API closes.
-// The dashboard's transitionItem body is applyItemTransition(store, data); it runs here on a fresh store.
+
+
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";

@@ -1,8 +1,8 @@
-// Route component tests (happy-dom). Named *.vitest.tsx so the repo-root `bun test` never matches them; `vitest run` includes them (vite.config.ts).
+
 // @vitest-environment happy-dom
-// OS-312: the Schedules page. No job is an empty state; each job is a card with its state, schedule, target, next
-// and last run, a last-status pill and its last error; its runs open under a disclosure; Pause / Resume, Run now and
-// Delete (behind an inline confirm) call the guarded writes, and a refusal shows on the card.
+
+
+
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -238,11 +238,11 @@ describe("the Schedules page (OS-312)", () => {
   it("lays out the run line as Next then Last, and the buttons under the title", () => {
     show(jobs());
     const brief = card("morning-brief");
-    // Each sits in its own span: no separator glued in front of Last.
+
     expect(brief.getByText("Next")).toBeTruthy();
     expect(brief.getByText("Last")).toBeTruthy();
     expect(brief.queryByText(/·\s*Last/)).toBeNull();
-    // The actions follow the title, outside the row that holds the title and its status pill.
+
     const title = brief.getByRole("heading", { name: "morning-brief" });
     const row = brief.getByText("enabled").closest("div")!;
     expect(row.contains(title)).toBe(true);

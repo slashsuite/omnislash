@@ -1,11 +1,11 @@
-// OB-1969: the machine-level models file, `~/.config/ob/models.jsonc`.
-//
-// ONE file says which model runs what, grouped into profiles (one per account), and `ob models use <profile>`
-// switches them all. This module is the loader every reader shares: `ob spinoff --tier`, the skeptical-review
-// legs (a standalone bun script that imports this file by relative path) and `ob models` itself. It imports
-// nothing from the rest of ob, so a script outside the CLI can load it cheaply.
-//
-// The file holds model ids and T3 provider instance ids only. No secret, no credential.
+
+
+
+
+
+
+
+
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -40,9 +40,9 @@ export function isSpinoffTier(s: string): s is SpinoffTier {
   return (SPINOFF_TIERS as readonly string[]).includes(s);
 }
 
-// --- OS-177: complexity -----------------------------------------------------------------------------------
-// The architect scores a dispatch 1 to 10 (1-3 trivial copy, 4-6 straightforward functionality, 7-10 not
-// one-shottable). The score is the routing key; a tier is only the label of the band a score falls in.
+
+
+
 
 export const COMPLEXITY_MIN = 1;
 export const COMPLEXITY_MAX = 10;
@@ -249,9 +249,9 @@ export const DEFAULT_REVIEWER = "claude-haiku-5-5";
 /** The file did not parse or does not make sense. The message names the file and what is wrong. */
 export class ModelsFileError extends Error {}
 
-// --- OS-145: model routes --------------------------------------------------------------------------------
-// The fixed route names, effort levels and one route's spec live here (not in model-routes.ts) because this
-// file parses a local file's `routes` and must stay free of every other ob import.
+
+
+
 
 /** Every route with a fixed name. `job.<name>` routes are open-ended (see `isRouteName`). */
 export const FIXED_ROUTES = [
@@ -455,7 +455,7 @@ export function parseModelsFile(text: string, path: string): ModelsFile {
       for (const [raw, spec] of Object.entries(p.routes)) {
         const route = canonicalRoute(raw);
         if (!isRouteName(route)) throw new ModelsFileError(`${path}: profile '${name}'.routes: ${routeNameRejection(raw)}`);
-        // The new name beats its old alias when a profile names both.
+
         if (route !== raw && Object.hasOwn(p.routes, route)) continue;
         profile.routes[route] = checkRouteSpec(`${path}: profile '${name}'.routes.${raw}`, spec);
       }

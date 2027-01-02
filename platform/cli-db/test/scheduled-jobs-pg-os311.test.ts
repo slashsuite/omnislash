@@ -1,5 +1,5 @@
-// OS-311 on Postgres: concurrent due evaluation claims each due job once, the race separate machines' `ob role tick`
-// passes run against the one store. Real local cluster over a unix socket (the ob 325 harness), no network.
+
+
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
@@ -31,7 +31,7 @@ test(
       expect((await listScheduledJobRuns(store, "pg-ping")).runs).toMatchObject([{ status: "running" }]);
       expect((await getScheduledJob(store, "pg-sweep"))!.next_run_at).toBe("2026-11-28T10:15:00.000Z");
 
-      // Two finishes of one run race: one records it, the other is refused.
+
       const fin = await Promise.allSettled([
         finishScheduledJobRun(store, claims[0]!.run_id, { status: "succeeded", exit_code: 0, output_tail: "ok\n" }),
         finishScheduledJobRun(store, claims[0]!.run_id, { status: "failed", exit_code: 1, output_tail: "" }),

@@ -1,5 +1,5 @@
-// The ob API over a REAL Postgres store with an admin token and a set of scoped tokens, for the tests of what
-// a team server serves and who a write is recorded as. The same harness shape api-scoped-token-179 uses.
+
+
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";

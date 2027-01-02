@@ -1,6 +1,6 @@
-// OB-2103: a project's release stage, the one place architects and builders read what kind of break a
-// change may make. The rule each stage sets is `skills/ob-architect/SKILL.md` ("Every project has a stage");
-// the one-line rules below are what `ob project rules` and every spinoff launch prompt carry.
+
+
+
 
 const PROJECT_STAGES = ["alpha", "beta", "rc", "stable", "legacy"] as const;
 export type ProjectStage = (typeof PROJECT_STAGES)[number];

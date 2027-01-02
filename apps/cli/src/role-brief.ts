@@ -1,9 +1,9 @@
-// `ob role brief <team> <role>`: what a fresh role run needs, computed from what ob already holds, plus the one note
-// the last run left (`ob role note`, stored on its `role_run` row; see role-run.ts).
-//
-// Three halves, so the API client and the store answer the same brief. `roleBriefStoreFacts` reads the store (served
-// over the API: team, projects, rows, inbox, asks, the queue, the note). Pacing and the gate facts are read on the
-// calling machine, since the T3 cache and the worktrees are local. `renderRoleBrief` is pure.
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { eq, like, or } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
@@ -221,7 +221,7 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
   }
   const focus = await getFocusProject(s);
   const items: ItemRow[] = [];
-  // OS-134: a paused or archived project offers no next items.
+
   const heldIds = new Set(allProjects.filter(isProjectHeld).map((p) => p.id));
   for (const p of members) if (!heldIds.has(p.id)) items.push(...(await queryItems(s, { open: true, projectId: p.id })));
   const raises = await dependencyRaises(s, focus);
@@ -273,7 +273,7 @@ export async function gatherRoleBrief(seams: RoleBriefSeams, team: string, role:
   return { ...store, pacing: seams.pacing(now), gate };
 }
 
-// --- the text ----------------------------------------------------------------------------------------------
+
 
 /** A list capped at `cap`, with one `+N more` line for the rest. Pure. */
 function capped<T>(items: readonly T[], line: (x: T) => string, cap = BRIEF_LIST_CAP, total = items.length): string[] {
@@ -325,12 +325,12 @@ export function renderRoleBrief(f: RoleBriefFacts, fullInbox = false): string {
   );
   section(
     "PRs to gate",
-    // `state` already carries its `State:` label, and a recorded verdict adds a `Gate:` line: keep the first line only.
+
     capped(f.gate, (g) => `${g.ref} ${g.branch}: ${g.missing ? "worktree missing" : (g.state?.split("\n")[0] ?? "no State line")}`),
   );
   section("Unread inbox", fullInbox ? f.inbox.map(m => `#${m.id} from ${m.from_actor} (${m.kind}): ${m.body}`) : capped(f.inbox, (m) => `#${m.id} from ${m.from_actor} (${m.kind}): ${inboxFirstLine(m.body)}`));
   section("Open asks for the owner", capped(f.asks, (a) => `${a.id}: ${a.note?.trim() || "(no note)"}`));
-  // Every open step, uncapped: a step stays listed until the role closes it.
+
   if (f.steps && f.steps.length > 0) section("Planned next steps", f.steps.map(stepLine));
   section("Next three", capped(f.next, (n) => `${n.ref} ${n.priority}: ${n.title}`, BRIEF_NEXT_COUNT, f.next_total));
   section("Skill", [`Load /ob-${f.role}.`]);

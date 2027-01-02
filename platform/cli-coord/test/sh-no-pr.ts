@@ -1,9 +1,9 @@
-// OB-2044: the handoff now reads the branch's open PR (`gh pr list --head <branch> ...`). Tests that fake the
-// `sh` seam to exercise a handoff and are not about CI import `__setSh` from here instead of the source: it
-// answers that one call with "no open PR" (`[]`) and hands every other command to the test's own fake.
-// OS-211: a branch with no open PR hands off only with no commit past main, so the count of `main..<branch>`
-// (the range the guard reads) is answered 0 too. The test's own `rev-list --count <base_sha>..` answer, which
-// the readying note's `commits:` line reads, still comes from its fake.
+
+
+
+
+
+
 import { __setSh as rawSetSh, isBranchName, type Sh } from "../src/commands/spinoff.ts";
 
 const isPrList = (cmd: readonly string[]): boolean => cmd[0] === "gh" && cmd[1] === "pr" && cmd[2] === "list";

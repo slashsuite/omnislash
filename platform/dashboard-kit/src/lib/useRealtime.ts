@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Snapshot } from "./types.ts";
 import { realtimeWsUrl } from "./realtimeUrl.ts";
 
-// Client subscription to the realtime WS sidecar (083). The view renders from its SSR loader
-// snapshot, then live-patches from these pushes. Auto-reconnects. Client-only (guarded by useEffect).
-//
-// `adopt` lets a WRITE path apply the snapshot its own server fn already returned (#120: sending a WhatsApp
-// reply), so the view reflects the write immediately instead of waiting for the next WS push. It is the same
-// state a push writes, so a later push simply supersedes it. Each caller of this hook owns its own
-// subscription + state, so adopting affects only the view that sent.
+
+
+
+
+
+
+
 
 /** Reconnect delay (OB-1944): 1 s, doubling each failed attempt, capped at 30 s. No jitter: one user. */
 function retryDelayMs(attempt: number): number {
@@ -52,14 +52,14 @@ export function useRealtime(): {
       };
       ws.onclose = () => {
         setConnected(false);
-        if (!stopped) retry = setTimeout(connect, retryDelayMs(attempt++)); // reconnect/backfill
+        if (!stopped) retry = setTimeout(connect, retryDelayMs(attempt++));
       };
       ws.onmessage = (e) => {
         try {
           const msg = JSON.parse(e.data as string);
           if (msg.type === "snapshot") setSnap((held) => newerSnapshot(held, msg.data as Snapshot));
         } catch {
-          /* ignore malformed frames */
+
         }
       };
     };

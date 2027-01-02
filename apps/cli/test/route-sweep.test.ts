@@ -1,4 +1,4 @@
-// The route sweep: every GET route asked of a server, sorted into served, gap, refused and fault.
+
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";

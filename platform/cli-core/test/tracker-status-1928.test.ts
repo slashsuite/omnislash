@@ -1,11 +1,11 @@
-// OB-1928: every tracker status write goes through the one transition path.
-//
-// Pinned here: block refuses a done item and a type with no `blocked`; unblock restores the status the
-// item was blocked from; `ob state` and the API `/state` `set` share one move function (block, unblock,
-// reopen with its mirror); every close (local `close` and `state done`, API close, both `triage reject`
-// paths) validates, lands the item's spinoff rows and clears triage; supersede is validated and on the
-// trail; an item born done has closed_at. Each item's trail, replayed from its created status, gives its
-// current status. In-process only: a fresh SQLite file, a fake T3 seam, a stubbed GitHub issue mover.
+
+
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -184,7 +184,7 @@ describe("block and unblock (OB-1928)", () => {
     await unblockItem(db, bare);
     expect((await getItem(db, bare))!.status).toBe("open");
 
-    // A legacy blocked row of a type with no `open` is refused by name, not written outside its vocabulary.
+
     const dec = await createItem(db, { type: "decision", title: "legacy decision" });
     db.query("UPDATE item SET status = 'blocked' WHERE id = ?").run(dec);
     await expect(unblockItem(db, dec)).rejects.toThrow("status 'open' is not valid");
@@ -268,7 +268,7 @@ describe("ob state goes through the one move function (OB-1928)", () => {
     const re = await call(`/items/${id}/state`, { action: "set", status: "open" });
     expect(re.status).toBe(200);
     expect(re.body.status).toBe("open");
-    // No issue link: the mirror ran and reported that there was nothing to move.
+
     expect(re.body.tracker).toMatchObject({ skipped: "no-link", issue_error: null });
     expect(calls).toEqual([]);
     await expectTrailReplays(store, id, "open");
@@ -410,7 +410,7 @@ describe("supersede is validated and on the trail (OB-1928)", () => {
     expect((await decisionsForItem(db, b)).map((d) => `${d.from} -> ${d.to}`)).toEqual(["draft -> accepted"]);
 
     const c = await createItem(db, { type: "decision", title: "C" });
-    await supersede(db, b, c); // b already accepted: only c moves
+    await supersede(db, b, c);
     expect(await decisionsForItem(db, b)).toHaveLength(1);
     expect((await decisionsForItem(db, c)).map((d) => `${d.from} -> ${d.to}`)).toEqual(["draft -> superseded"]);
     for (const id of [a, b, c]) await expectTrailReplays(db, id, "draft");

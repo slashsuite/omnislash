@@ -34,10 +34,10 @@ describe("ob 1532: the migration lock cannot leak across a pool", () => {
 			const pools = [pool(db, 3), pool(db, 3), pool(db, 3)];
 			try {
 				await Promise.all(pools.map((p) => applyPgMigrations(p)));
-				// Every pool still has its connections open, so a leaked lock would still show here.
+
 				await Promise.all(pools.map((p) => p.unsafe("SELECT 1")));
 				expect(await lockHolders(db)).toEqual([]);
-				// And the lock is free to take again at once, from any of them.
+
 				await applyPgMigrations(pools[0]!, { lockTimeoutMs: 1000 });
 				expect(await lockHolders(db)).toEqual([]);
 			} finally {
@@ -54,7 +54,7 @@ describe("ob 1532: the migration lock cannot leak across a pool", () => {
 			const db = await freshPgDatabase({ empty: true });
 			const p = pool(db, 1);
 			try {
-				// 0000 is not applied (most of its objects are missing), so it runs and collides on "agent".
+
 				await p.unsafe(`CREATE TABLE "agent" (x int)`);
 				await expect(applyPgMigrations(p)).rejects.toBeInstanceOf(PgMigrationError);
 				await p.unsafe("SELECT 1");
@@ -101,7 +101,7 @@ describe("ob 1532: the migration lock cannot leak across a pool", () => {
 			const p = pool(db, 2);
 			const a = await p.reserve();
 			const b = await p.reserve();
-			// A "pinned" connection that routes the unlock to a different backend, as an unpinned pool could.
+
 			const pinned: PgSql & { release(): void } = {
 				unsafe: (q) => (q.includes("pg_advisory_unlock") ? b.unsafe(q) : a.unsafe(q)),
 				begin: (fn) => a.begin((tx) => fn(tx as unknown as PgSql)),

@@ -1,30 +1,30 @@
-// OB-2271: `ob tournament`, the record of persona tournaments (rules from OB-2038).
-//
-// A tournament compares candidates (a theme, a ground, a design) for one subject in one repo. A runner (OB-2273, or
-// a repo's own script) holds each match: every reader call is a persona on a model, shown the two sides in one
-// order, scoring each side 1 to 5 per criterion with a reason, and favouring one side. The runner writes the match
-// as a JSON file and `ob tournament record` stores it. ob validates the shape and stores it; it never decides a
-// winner. The file's `winner` is the runner's call, and the choice between the finalists is the owner's `pick`.
-//
-// The match file contract (what `validateMatchFile` accepts):
-//   {
-//     "name": "SF-1",                         unique in the tournament; --replace overwrites it in place
-//     "round": "SF",                          free text (R1, SF, Rev2, Final, Rematch): the runner names its own
-//     "x": "t8", "y": "t5",                   the two candidates
-//     "winner": "t8",                         x or y
-//     "tally": { "t8": 4.5, "t5": 0.5 },      optional, stored as given
-//     "calls": [{
-//       "persona": "thandi", "model": "sonnet", "fallback": false,
-//       "order": 1,                            1 = a was shown first, 2 = b was shown first
-//       "a": "t8", "b": "t5",                  x and y, in either order
-//       "winner": "A",                         optional; A or B, and it must agree with winnerId
-//       "winnerId": "t8",                      a or b
-//       "why": "...", "changes": { "t5": "the change asked" },
-//       "scores": { "<criterion>": { "a": 1..5, "b": 1..5, "why": "<reason>" } }
-//     }]
-//   }
-// Every criterion the tournament declares is scored on every call, and no other. A top-level `scores` (the old
-// per-candidate tally) is refused with a line saying to rename it `tally`, so it is never read as criterion scores.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
@@ -113,7 +113,7 @@ interface MatchInput {
   calls: TournamentCall[];
 }
 
-// --- parsing (pure) -------------------------------------------------------------------------------------------
+
 
 const SLUG = /^[a-z0-9][a-z0-9._-]*$/;
 
@@ -257,7 +257,7 @@ export function finalistsOf(matches: readonly TournamentMatch[]): TournamentFina
   return null;
 }
 
-// --- the store --------------------------------------------------------------------------------------------------
+
 
 type TournamentRow = Omit<Tournament, "criteria" | "status"> & { criteria: string; status: string };
 
@@ -468,7 +468,7 @@ export async function showTournament(s: Store, id: number): Promise<TournamentVi
   };
 }
 
-// --- rendering (pure) -------------------------------------------------------------------------------------------
+
 
 function renderTournamentRow(t: Tournament): string {
   const pick = t.status === "picked" ? `picked ${t.picked}` : "open";

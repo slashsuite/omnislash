@@ -1,20 +1,20 @@
-// OS-222: `ob db clone`, one command that refreshes a personal test copy of the live Postgres database.
-//
-// The work is done by a clone script that runs INSIDE the database container as its OS superuser (restore aside,
-// row-count checks, canary, swap; it only ever reads live). This command does three things around it, all from
-// THIS machine and none of them through the tracker or the API:
-//
-//   1. refuse a target that is live, protected, a template or a reserved name, before anything runs;
-//   2. install the script in the container when it is missing or differs from the copy named in the profile;
-//   3. run it with the target and the role to grant, stream its output, and end with the connection hint.
-//
-// Where the container is and how to reach it is a machine-local profile (JSON), never a hard-coded host:
-// `OB_DB_CLONE_FILE`, else `$XDG_CONFIG_HOME/ob/db-clone.json` (`~/.config/ob/db-clone.json`). `pct` on PATH means
-// this machine is the Proxmox host; otherwise the profile's ssh words reach it. A machine that can reach neither
-// is refused by name: the API host cannot run this for it, because the container is not the API host's.
-//
-// The script contract: it reads OBPG_DB (live), OBPG_DEV_DB (the target) and OBPG_GRANT_ROLE (optional), and
-// exits non-zero on any failed check, leaving the previous copy in place.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";

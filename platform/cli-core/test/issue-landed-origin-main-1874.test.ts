@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landedIn, mainRefFor, readRepoState } from "../../../apps/cli/src/tracker-link.ts";
 
-// ob 1874: `ob issue landed` is the #77 "is it already built?" check. The architect checkout never moves its
-// local `main` (lands push from a land worktree), so it must read origin/main. REAL git, local temp repos
-// only: no network, no live DB.
+
+
+
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -57,7 +57,7 @@ describe("readRepoState measures against origin/main (1874)", () => {
     const { checkout, origin } = fixture(true);
     landOnOrigin(origin!, "feat(ob 1874): the thing");
     git(checkout, "fetch", "-q", "origin");
-    // local main did not move, so reading it literally cannot see the land
+
     expect(git(checkout, "log", "main", "--format=%s")).not.toContain("1874");
 
     const state = await readRepoState(checkout);

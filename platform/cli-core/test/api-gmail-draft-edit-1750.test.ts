@@ -1,6 +1,6 @@
-// OB-1750 -- `ob gmail drafts` / `draft-edit` / `draft-delete` over the API. The client half runs on a stubbed
-// transport (no network); the server half on a real store via the ob 325 harness with a fake Gmail drafts
-// client injected, so nothing real is edited, deleted or sent.
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -151,7 +151,7 @@ describe("`ob gmail draft-delete` over a stub transport (OB-1750)", () => {
   });
 });
 
-// --- server half ---------------------------------------------------------------------------------------
+
 
 const TOKEN_S = "a-test-bearer-token-that-is-long-enough";
 type Call = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }>;
@@ -212,7 +212,7 @@ describe("`ob gmail drafts` marks a trashed draft (OB-1752)", () => {
 });
 
 describe("server /gmail/drafts list, edit and delete (OB-1750)", () => {
-  // One database for the lot: none of these routes touch the store.
+
   test("list, edit in place, refuse an empty edit, refuse an unconfirmed delete, then delete", async () => {
     await withApi(async (call, g) => {
       seed(g, "d1", "One");
@@ -220,8 +220,8 @@ describe("server /gmail/drafts list, edit and delete (OB-1750)", () => {
       const all = await call("GET", "/gmail/drafts");
       expect(all.status).toBe(200);
       expect(all.body.drafts.map((d: any) => d.subject)).toEqual(["Two", "One"]);
-      // OB-1752: a draft discarded in Gmail is only labelled TRASH. drafts.get reads it and a default drafts.list
-      // omits it (the fake does the same), so `ob gmail drafts` once printed [] with it still readable by id.
+
+
       seed(g, "d3", "Discarded in Gmail");
       g.drafts.get("d3")!.message!.labelIds = ["DRAFT", "TRASH"];
       expect((await call("GET", "/gmail/drafts/d3")).body).toMatchObject({ id: "d3", trashed: true });

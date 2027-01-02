@@ -1,15 +1,15 @@
-// OS-171 (spike OS-167 step 4): an item status write is one guarded `UPDATE ... WHERE status = <from>` in the
-// same transaction as its decision row. Pinned on BOTH engines, per door (transitionTo, reopenItem, blockItem,
-// unblockItem):
-//
-//   * the race seam moves the item after the door read `from` and before the write: the move is refused with
-//     `StatusRaced`, the move's own status is never written, and no decision row is left;
-//   * a decision write that throws inside the transaction leaves the status as it was.
-//
-// On Postgres the racer writes through the OUTER store, a second pooled connection, so its move commits and
-// stands, as another process's would. On SQLite `BEGIN IMMEDIATE` already holds the write lock, so no other
-// connection can write in that window; the racer writes through the transaction itself, and the refusal rolls
-// its write back with the rest.
+
+
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,13 +74,13 @@ async function exercise(store: Store): Promise<void> {
     expect((err as StatusRaced).why).toBe("race");
     expect((err as StatusRaced).from).toBe(door.start);
     expect((err as StatusRaced).to).toBe(door.to);
-    // The racer's move stands on Postgres; on SQLite it rolled back with the refused transaction.
+
     expect(await statusOf(store, id), door.name).toBe(store.kind === "postgres" ? door.racedTo : door.start);
     expect((await decisionsForItem(store, id)).length, `${door.name}: no decision row`).toBe(before);
   }
 
-  // A decision write that throws inside the transaction rolls back the status write with it. A BigInt in the
-  // payload is what makes `JSON.stringify` throw inside `recordDecision`, after the guarded UPDATE ran.
+
+
   const unwritable = { extra: { poison: 1n } as Record<string, unknown> };
   const cases: Array<[string, string, (id: string) => Promise<void>]> = [
     ["transitionTo", "open", (id) => transitionTo(store, id, "in_progress", unwritable)],
@@ -99,7 +99,7 @@ async function exercise(store: Store): Promise<void> {
     expect((await decisionsForItem(store, id)).length, name).toBe(0);
   }
 
-  // The unraced path still writes both, in one go (a sanity anchor so the refusals above are not vacuous).
+
   const ok = await createItem(store, { type: "task", title: "not raced" });
   await transitionTo(store, ok, "in_progress");
   expect(await statusOf(store, ok)).toBe("in_progress");

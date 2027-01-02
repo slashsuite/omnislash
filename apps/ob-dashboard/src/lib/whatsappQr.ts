@@ -1,14 +1,14 @@
 import type { QrState } from "../../../../platform/cli-whatsapp/src/whatsapp/qr.ts";
 
-// 274: the pairing panel's view model. Pairing WhatsApp used to mean tailing the bridge log for an ASCII
-// QR that rotates every ~20 seconds, on a terminal on the box. This page shows it instead — and the thing
-// worth being careful about is that a QR is only useful if the reader can trust its freshness, so the
-// panel never renders an image without saying, in the same breath, how old it is and whether the phone
-// will still take it.
-//
-// The RAW PAYLOAD never reaches the browser. The server renders the image and strips the code, so what
-// crosses the wire is a PNG plus a sentence. That matters: whoever scans a live QR links a device to the
-// account, and the dashboard is on the house LAN.
+
+
+
+
+
+
+
+
+
 
 export type { QrState };
 
@@ -92,14 +92,14 @@ export function qrPanel(qr: WhatsappQrView | null, opts: { linked?: boolean } = 
     headline: "",
     tone: "neutral",
     showImage: false,
-    // OB-1942: a hidden panel is the healthy steady state, and reading a pairing secret off disk every
-    // 20s to confirm nothing changed is a timer nobody is watching for. When there is nothing to look
-    // for, stop.
+
+
+
     pollMs: null,
     showStart: false,
     detail: null,
   };
-  // Nothing has been read yet: the first read is still to come, so keep looking for it.
+
   if (!qr) return { ...hidden, pollMs: QR_POLL_IDLE_MS };
   switch (qr.state) {
     case "unset":
@@ -122,8 +122,8 @@ export function qrPanel(qr: WhatsappQrView | null, opts: { linked?: boolean } = 
         tone: "positive",
         showImage: true,
         pollMs: QR_POLL_LIVE_MS,
-        // No button beside a live code: the thing to do is scan it, and a button that restarts the bridge
-        // would throw away the very QR on screen.
+
+
         showStart: false,
         detail: null,
       };
@@ -132,8 +132,8 @@ export function qrPanel(qr: WhatsappQrView | null, opts: { linked?: boolean } = 
         show: true,
         headline: "This code has expired",
         tone: "warn",
-        // Shown anyway, greyed by the caller: the bridge may be one rotation behind rather than stopped,
-        // and hiding it would leave a card that says "expired" beside nothing at all.
+
+
         showImage: true,
         pollMs: QR_POLL_LIVE_MS,
         showStart: !linked,
@@ -146,9 +146,9 @@ export function qrPanel(qr: WhatsappQrView | null, opts: { linked?: boolean } = 
         tone: "positive",
         showImage: false,
         pollMs: QR_POLL_IDLE_MS,
-        // OB-1942: `paired` is the last thing the bridge WROTE, not proof the session is still linked —
-        // it stays there after a logout, and the bridge never reports one. The credential row is the only
-        // liveness signal, so when it says not linked, the honest offer is to start again.
+
+
+
         showStart: !linked,
         detail: null,
       };
@@ -159,7 +159,7 @@ export function qrPanel(qr: WhatsappQrView | null, opts: { linked?: boolean } = 
         tone: "danger",
         showImage: false,
         pollMs: QR_POLL_IDLE_MS,
-        // This is the state the button exists for: the window only reopens on a bridge start.
+
         showStart: !linked,
         detail: null,
       };
@@ -170,8 +170,8 @@ export function qrPanel(qr: WhatsappQrView | null, opts: { linked?: boolean } = 
         tone: "danger",
         showImage: false,
         pollMs: QR_POLL_IDLE_MS,
-        // Deliberately no button: the file is the one thing that is broken, so starting a bridge would
-        // add a second unknown on top of an unread one.
+
+
         showStart: false,
         detail: null,
       };

@@ -1,11 +1,11 @@
-// OB-2060 — `flake` is a priority of its own, between urgent and high.
-//
-// Two things a unit test of `parsePriority` cannot show, and this file does:
-//   1. that the value survives the WHOLE command path, `add` → stored integer → `show`'s printed name, so
-//      `--priority flake` and `--priority 5` are the same item field and neither is silently dropped; and
-//   2. that `ob next` and `ob list --by priority` order it exactly urgent, flake, high, medium, low, none.
-//      Ordering lives in TypeScript (worklist.ts → prioritySortRank), not in SQL, so reading it back through
-//      the real commands is the only check that the store's integer 5 does not sort last.
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -80,7 +80,7 @@ describe("OB-2060: the flake priority through the command path", () => {
   });
 });
 
-// OS-108: `critical` is a new level above urgent, stored as the NEW integer 6 (no existing row changes).
+
 describe("OS-108: the critical priority through the command path", () => {
   test("--priority critical and --priority 6 store 6, and show prints critical", async () => {
     await withDb(async (dbPath) => {

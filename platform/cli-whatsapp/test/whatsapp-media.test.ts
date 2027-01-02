@@ -25,10 +25,10 @@ import {
 } from "../src/whatsapp/transcribe.ts";
 import { handleWhatsappRequest } from "../../../apps/cli/src/realtime.ts";
 
-// Ticket 158 + 162 — WhatsApp media proxy + voice-note transcription. NO live bridge, network, or
-// whisper: the bridge download is a mock fetch, the bridge-saved file is a real temp file, and the STT
-// engine is injected. Asserts the proxy never leaks the bearer token, resolves content-type, caches, and
-// that transcription stores its result + degrades gracefully when the engine is absent.
+
+
+
+
 
 const TOKEN = "super-secret-bridge-token-XYZ";
 const CHAT = "27000000003@s.whatsapp.net";
@@ -110,14 +110,14 @@ describe("whatsapp media proxy (158/162)", () => {
     expect(media.contentType).toBe("image/jpeg");
     expect(new TextDecoder().decode(media.bytes)).toBe("JPEGDATA-abcdef");
 
-    // the bridge saw the token; the returned result carries NO token anywhere
+
     expect(calls).toHaveLength(1);
     expect(calls[0]!.auth).toBe(`Bearer ${TOKEN}`);
     expect(calls[0]!.url).toBe("http://127.0.0.1:8080/api/download");
     expect(JSON.parse(calls[0]!.body)).toEqual({ message_id: "img1", chat_jid: CHAT });
     expect(JSON.stringify(media)).not.toContain(TOKEN);
 
-    // audio resolves to audio/ogg
+
     await insertMsg(db, "aud1", "audio");
     const audSaved = bridgeSavedFile(new TextEncoder().encode("OGGDATA"), ".ogg");
     const audMock = mockBridge(audSaved, "audio_x.ogg");
@@ -137,7 +137,7 @@ describe("whatsapp media proxy (158/162)", () => {
     expect(existsSync(mediaCachePath(cacheDir, CHAT, "img2", "image"))).toBe(true);
 
     const second = await fetchWhatsappMedia(db, { chatJid: CHAT, id: "img2", fetch: fetchFn, cacheDir });
-    expect(calls).toHaveLength(1); // still one — served from cache
+    expect(calls).toHaveLength(1);
     expect(new TextDecoder().decode(second.bytes)).toBe("CACHED");
     expect(second.bytes).toEqual(first.bytes);
     await lease.release();
@@ -149,7 +149,7 @@ describe("whatsapp media proxy (158/162)", () => {
     await expect(fetchWhatsappMedia(db, { chatJid: CHAT, id: "ghost", fetch: fetchFn, cacheDir })).rejects.toThrow(
       /no WhatsApp message/,
     );
-    await insertMsg(db, "txt1", null); // a text message — has no media
+    await insertMsg(db, "txt1", null);
     await expect(fetchWhatsappMedia(db, { chatJid: CHAT, id: "txt1", fetch: fetchFn, cacheDir })).rejects.toThrow(
       /no media/,
     );
@@ -196,9 +196,9 @@ describe("whatsapp media HTTP endpoint (handleWhatsappRequest)", () => {
     const { lease, db, cacheDir } = await setup();
     await insertMsg(db, "img4", "image");
     const saved = bridgeSavedFile(new TextEncoder().encode("PNGISH"), ".jpg");
-    // pre-warm the cache so the endpoint (which can't inject fetch) serves from disk without a bridge call
+
     await fetchWhatsappMedia(db, { chatJid: CHAT, id: "img4", fetch: mockBridge(saved, "image_x.jpg").fetchFn, cacheDir });
-    // point the media cache dir config at our tmp dir so the endpoint finds the cache hit
+
     await setConfig(db, "whatsapp_media_cache_dir", cacheDir);
 
     const res = await handleWhatsappRequest(
@@ -279,10 +279,10 @@ describe("whatsapp thread HTTP endpoint (168)", () => {
     expect(res!.status).toBe(200);
     expect(res!.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const body = (await res!.json()) as { items: Array<{ id: string; sender: string; chat_jid: string }> };
-    expect(body.items).toHaveLength(15); // hard cap
-    expect(body.items[0]!.id).toBe("t05"); // newest-15 window (t05..t19), oldest first
+    expect(body.items).toHaveLength(15);
+    expect(body.items[0]!.id).toBe("t05");
     expect(body.items[14]!.id).toBe("t19");
-    expect(body.items[0]!.sender).toBe("Chatty"); // resolved from chat_name (no person/contact)
+    expect(body.items[0]!.sender).toBe("Chatty");
     await lease.release();
   }, PG_BUDGET);
 
@@ -301,13 +301,13 @@ describe("whatsapp thread HTTP endpoint (168)", () => {
     const db = lease.store;
     for (let i = 0; i < 8; i++) await insertThreadMsg(db, `t${i}`, `2026-07-18T09:0${i}:00.000Z`);
 
-    // First page: newest 5 (t3..t7), older messages remain.
+
     const first = await getThread(db, `chat_jid=${encodeURIComponent(CHAT)}&limit=5`);
     const firstBody = (await first!.json()) as { items: Array<{ id: string; ts: string }>; hasMore: boolean };
     expect(firstBody.items.map((i) => i.id)).toEqual(["t3", "t4", "t5", "t6", "t7"]);
     expect(firstBody.hasMore).toBe(true);
 
-    // Next page: the 3 older than the oldest loaded (t3) → t0..t2, history exhausted.
+
     const before = encodeURIComponent(firstBody.items[0]!.ts);
     const next = await getThread(db, `chat_jid=${encodeURIComponent(CHAT)}&limit=5&before=${before}`);
     const nextBody = (await next!.json()) as { items: Array<{ id: string }>; hasMore: boolean };
@@ -353,7 +353,7 @@ describe("whatsapp voice-note transcription (158)", () => {
     const first = await transcribeWhatsappMessage(db, { chatJid: CHAT, id: "va1", engine: countingEngine, fetch: fetchFn, cacheDir });
     expect(first).toEqual({ ok: true, text: "lunch at the harbour" });
     expect(transcribeCalls).toBe(1);
-    // stored on the row
+
     const stored = (
       (await lease.sql.unsafe("SELECT transcript FROM whatsapp_message WHERE id='va1'")) as {
         transcript: string;
@@ -361,11 +361,11 @@ describe("whatsapp voice-note transcription (158)", () => {
     )[0]!;
     expect(stored.transcript).toBe("lunch at the harbour");
 
-    // re-run: returns the stored transcript WITHOUT downloading or re-running the engine
+
     const again = await transcribeWhatsappMessage(db, { chatJid: CHAT, id: "va1", engine: countingEngine, fetch: fetchFn, cacheDir });
     expect(again).toEqual({ ok: true, text: "lunch at the harbour" });
     expect(transcribeCalls).toBe(1);
-    expect(calls).toHaveLength(1); // media downloaded once
+    expect(calls).toHaveLength(1);
     await lease.release();
   }, PG_BUDGET);
 
@@ -380,13 +380,13 @@ describe("whatsapp voice-note transcription (158)", () => {
     const res = await transcribeWhatsappMessage(db, { chatJid: CHAT, id: "va2", engine: downEngine, fetch: fetchFn, cacheDir });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toMatch(/unavailable/);
-    expect(calls).toHaveLength(0); // never downloaded
+    expect(calls).toHaveLength(0);
     const stored = (
       (await lease.sql.unsafe("SELECT transcript FROM whatsapp_message WHERE id='va2'")) as {
         transcript: string | null;
       }[]
     )[0]!;
-    expect(stored.transcript).toBeNull(); // nothing persisted
+    expect(stored.transcript).toBeNull();
     await lease.release();
   }, PG_BUDGET);
 
@@ -400,8 +400,8 @@ describe("whatsapp voice-note transcription (158)", () => {
   }, PG_BUDGET);
 
   test("defaultSttEngine reports unavailable (no whisper/ffmpeg) rather than throwing", async () => {
-    // The whisper/ffmpeg resolution reads its config synchronously and is not ported, so this one keeps a
-    // raw handle: it is about which binary the engine picks, not about which engine stores the row.
+
+
     const lease = await freshPgStore();
     const db = lease.store;
     await setConfig(db, "whisper_bin_path", "/nonexistent/whisper-xyz");
@@ -489,8 +489,8 @@ describe("whatsapp voice-note transcription — whisper.cpp engine (201)", () =>
     test("explicit whisper_engine config overrides the basename", async () => {
       const lease = await freshPgStore();
       const db = lease.store;
-      await cfg(db, "whisper_bin_path", "/opt/homebrew/bin/whisper-cli"); // basename says whisper.cpp
-      await cfg(db, "whisper_engine", "openai-whisper"); // …but config wins
+      await cfg(db, "whisper_bin_path", "/opt/homebrew/bin/whisper-cli");
+      await cfg(db, "whisper_engine", "openai-whisper");
       expect(await resolveWhisperEngineKind(db)).toBe("openai-whisper");
       await cfg(db, "whisper_engine", "whisper.cpp");
       expect(await resolveWhisperEngineKind(db)).toBe("whisper.cpp");
@@ -573,10 +573,10 @@ describe("whatsapp voice-note transcription — whisper.cpp engine (201)", () =>
       const spy = spyOn(Bun, "spawn").mockImplementation((cmd: any) => {
         const argv = cmd;
         if (argv[0] === ffmpegPath) {
-          // ffmpeg pre-decode → success (whisper.cpp reads the wav next)
+
           return fakeProc(0) as any;
         }
-        // whisper-cli: writes "<stem>.txt" (the arg after -of), with -otxt
+
         expect(argv).toContain("-otxt");
         expect(argv).toContain("-np");
         const ofIdx = argv.indexOf("-of");
@@ -586,7 +586,7 @@ describe("whatsapp voice-note transcription — whisper.cpp engine (201)", () =>
       try {
         const res = await (await defaultSttEngine(db)).transcribe("/tmp/voice.ogg");
         expect(res).toEqual({ ok: true, text: "lunch at the harbour" });
-        // ffmpeg then whisper-cli — two spawns
+
         expect(spy).toHaveBeenCalledTimes(2);
       } finally {
         spy.mockRestore();
@@ -632,7 +632,7 @@ describe("whatsapp voice-note transcription — whisper.cpp engine (201)", () =>
     test("whisper-cli succeeds but produces no .txt → ok:false", async () => {
       const { lease, db } = await cppDb();
       const spy = spyOn(Bun, "spawn").mockImplementation((_cmd: any) => {
-        // both exit 0, but nothing writes the output file
+
         return fakeProc(0) as any;
       });
       try {

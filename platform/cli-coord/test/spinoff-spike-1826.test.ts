@@ -1,10 +1,10 @@
-// OB-1826: a spike is a bounded investigation, an ordinary ticket tagged `spike` and linked to the ticket it
-// serves. It may edit, test and run commands, and never commits code (OB-2227: documentation only). These tests
-// pin the four ways the tool keeps it that way: the dispatch gate (the three sections and the link), a handoff
-// that skips the dirty check and stamps nothing, a handoff that refuses a commit touching anything but
-// documentation, and a close that retires the row without calling it a landing.
-// In-process against a fresh SQLite database, a fake T3 and a fake shell: no network, no live store. Tests
-// cannot show a real spike passing through; the architect runs one after the land (the ticket's live Done-when item).
+
+
+
+
+
+
+
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -292,7 +292,7 @@ describe("ob spinoff handoff on a spike (OB-1826)", () => {
     const gateable = await runCli(s.dbPath, ["spinoff", "gateable", "--json"]);
     expect(JSON.parse(gateable.out)).toEqual([]);
 
-    // The architect is told, in words that fit a spike: the note says there is nothing to gate.
+
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.threadId).toBe("architect-thread-1");
     expect(fake.sends[0]!.message).toContain("spike answered");
@@ -412,8 +412,8 @@ describe("ob spinoff handoff on a spike (OB-1826)", () => {
     const { rowId } = await seedSpikeRow(s);
     fakeGit();
     restores.push(__setT3Seam(fakeSeam().seam));
-    // No claims-review line: a build is refused for its own reason, never the spike's (OS-180). A clean build
-    // with no note reaching markSpinoffReady is spinoff-tier-fit-1552's "no rating leaves no tier-fit row".
+
+
     const res = await runCli(s.dbPath, ["spinoff", "handoff", s.spike]);
     expect(res.code).toBe(1);
     expect(res.err).toContain("worktree is dirty");
@@ -475,7 +475,7 @@ describe("spikeClaimsReviewMissing (OS-180)", () => {
     expect(spikeClaimsReviewMissing("skeptical-review: 0 cut, 0 open")).toContain("needs a");
     expect(spikeClaimsReviewMissing("a; claims-review: 0 cut, 4 open (opus: 2, neon: 2)")).toContain("still has 4 open");
     expect(spikeClaimsReviewMissing("a; claims-review: 3 cut, 0 open (opus: 2, neon: 1)")).toBeNull();
-    // The last line is the verdict, whichever way the earlier round went.
+
     expect(spikeClaimsReviewMissing("round 1: claims-review: 1 cut, 2 open\n\nclaims-review: 3 cut, 0 open (opus: 2, neon: 1)")).toBeNull();
     expect(spikeClaimsReviewMissing("claims-review: 3 cut, 0 open\n\nclaims-review: 3 cut, 1 open (opus: 2, neon: 2)")).toContain("still has 1 open");
   });
@@ -546,7 +546,7 @@ describe("ob close on a spike (OB-1826)", () => {
     expect(res.out).not.toContain("marked landed");
     expect(res.out).toContain("spike closed");
 
-    // The builder's thread is told the spike closed (never that it landed) and is settled.
+
     expect(fake.sends.map((m) => m.threadId)).toEqual(["builder-thread-1"]);
     expect(fake.sends[0]!.message).toContain("the owner closed it");
     expect(fake.sends[0]!.message).not.toContain("landed");
@@ -620,7 +620,7 @@ describe("the notes and the split (OB-1826)", () => {
     expect(answered).toContain("do not close it");
     expect(answered).not.toContain("git worktree remove");
     expect(spikeClosedNote({ ticket: "OB-9" })).not.toContain("landed:");
-    // `ob close` withdraws a queued spike note for that ticket, and only that ticket's (1205).
+
     expect(isReadyingNoteFor(answered, "OB-9")).toBe(true);
     expect(isReadyingNoteFor(answered, "OB-90")).toBe(false);
   });

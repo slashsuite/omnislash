@@ -1,10 +1,10 @@
-// The readying note and the land reply (wayfinder ticket 1133 — the ob mirror for this one is ob 1135,
-// because the two number sequences collide; the branch/worktree/spinoff row are 1133).
-//
-// What is asserted here is the SHAPE and the CONTRACT, not T3's own delivery: a fake seam records every
-// message ob sends, so "the architect is told" and "the builder is told it landed" are checkable without a
-// server, and the two properties that matter most are pinned explicitly — a headless row sends nothing,
-// and a failed send never rolls back the stamp.
+
+
+
+
+
+
+
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -39,7 +39,7 @@ import { enqueueSpinoff, type EnqueueInput } from "../src/commands/spinoff.ts";
 import { __setSh, __setShGreenPr } from "./sh-no-pr.ts";
 
 const restores: Array<() => void> = [];
-// OB-2172: a failed note is retried once after a wait; these tests do not wait for it.
+
 let restoreRetry: () => void = () => {};
 beforeAll(() => {
   restoreRetry = __setReadyNoteRetryMs(0);
@@ -49,9 +49,9 @@ afterEach(() => {
   while (restores.length > 0) restores.pop()!();
 });
 
-// ---------------------------------------------------------------------------
-// A fake T3 that records what ob delivers, and can be made to fail on demand
-// ---------------------------------------------------------------------------
+
+
+
 
 interface FakeSeam {
   seam: T3Seam;
@@ -90,7 +90,7 @@ function fakeSeam(): FakeSeam {
       fake.waited.push(threadId);
       return { runId: null, status: "idle", timedOut: fake.waitTimesOut };
     },
-    // 1205: this fake holds nothing — a land's withdrawal is exercised in its own test file.
+
     queue: async () => ({ items: [], complete: true }),
     pin: async () => {},
     unpin: async () => {},
@@ -100,9 +100,9 @@ function fakeSeam(): FakeSeam {
   return fake;
 }
 
-// ---------------------------------------------------------------------------
-// The note itself — every fact ob holds, and nothing invented
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("readyingNote (1133)", () => {
   const facts = {
@@ -128,31 +128,31 @@ describe("readyingNote (1133)", () => {
     expect(note).toContain("review:    skeptical-review: 3 cut, 0 open");
   });
 
-  // 1267: no hook exists at DELIVERY (T3 hands a queued note over when the architect's turn ends, and
-  // nothing ob can run fires then), so the note has to date itself. These are the facts that let a
-  // reader see a late note is stale without re-verifying item, row, branch, worktree and main.
+
+
+
   test("dates itself: the row, its status AT COMPOSE TIME, and when it was queued", () => {
     const note = readyingNote(facts);
     expect(note).toContain("row:       595 · handed-off (as composed)");
     expect(note).toContain("composed:  2026-10-18T01:11:00.000Z");
-    // The status says "as composed" on purpose: it is the honest label for a fact that a queued delivery
-    // can outlive.
+
+
     expect(note).toContain("(as composed)");
   });
 
   test("names the ONE live check, and says plainly what a merged row means", () => {
     const note = readyingNote(facts);
-    // Each stale fact is attributed to the command that answers it: `show` reports the row's recorded
-    // status, `gateable` (the list ob-land reads) is what shows a merged row gone or a checkout missing.
+
+
     expect(note).toContain("`ob spinoff show 595`");
     expect(note).toContain("`ob spinoff gateable`");
     expect(note).toContain("nothing left to gate");
     expect(note).toContain("SNAPSHOT taken when it was queued");
-    // OB-1686 (#82): the builder never merges its own PR, so the note tells the architect to gate and merge it.
+
     expect(note).toContain("The builder never merges its own PR");
     expect(note).toContain("gh pr merge --squash");
     expect(note).not.toContain("Land it when you are ready");
-    // It must NOT promise a check that the command cannot make: `show` never tests the worktree.
+
     expect(note).not.toContain("whose worktree is gone");
   });
 
@@ -175,16 +175,16 @@ describe("readyingNote (1133)", () => {
   test("reviewLineFrom reads the review out of the note, and only that", () => {
     expect(reviewLineFrom("a\nskeptical-review: 3 cut, 0 open\nb")).toBe("skeptical-review: 3 cut, 0 open");
     expect(reviewLineFrom("review: clean")).toBe("review: clean");
-    // 1413 renamed the skill to ob-skeptical-review; a builder that labels the line that way still reads.
+
     expect(reviewLineFrom("x; ob-skeptical-review: 1 cut, 0 open")).toBe("ob-skeptical-review: 1 cut, 0 open");
-    // OB-1844: Sonnet, DeepSeek and Luna are the required legs; a failed or skipped one reads back whole.
+
     expect(reviewLineFrom("nx test cli 9 pass; skeptical-review: 1 cut, 0 open (sonnet: 1 + deepseek: 0 + luna: failed)")).toBe(
       "skeptical-review: 1 cut, 0 open (sonnet: 1 + deepseek: 0 + luna: failed)",
     );
     expect(reviewLineFrom("skeptical-review: 0 cut, 0 open (glm(for sonnet): 0); 097 additive")).toBe(
       "skeptical-review: 0 cut, 0 open (glm(for sonnet): 0)",
     );
-    // Legacy: a note written before 1547 (#67, Fable as the required leg) still reads back whole.
+
     expect(reviewLineFrom("nx test cli 9 pass; skeptical-review: 1 cut, 0 open (fable: 1 + glm: 0)")).toBe(
       "skeptical-review: 1 cut, 0 open (fable: 1 + glm: 0)",
     );
@@ -196,7 +196,7 @@ describe("readyingNote (1133)", () => {
     const a = "a".repeat(40);
     const b = "b".repeat(40);
     expect(readyNoteRequestId(7, a, "State: landable")).toBe(readyNoteRequestId(7, a, "State: landable"));
-    // a send-back fix keeps `State: landable`: only the SHA moves, and the key must move with it
+
     expect(readyNoteRequestId(7, a, "State: landable")).not.toBe(readyNoteRequestId(7, b, "State: landable"));
     expect(readyNoteRequestId(7, a)).not.toBe(readyNoteRequestId(8, a));
   });
@@ -217,9 +217,9 @@ describe("teamThreadIdOf (1133, OB-2255)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Sending the note
-// ---------------------------------------------------------------------------
+
+
+
 
 const row = { id: 595, ticket_ref: "1133", branch: "1133", worktree: "/home/owner/dev/omnislash.1133", status: "ready-for-gate" };
 const baseInput = {
@@ -243,8 +243,8 @@ describe("announceReadyNote (1133)", () => {
     expect(fake.sends[0]!.mode).toBe("queue");
     expect(fake.sends[0]!.clientRequestId).toBe(readyNoteRequestId(row.id, null, "State: ready"));
     expect(fake.sends[0]!.message).toContain("handed off: 1133");
-    // 1267: composed at the moment of composition (not an earlier caller clock read), and dated by shape
-    // because the timestamp is the real one.
+
+
     expect(fake.sends[0]!.message).toContain("row:       595 · handed-off (as composed)");
     expect(fake.sends[0]!.message).toMatch(/composed:\s+\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/);
   });
@@ -324,9 +324,9 @@ describe("announceReadyNote (1133)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The land reply
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("replyLandedToBuilders (1133)", () => {
   const landedRows = [{ id: 595, ticket_ref: "1133", worktree: "/wt/1133", t3_thread_id: "builder-thread-1" }];
@@ -345,8 +345,8 @@ describe("replyLandedToBuilders (1133)", () => {
     expect(fake.sends[0]!.message).toContain("landed: 1133 is on main (squash 1a9ca3fc)");
     expect(fake.sends[0]!.message).toContain("nothing further is needed");
     expect(fake.sends[0]!.clientRequestId).toBe(landedNoteRequestId(595, "1a9ca3fc"));
-    // The wait is what lets the close's settle stick: measured, a settle while the note's turn is still
-    // running is refused, and a settle after the turn ends is accepted.
+
+
     expect(fake.waited).toEqual(["builder-thread-1"]);
   });
 
@@ -404,9 +404,9 @@ describe("replyLandedToBuilders (1133)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The command path: the stamp stands whatever the note does
-// ---------------------------------------------------------------------------
+
+
+
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1133",
@@ -432,15 +432,15 @@ function fakeGit(): void {
 }
 
 async function seedReadyable(db: ReturnType<typeof freshDb>, launcher: string, t3ThreadId: string | null, ticketRef = "1133"): Promise<void> {
-  // A REAL directory since 1188: `spinoff ready` refuses when the checkout it is about does not exist
-  // (the hole a deleted worktree used to pass through), so a fake path no longer models a readyable row.
+
+
   const wt = mkdtempSync(join(tmpdir(), "ob-wt-1133-"));
   restores.push(() => rmSync(wt, { recursive: true, force: true }));
   const { row } = await enqueueSpinoff(db, input({ ticketRef, worktree: wt }));
   db.query(
     "UPDATE spinoff SET status = 'launched', agent_id = ?, worktree = ?, launcher = ?, t3_thread_id = ?, base_sha = ? WHERE id = ?",
   ).run("1133", wt, launcher, t3ThreadId, "base123", row.id);
-  // OB-2255: the note goes to the ticket's team, so the row serves an omnislash item and omnislash is a team.
+
   db.query("INSERT INTO project_group (name, created_at) VALUES ('omnislash', '2026-11-17T00:00:00Z') ON CONFLICT DO NOTHING").run();
   db.query("INSERT INTO project (id, name, kind, created_at, group_name) VALUES ('omnislash', 'omnislash', 'side', '2026-11-17T00:00:00Z', 'omnislash') ON CONFLICT DO NOTHING").run();
   if (ticketRef === "1133") {
@@ -570,9 +570,9 @@ describe("ob spinoff ready tells the sentinel (1133)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The close path: the builder is told it landed
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("ob close tells the builder (1133)", () => {
   test("a landed ticket's builder thread gets the land note, beside the settle", async () => {
@@ -581,7 +581,7 @@ describe("ob close tells the builder (1133)", () => {
     fakeGit();
     const itemId = await createItem(db, { type: "task", title: "The readying note" });
     await seedReadyable(db, "t3", "builder-thread-1", itemId);
-    // The land: main carries a squash naming the ticket.
+
     restores.push(
       __setSh((cmd) => {
         const line = cmd.join(" ");
@@ -599,9 +599,9 @@ describe("ob close tells the builder (1133)", () => {
     expect(landNote).toBeDefined();
     expect(landNote!.threadId).toBe("builder-thread-1");
     expect(landNote!.message).toContain("squash 1a9ca3fc");
-    // MEASURED ORDER, and it is the whole point of the review finding: a delivered message re-activates a
-    // thread, so a settle that ran first would be undone by the reply. The reply goes first, and the settle
-    // follows it once the note's own turn has ended.
+
+
+
     expect(fake.events).toEqual(["send:builder-thread-1", "settle:builder-thread-1"]);
     expect(fake.waited).toEqual(["builder-thread-1"]);
   });
@@ -622,8 +622,8 @@ describe("ob close tells the builder (1133)", () => {
   });
 });
 
-// A store-backed registry read is what the command path uses; assert it reads the same row shape the
-// fake above pretends to, so the seam is not drifting from the real one.
+
+
 describe("storeAgentRegistry (1133)", () => {
   test("reads an architect row's thread id off the real registry", async () => {
     const db = freshDb();

@@ -53,7 +53,7 @@ describe("isolation", () => {
       } catch (err) {
         reason = (err as Error).message;
       }
-      // The boundary is Postgres's own: a connection cannot address a second database at all.
+
       expect(reason).toContain("cross-database references are not implemented");
     } finally {
       await a.release();
@@ -68,8 +68,8 @@ describe("isolation", () => {
     await first.sql.unsafe(`INSERT INTO fixture_0 (name) VALUES ('leftover')`);
     await first.release();
 
-    // The pool hands back the first free slot, so this is the database just released -- the case that
-    // matters, since a fresh one would be empty whatever the reset did.
+
+
     const second = await freshPgDb();
     try {
       expect(second.name).toBe(name);
@@ -103,9 +103,9 @@ describe("isolation", () => {
   test("a write made by ANOTHER backend is still cleaned up", async () => {
     const lease = await freshPgDb();
     const name = lease.name;
-    // Taking `options` (or `url`) is what a test does to hand the database to a second connection. It marks
-    // the lease, because that backend's statistics are not this one's to read, so the reset stops trusting
-    // them and truncates every table instead.
+
+
+
     const other = new SQL({ ...lease.options, max: 1 });
     await other.unsafe(`INSERT INTO item (title) VALUES ('from-another-backend')`);
     await other.end();
@@ -159,9 +159,9 @@ describe("isolation", () => {
 });
 
 describe("cost", () => {
-  // No wall-clock bound is asserted: runner load moves timings and a timing bound flakes (OB-1978). Reuse is
-  // proven by identity: each leased database's oid must already exist before the rounds. That also catches a
-  // drop-and-recreate under the same name, which keeps the name but changes the oid.
+
+
+
   test("acquiring a database reuses a pooled database and never creates one", async () => {
     let pooledOids: Set<number>;
     const warm = await freshPgDb();
@@ -198,8 +198,8 @@ describe("hermetic", () => {
   test("the cluster listens on a unix socket only, so no live database is reachable", async () => {
     const lease = await freshPgDb();
     try {
-      // An empty `listen_addresses` means no TCP listener at all: there is no host and no port to point at
-      // the Mac's Postgres or the server's, by accident or otherwise.
+
+
       const rows = (await lease.sql.unsafe(`SHOW listen_addresses`)) as { listen_addresses: string }[];
       expect(rows[0]!.listen_addresses).toBe("");
       const local = (await lease.sql.unsafe(`SELECT inet_server_addr() IS NULL AS local`)) as {
@@ -231,11 +231,11 @@ describe("teardown", () => {
     try {
       const orphan = join(pgClusterRoot(), "ob-pg-orphan");
       mkdirSync(join(orphan, "data"), { recursive: true });
-      // A pid file naming a process that is not a postgres: what `kill -9` leaves behind.
+
       writeFileSync(join(orphan, "data", "postmaster.pid"), `999999\n${join(orphan, "data")}\n`);
 
-      // Nothing is removed while it is young, so a sibling run still inside initdb is never deleted from
-      // underneath it.
+
+
       expect(sweepStalePgClusters(0, 60_000)).toEqual([]);
       expect(existsSync(orphan)).toBe(true);
 
@@ -270,9 +270,9 @@ describe("teardown", () => {
     expect(pgHarnessStarted()).toBe(true);
     const mine = pgClusterDir()!;
     expect(existsSync(mine)).toBe(true);
-    // Inside the run scratch it would be removed by that tree's `rmSync`, which deletes an orphaned
-    // postmaster's data directory while leaving the postmaster itself running: a leaked Postgres per
-    // killed run, and the exact thing the sweep exists to catch.
+
+
+
     expect(mine.startsWith(pgClusterRoot())).toBe(true);
     expect(mine.startsWith(process.env.TMPDIR ?? "\0")).toBe(false);
     expect(readdirSync(pgClusterRoot())).toContain(mine.slice(pgClusterRoot().length + 1));
@@ -286,7 +286,7 @@ describe("teardown", () => {
     await stopPgHarness();
     expect(pgHarnessStarted()).toBe(false);
     expect(existsSync(dir)).toBe(false);
-    // And it comes back, so a stop mid-run is survivable rather than terminal.
+
     const again = await freshPgDb();
     try {
       expect(pgClusterDir()).not.toBe(dir);
@@ -296,8 +296,8 @@ describe("teardown", () => {
   }, spawnBudget(6));
 });
 
-// OB-2029. On a disk filesystem the cluster's checkpoints wait in writeback under load (a first lease took
-// up to 10.8s on btrfs), so the cluster goes on tmpfs where the machine has a usable one.
+
+
 describe("pgDefaultParent (OB-2029)", () => {
   const TMPFS = 0x01021994;
   const BTRFS = 0x9123683e;
@@ -345,7 +345,7 @@ test("activity counts isolate active database creation from unrelated and stale 
     expect(Number(live.creating)).toBe(0);
     expect(Number(live.idle)).toBeGreaterThan(0);
 
-    // Use the same filters and projection against deterministic backend snapshots.
+
     const snapshot = activityQuery.replace("FROM pg_stat_activity", `FROM (VALUES
       (1,'client backend','active',' CREATE  DATABASE canary','IPC','CheckpointStart'),
       (2,'client backend','active','create database canary','IPC','CheckpointDone'),
@@ -368,7 +368,7 @@ test("activity counts isolate active database creation from unrelated and stale 
 });
 
 test.skipIf(process.platform !== "linux")("observer deadlines, bounded history and disarm with a controlled boot clock", () => {
-  // Advance only when the child would wait for input. Keep stderr delivery real.
+
   const clock = `
 import time, select, os
 real_write = os.write

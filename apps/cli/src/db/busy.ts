@@ -1,39 +1,39 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors.ts";
 
-// ── contention on the shared database (317) ────────────────────────────────────────────────────────
-//
-// Since the cutover to the Proxmox box (185) every write from every machine, plus ~10 server timers,
-// funnels into ONE sqlite file. Contention is the normal case now, and two writes died of it on the
-// same day: an `omnislash-cal-sync` run ("error: database is locked", then "Failed to start
-// omnislash-cal-sync.service") and an `ob agent register` dispatched over ssh, which succeeded on a
-// plain retry seconds later, unchanged.
-//
-// WHY openDb's busy_timeout AND its retry loop (223) BOTH MISSED THEM. Neither is broken:
-//
-//   - `PRAGMA busy_timeout = 5000` is set on the write handle, and it does work: a plain autocommit
-//     write against a database whose write lock is held blocks for the holder and then succeeds
-//     (measured: 1596ms against a 2s holder).
-//   - openDb's retry loop covers the OPEN (the pragmas, the baseline adoption, the migrations) and
-//     returns a handle. Every statement a command runs afterwards is outside it, by construction.
-//
-// What actually failed is the shape BOTH of those writes share: `db.transaction(...)()`, which bun
-// (like better-sqlite3) starts with a DEFERRED `BEGIN`. A deferred transaction that READS and then
-// WRITES (`registerAgent` reads the existing row before upserting it; the calendar ingest reads
-// before inserting) takes a read lock first and then has to UPGRADE it. SQLite refuses that upgrade
-// IMMEDIATELY with SQLITE_BUSY and does NOT invoke the busy handler, because a connection that waited
-// while holding a read lock could deadlock against the writer it is waiting for. So busy_timeout is
-// bypassed entirely: measured, the deferred transaction fails in 1ms with "database is locked" where
-// the same body as IMMEDIATE waits 1580ms and commits.
-//
-// Hence the two things here: writeTxn takes the write lock UP FRONT (BEGIN IMMEDIATE), which puts the
-// wait back under busy_timeout, and withBusyRetry retries the whole transaction a bounded number of
-// times for the case where even that budget runs out.
-//
-// SQLITE_BUSY is the one sqlite error that is always safe to retry: the lock was never acquired, so
-// nothing was written and there is no partial state to double-apply. That safety does NOT extend to
-// anything else, so nothing else is retried here. SQLITE_IOERR in particular must keep surfacing (a
-// replica race is being diagnosed under 308, and sweeping it in would hide it).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 export function matchesSqliteError(err: unknown, predicate: (message: string) => boolean): boolean {
   for (let e: unknown = err, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {

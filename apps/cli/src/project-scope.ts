@@ -1,8 +1,8 @@
-// OS-178: the projects a scoped API token reaches, resolved once per request.
-//
-// A scope is the set of project IDS its names resolve to (a name that matches no project is simply not in
-// it). The item reads take it as `allowedProjects`: an item outside it is filtered from lists and is a 404
-// on its own, so a scoped user cannot tell a disallowed item from one that does not exist.
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import type { Store } from "./db/store.ts";
 import { listProjects } from "./project.ts";

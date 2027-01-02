@@ -1,15 +1,15 @@
-// A read-only sweep of the API surface against one server: every GET route in OB_API_ROUTES is asked once,
-// with a placeholder for each `:param`, and the answer says whether the server serves that route at all.
-//
-// The server answers a route it does not serve with 404 `unknown_endpoint` (server.ts) and every other refusal
-// with another code (invalid_request, not_found, forbidden, timeout). A 401 or 403, from the server or from
-// Cloudflare Access in front of it, is refused: the credentials were turned away, so it proves nothing about the
-// route. Any other answer below 500 that is not `unknown_endpoint` proves the route is served: a 404 `not_found`
-// for the placeholder id is the route working. A 5xx, a timeout or a body that is not JSON is a fault, reported
-// apart from a gap.
-//
-// GET only, on purpose: a POST or DELETE probe against a live tracker writes. The two Google browser routes are
-// skipped too, because they start an OAuth flow and burn its one-time state.
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { OB_API_PREFIX, OB_API_ROUTES, apiTimeoutFor, type ObApiRoute } from "./contract.ts";
 import { normalizeBase, resolveAccessCredentials, resolveApiToken } from "./config.ts";
@@ -56,7 +56,7 @@ export type SweepVerdict =
 
 /** One answer: served, a gap (the server does not serve the route), refused (a 401 or 403), or a fault (it broke answering). */
 export function classify(status: number, body: string): SweepVerdict {
-  // Before the parse: Cloudflare Access refuses with an HTML page.
+
   if (status === 401) return { kind: "refused", why: "401, the credentials were not accepted" };
   if (status === 403) return { kind: "refused", why: "403, the credentials do not allow this route" };
   let parsed: unknown;

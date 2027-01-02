@@ -1,4 +1,4 @@
-// OS-290 fixture: every command here but `wave` is refused (core name, help topic, taken name, bad flags).
+
 import { definePlugin } from "../../../src/plugin-api.ts";
 
 export default definePlugin({

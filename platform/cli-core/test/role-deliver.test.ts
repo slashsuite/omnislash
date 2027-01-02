@@ -1,10 +1,10 @@
-// OS-56: `ob send` delivers into the role's run. With no open run it starts one whose brief lists the inbox; with an
-// open run on this machine's T3 it queues the message into that thread; with one on another machine's T3 it leaves
-// the message stored and unread. `--no-deliver` only stores.
-//
-// Every case runs twice: locally against a throwaway SQLite store through `runCli`, and over the API, where the CLI's
-// own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database). T3 is
-// the fake seam, which records every launch and send.
+
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
@@ -249,7 +249,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const [run] = await runs(h.store);
       expect(run).toMatchObject({ id: 1, ended_at: null });
       expect(run!.missing_since).not.toBeNull();
-      // A second send under ten minutes later counts the same miss: nothing changes.
+
       const again = await h.run(["send", "t", "architect", "y"]);
       expect(again.out).toContain("run 1's thread is missing");
       expect((await runs(h.store)).map((r) => [r.id, r.ended_at, r.missing_since])).toEqual([[1, null, run!.missing_since]]);
@@ -308,7 +308,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
     "a delivery T3 refuses leaves the message stored and unread, and exits 1 naming it",
     async (h) => {
-      // No fake installed: the test preload's seam has no credential, so the launch never reaches a T3.
+
       const res = await h.run(["send", "t", "architect", "x"]);
       expect(res.code).toBe(1);
       expect(res.out).toContain("t architect: message #1 stored");
@@ -329,7 +329,7 @@ describe("ob send delivers into the role's run, over the API", () => {
 describe("two stores share one T3 (OS-212)", () => {
   test("message 1 of each store is two deliveries: the request id names the thread, so T3's global dedup keeps both", async () => {
     const f = t3();
-    // T3 dedups a request id across every thread: a repeat is taken as delivered and dropped.
+
     const seen = new Set<string>();
     const delivered: string[] = [];
     const send = __setT3Seam({

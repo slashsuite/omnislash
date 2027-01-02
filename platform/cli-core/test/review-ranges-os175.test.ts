@@ -1,6 +1,6 @@
-// OS-175: review-reader legs per complexity range instead of per tier. The run-time lookup is
-// `ob review readers --complexity <n> -q` (what ob-spinoff and ob-skeptical-review tell a builder to run for its
-// row's score), so the CLI checks below drive that command; the pure checks cover the value it reads.
+
+
+
 
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -48,10 +48,10 @@ describe("OS-175: review readers per complexity range", () => {
     for (const [tier, band] of [["simple", [1, 3]], ["medium", [4, 6]], ["complex", [7, 10]]] as const) {
       for (let c = band[0]; c <= band[1]; c++) expect(legsAt(v, c)).toEqual(old[tier]);
     }
-    // and it is stored back in the old form, so an ob from before OS-175 still reads it, and parses to the same value
+
     expect(JSON.parse(serializeReviewReaders(v)).tiers).toEqual(old);
     expect(parseReviewReaders(serializeReviewReaders(v))).toEqual(v);
-    // any other split is stored as the list
+
     const split = withRange(v, { from: 4, to: 7 }, ["opus"]);
     expect(Array.isArray(JSON.parse(serializeReviewReaders(split)).tiers)).toBe(true);
     expect(parseReviewReaders(serializeReviewReaders(split))).toEqual(split);
@@ -75,7 +75,7 @@ describe("OS-175: review readers per complexity range", () => {
   });
 
   test("setting a range carves it out of the ranges it overlaps; removing a range's last reader is refused by range", () => {
-    // Since OS-299 the defaults name opus alone, so neon is added first.
+
     let v = withRange(withReader(defaultReviewReaders(), "neon", "antigravity:gemini-4-neon"), { from: 5, to: 8 }, ["opus"]);
     v = withRange(v, { from: 9, to: 10 }, ["neon", "opus"]);
     expect(v.tiers.map((r) => `${r.from}-${r.to}:${r.legs.join("+")}`)).toEqual(["1-3:opus", "4-4:opus", "5-8:opus", "9-10:neon+opus"]);
@@ -94,13 +94,13 @@ describe("OS-175: review readers per complexity range", () => {
         const r = await runCli(db, args);
         return { ...r, out: r.out.trim() };
       };
-      // Since OS-299 the defaults name opus alone, so neon is added first.
+
       expect(await run("review", "readers", "set", "neon", "--model", "antigravity:gemini-4-neon")).toMatchObject({ code: 0 });
       expect(await run("review", "readers", "range", "8-10", "neon", "opus")).toMatchObject({ code: 0, out: "8-10: neon opus" });
       expect(await run("review", "readers", "range", "4-7", "opus")).toMatchObject({ code: 0, out: "4-7: opus" });
       expect((await run("review", "readers", "--complexity", "7", "-q")).out).toBe("opus");
       expect((await run("review", "readers", "--complexity", "8", "-q")).out.split("\n")).toEqual(["neon", "opus"]);
-      expect((await run("review", "readers", "--tier", "medium", "-q")).out).toBe("opus"); // medium reads as score 5
+      expect((await run("review", "readers", "--tier", "medium", "-q")).out).toBe("opus");
       expect(JSON.parse((await run("review", "readers", "--complexity", "3", "--json")).out)).toMatchObject({ complexity: 3, range: "1-3" });
       expect(await run("review", "readers", "tier", "simple", "neon")).toMatchObject({ code: 0, out: "1-3: neon" });
       expect((await run("review", "readers", "--complexity", "2", "-q")).out).toBe("neon");
@@ -115,7 +115,7 @@ describe("OS-175: review readers per complexity range", () => {
       const both = await run("review", "readers", "--complexity", "2", "--tier", "complex", "-q");
       expect(both.code).toBe(2);
       expect(both.err).toContain("not both");
-      // a one-score range keeps the table's columns in line: every row's cells start where the header's do
+
       await run("review", "readers", "range", "4", "neon");
       const lines = (await run("review", "readers")).out.split("\n").filter((l) => !l.startsWith("("));
       const at = (l: string) => l.lastIndexOf("8-10");

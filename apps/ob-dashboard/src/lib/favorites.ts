@@ -1,6 +1,6 @@
-// OS-240: the options of the Models page's model dropdowns. They are Jacobus's T3 favourites as `ob models
-// sync-favorites` last stored them (`<provider>:<model>`). A stored model that is not one of them is still offered,
-// marked, so a chain that names it shows what it runs and saves it back unchanged.
+
+
+
 
 function match(favourites: readonly string[], value: string) {
   if (value.includes(":")) return favourites.find((m) => m === value);

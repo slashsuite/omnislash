@@ -6,10 +6,10 @@ import { boxOfClick } from "../components/StateTickets.tsx";
 import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { getMachine } from "../server/machine.ts";
 
-// OS-165: the role state machine (platform/state-machine, through roleDefinition) with every in-flight spinoff on its
-// state, and (OS-241) every open ticket no row is working on its planning state. OS-308: drawn by uislash's
-// StateMachine, every state a box and every move an arrow (the persona swimlanes of OS-261 are on /overview).
-// Clicking a state's box opens the list of its tickets under the graph; each one opens in the item drawer.
+
+
+
+
 
 export const Route = createFileRoute("/machine")({
   validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
@@ -27,10 +27,10 @@ function Machine() {
       title="Machine"
       description="Every spinoff in flight, and every open ticket still being planned, on the state of the role machine it is in. It moves as builders and the architect hand work on. Click a state to list its tickets."
       drawing={({ openState }) => (
-        // StateMachine shrinks the graph to fit its frame, which takes its labels under 14px on a phone and on most
-        // desktops. At `min-w-max` the frame is as wide as the graph, so it draws at full size and this box scrolls it.
+
+
         <GraphScroll>
-          {/* A click in a box opens its list below; the keyboard reaches the same lists there. */}
+          { }
           {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
           <div
             onClick={(e) => {

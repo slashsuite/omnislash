@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { readWhatsappQr } from "../../../../platform/cli-whatsapp/src/whatsapp/qr.ts";
 import { renderWhatsappQr } from "./whatsappQr.ts";
 
-// 274. This is the boundary test: the file on disk holds a pairing secret, the browser gets a picture.
-// The assertions are made on the SERIALIZED payload, because a type with no `code` field is only as safe
-// as the object actually sent — that is the same line ob 219 drew for the tokens page and the reason it
-// held: a `{...view}` spread that forgot to destructure would type-check perfectly.
-//
-// Reads a real temp file rather than a stubbed reader, so the whole path (file → state → image) is proven
-// end to end. No bridge, no network, no live DB: the temp file IS the fixture.
+
+
+
+
+
+
+
 
 const PAYLOAD = "2@aBcDeF0123456789/qRsTuVwXyZ+abcdef==,ghIJklMNopQRstUV/wxyz0123456789==,AbCdEf01==,1";
 
@@ -29,7 +29,7 @@ describe("rendering the pairing QR for the browser (274)", () => {
     const view = await renderWhatsappQr(readWhatsappQr(path));
     expect(view.state).toBe("live");
     expect(view.image).toStartWith("data:image/png;base64,");
-    // Big enough to be a real QR rather than an empty placeholder.
+
     expect(view.image!.length).toBeGreaterThan(500);
   });
 
@@ -38,7 +38,7 @@ describe("rendering the pairing QR for the browser (274)", () => {
     const view = await renderWhatsappQr(readWhatsappQr(path));
     const wire = JSON.stringify(view);
     expect(wire).not.toContain(PAYLOAD);
-    // Not even a fragment of it, and not under a differently-named field.
+
     expect(wire).not.toContain(PAYLOAD.slice(0, 24));
     expect(Object.keys(view)).not.toContain("code");
   });

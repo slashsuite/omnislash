@@ -1,4 +1,4 @@
-// Route component tests (happy-dom). Named *.vitest.tsx so repo-root `bun test` skips them; `vitest run` includes them.
+
 // @vitest-environment happy-dom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";

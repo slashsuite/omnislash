@@ -1,6 +1,6 @@
-// OS-300: the apiReconcile settle path. A stuck `launching` row is settled only when GET /leases shows no live
-// claim; a failed lease read settles none. A stuck row settled from a committed verdict records its T3 thread
-// (a live one first, else a settled one), or ends failed when T3 holds none, so no "building" row has no thread.
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 
 const BASE = "https://ob.example.test";
 const REPO = "/tmp/omnislash-fake-repo";
-const OLD = "2026-08-19T00:00:00.000Z"; // far past the claim TTL
+const OLD = "2026-08-19T00:00:00.000Z";
 
 type Row = Record<string, unknown> & { id: number; status: string };
 
@@ -141,7 +141,7 @@ describe("a stuck row settled from a committed verdict never reads building with
   }, spawnBudget(4));
 
   test("a settled thread is still the row's builder and is recorded", async () => {
-    // The close or the OS-288 sweep settled the finished builder's thread before reconcile ran.
+
     const worktree = verdictRow((wt) => ({ threadId: "thread-done", projectId: "proj-0", title: "OS-1 a fix", status: "idle", worktreePath: wt, branch: "os-1", settled: true, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: null, latestRunId: "run-9", createdAt: "2026-08-19T00:01:00.000Z" }));
     const s = server([row({ worktree })], { leases: [] });
     await reconcile(s);
@@ -156,7 +156,7 @@ describe("a stuck row settled from a committed verdict never reads building with
   }, spawnBudget(4));
 
   test("two attempts on one worktree, and a relaunch of this row: the newest thread created after the row is recorded whatever T3's list order (OS-302)", async () => {
-    // T3 lists the earlier failed attempt's thread first; this row's own threads come after it, newest in the middle.
+
     const worktree = verdictRow(
       (wt) => ({ threadId: "thread-attempt-1", projectId: "proj-0", title: "OS-1 a fix", status: "idle", worktreePath: wt, branch: "os-1", settled: true, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: null, latestRunId: "run-a1", createdAt: "2026-08-18T10:00:00.000Z" }),
       (wt) => ({ threadId: "thread-first-launch", projectId: "proj-0", title: "OS-1 a fix", status: "idle", worktreePath: wt, branch: "os-1", settled: true, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: null, latestRunId: "run-f", createdAt: "2026-08-19T00:01:00.000Z" }),
@@ -177,7 +177,7 @@ describe("a stuck row settled from a committed verdict never reads building with
 
   test("an archived thread is passed over even when it is the newest on the worktree (OS-302)", async () => {
     const worktree = verdictRow(
-      // T3 lists the archived newest thread first, so taking the first listed would record it.
+
       (wt) => ({ threadId: "thread-archived", projectId: "proj-0", title: "OS-1 a fix", status: "idle", worktreePath: wt, branch: "os-1", settled: true, archived: true, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: null, latestRunId: "run-x", createdAt: "2026-08-19T00:09:00.000Z" }),
       (wt) => ({ threadId: "thread-kept", projectId: "proj-0", title: "OS-1 a fix", status: "idle", worktreePath: wt, branch: "os-1", settled: true, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: null, latestRunId: "run-k", createdAt: "2026-08-19T00:05:00.000Z" }),
     );
@@ -187,7 +187,7 @@ describe("a stuck row settled from a committed verdict never reads building with
   }, spawnBudget(4));
 
   test("a thread T3 dates more than a minute before the row is an earlier attempt's, so the row ends failed (OS-302)", async () => {
-    // 61s before request_at: just outside the skew window, so a widened or dropped lower bound would record it.
+
     const worktree = verdictRow((wt) => ({ threadId: "thread-too-early", projectId: "proj-0", title: "OS-1 a fix", status: "idle", worktreePath: wt, branch: "os-1", settled: true, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: null, latestRunId: "run-e", createdAt: "2026-08-18T23:58:59.000Z" }));
     const s = server([row({ worktree })], { leases: [] });
     await reconcile(s);

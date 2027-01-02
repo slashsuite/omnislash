@@ -1,5 +1,5 @@
-// Moving projects between two real Postgres databases: export, import, verify and archive, end to end.
-// Real local clusters over a unix socket (the harness in apps/cli/test/pg), no network, no live database.
+
+
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -85,7 +85,7 @@ test("two work projects move to an empty server whole, and the personal one stay
   const target = await db();
   try {
     await seed(source);
-    // The target already knows one tag by name, under another id.
+
     await target.run(`INSERT INTO tag (id, name) VALUES (7, 'shared')`);
     await target.run(`SELECT setval(pg_get_serial_sequence('tag', 'id'), 7)`);
     const out = scratch();
@@ -124,7 +124,7 @@ test("two work projects move to an empty server whole, and the personal one stay
     expect(await target.run(`SELECT id FROM event ORDER BY id`)).toEqual([{ id: 900 }, { id: 901 }]);
     expect(await count(target, `SELECT count(*) AS n FROM project_group WHERE name = 'crew'`)).toBe(1);
 
-    // Every identity sequence of a moved table hands out an id past the largest one now there.
+
     const identities = await target.run(`SELECT table_name, column_name FROM information_schema.columns
       WHERE table_schema = current_schema() AND is_identity = 'YES'`);
     const moved = new Set<string>(MOVED_TABLES);
@@ -269,10 +269,10 @@ test("archive moves exactly the exported rows out of live, and keeps an item add
     expect(await source.run(`SELECT resource FROM lease ORDER BY resource`)).toEqual([{ resource: "cpu:browser" }, { resource: "ticket:HOM-1" }]);
     expect(await source.run(`SELECT id FROM archive_spinoff`)).toEqual([{ id: 70 }]);
     expect(await count(source, `SELECT count(*) AS n FROM archive_item WHERE archived_at IS NULL`)).toBe(0);
-    // alpha stays for a3, and keeps its ref counter so its next item is not numbered from 1 again.
+
     expect(await source.run(`SELECT key FROM ref_counter ORDER BY key`)).toEqual([{ key: "ALP" }, { key: "HOM" }]);
     expect(archived.report).toContain("ref_counter ALP: kept live with project alpha");
-    // The tags stay: other projects may use them.
+
     expect(await count(source, `SELECT count(*) AS n FROM tag`)).toBe(3);
   } finally {
     await done(source);
@@ -301,7 +301,7 @@ test("an item changed since the export stays live with its details, refs, tags, 
     expect(archived.report).toContain("spinoff 72: kept live with item b1");
     expect(await source.run(`SELECT id, item_id FROM event ORDER BY id`)).toEqual([{ id: 901, item_id: "b1" }, { id: 902, item_id: "h1" }]);
     expect(await source.run(`SELECT id FROM spinoff ORDER BY id`)).toEqual([{ id: 71 }, { id: 72 }]);
-    // a1, which nobody touched, is archived with its event and its build row.
+
     expect(await source.run(`SELECT id FROM archive_event`)).toEqual([{ id: 900 }]);
     expect(await source.run(`SELECT id FROM archive_spinoff`)).toEqual([{ id: 70 }]);
     expect(await source.run(`SELECT id FROM project ORDER BY id`)).toEqual([{ id: "beta" }, { id: "home" }]);
@@ -316,12 +316,12 @@ test("an item moved to a project that stays after the export keeps its details, 
   const source = await db();
   try {
     await seed(source);
-    // Build rows with no item recorded: one by an old ref of a1, one by its id, one by the ref of an item nobody touches.
+
     await source.run(`INSERT INTO spinoff (id, ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES
       (72, 'OLD-1', 'alpha', 'old-1', '/w/alpha.old-1', 'interactive', 'build it', 'landed', '${NOW}'),
       (73, 'a1', 'alpha', 'a1', '/w/alpha.a1', 'interactive', 'build it', 'landed', '${NOW}'),
       (74, 'BET-1', 'beta', 'bet-1', '/w/beta.bet-1', 'interactive', 'build it', 'landed', '${NOW}')`);
-    // Without its link to a1, b1 has nothing that holds it live.
+
     await source.run(`DELETE FROM item_link WHERE from_item = 'a1'`);
     const out = scratch();
     await exportMove(source.store, ["alpha", "beta"], out);
@@ -345,7 +345,7 @@ test("an item moved to a project that stays after the export keeps its details, 
     for (const row of ["task_detail a1", "item_ref ALP-1", "item_ref OLD-1", "item_tag a1/shared", "event 900", "spinoff 70", "spinoff 72", "spinoff 73"]) {
       expect(archived.report).toContain(`  ${row}: kept live with item a1`);
     }
-    // The items nobody touched are archived whole.
+
     expect(await source.run(`SELECT id FROM archive_item ORDER BY id`)).toEqual([{ id: "a2" }, { id: "b1" }]);
     expect(await source.run(`SELECT item_id FROM archive_decision_detail`)).toEqual([{ item_id: "b1" }]);
     expect(await source.run(`SELECT id FROM archive_event`)).toEqual([{ id: 901 }]);
@@ -397,7 +397,7 @@ test("a link made after the export from a moved item to one that stays is kept l
     ]);
     expect(await count(source, `SELECT count(*) AS n FROM item WHERE id = 'a1'`)).toBe(1);
     expect(await count(source, `SELECT count(*) AS n FROM task_detail WHERE item_id = 'a1'`)).toBe(1);
-    // The link dropped at export still goes with its moved end, which was archived.
+
     expect(await source.run(`SELECT from_item, to_item FROM archive_item_link WHERE to_item = 'h1'`)).toEqual([{ from_item: "a2", to_item: "h1" }]);
   } finally {
     await done(source);
@@ -497,7 +497,7 @@ test("a team message added after the export keeps the moved team live", async ()
     await seed(source);
     const out = scratch();
     await exportMove(source.store, ["alpha", "beta"], out);
-    // The team's delete would cascade a new inbox message.
+
     await source.run(`INSERT INTO role_message (team, role, from_actor, kind, body, created_at) VALUES ('crew', 'muse', 'owner', 'note', 'late', '${NOW}')`);
 
     const archived = await archiveMove(source.store, join(out, "manifest.json"));

@@ -1,11 +1,11 @@
-// OB-2097: the overnight decision log lives in ob. A night is one reference document per project per night (`ob doc`,
-// so every edit is versioned) titled `Overnight review: <project>, <YYYY-MM-DD>` and tagged `overnight`, holding the
-// morning summary in a fixed template. Each decision is an ob `decision` item in the project, its what in `choice`,
-// its why in `rationale`, and `doubt` and `undo` in their own columns; a decision made in a night carries the tag
-// `overnight:<YYYY-MM-DD>`, and a daytime architect decision is the same item without it. Only `ob overnight` writes the
-// format, so it cannot drift; a run doc hand-edited with `ob doc set` is reported, never repaired.
-//
-// Everything here goes through the store seam, so the local command and the API handlers call the same functions.
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { AppError, UsageError } from "./errors.ts";
 import type { Store } from "./db/store.ts";
@@ -225,7 +225,7 @@ export async function startRun(db: Db, input: { project: string; date: string })
   const p = await requireProject(db, input.project);
   const existing = await findRun(db, p.id, p.id, date);
   if (existing) return { run: existing, created: false };
-  // A reference document, as `ob doc add` makes one, tagged in the same transaction as the create.
+
   const id = await createItem(db, { type: "reference", title: runTitle(p.id, date), body: emptySummary(), projectId: p.id, tags: [OVERNIGHT_TAG] });
   return { run: asRun((await getItem(db, id))!, p.id, date), created: true };
 }
@@ -389,7 +389,7 @@ export function renderBackfill(rows: readonly BackfillRow[], dryRun: boolean): s
   ].join("\n");
 }
 
-// --- rendering, shared by the local command and the API client ---------------------------------------------------
+
 
 const NOT_RECORDED = "not recorded";
 

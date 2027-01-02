@@ -1,16 +1,16 @@
-// ob 337: the agent registry through ob 324's store seam.
-//
-// Same two conventions as items.ts: every function takes `Database | Store` and normalises with asStore
-// (the signature WIDENS, so unported callers and existing tests keep passing a raw handle and keep
-// byte-identical sqlite behaviour), and every function is async with every builder AWAITED (.all()/.get()/
-// .run() are the sqlite dialect's synchronous terminators and do not exist on pg-core).
-//
-// Where the documented Postgres differences bite in here:
-//   - count() comes back as a STRING, so agentsActiveWithin goes through readNumber. Un-coerced its
-//     result would compare and add as text, and the capacity check in `ob agents` reads that number.
-//   - no boolean and no json column on `agent`, so store.bool / store.json are not needed.
-//   - ordering is `asc(started_at)`, and started_at is NOT NULL, so the NULLS FIRST/LAST split between the
-//     engines cannot reach it. `heartbeat_at` and `ttl_s` are NOT NULL too, and are only ever compared.
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { asc, count, eq, gte, inArray } from "drizzle-orm";
 import { nowIso } from "../../../apps/cli/src/db.ts";
@@ -30,8 +30,8 @@ export async function agentsActiveWithin(db: Database | Store, withinMs: number)
   return readNumber(rows[0]?.n);
 }
 
-// Agent activity registry (043): who's working on what right now. One row per agent
-// (coexisting — not a lease/mutex). Reuses the lease TTL/heartbeat liveness rule.
+
+
 
 /**
  * ob's OWN workflow words for `agent.status` — this column, and this column only (1189).
@@ -50,7 +50,7 @@ export const AGENT_STATUSES = [
   "planning",
   "working",
   "readying",
-  "needs-human", // parked on the owner: a question, a visual judge, any input (ob 396)
+  "needs-human",
   "blocked",
 ] as const;
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
@@ -79,7 +79,7 @@ export const DEFAULT_AGENT_STATUS: AgentStatus = "working";
  */
 export const LEGACY_AGENT_STATUSES = ["launching", "resolving-comments", "manual-review", "failed"] as const;
 
-export const DEFAULT_AGENT_TTL_S = 900; // 15m — agents run long; heartbeat keeps them alive
+export const DEFAULT_AGENT_TTL_S = 900;
 
 export function isAgentStatus(s: string): s is AgentStatus {
   return (AGENT_STATUSES as readonly string[]).includes(s);
@@ -117,7 +117,7 @@ export function tabTitleEscape(status: string | null, ticket: string | null): st
   const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, "").trim();
   const parts = [status, ticket].filter((p): p is string => !!p).map(clean).filter(Boolean);
   if (parts.length === 0) return "";
-  return `\u001b]0;${parts.join(" · ")}\u0007`; // OSC 0 — set window/tab title, BEL-terminated
+  return `\u001b]0;${parts.join(" · ")}\u0007`;
 }
 
 export interface AgentRow {
@@ -130,8 +130,8 @@ export interface AgentRow {
    *  no run to report (a headless builder, or a t3 row the mirror has not reached yet). NEVER self-set. */
   run: string | null;
   note: string | null;
-  launcher: string | null; // where this agent lives: t3, or a legacy value on an old row (#125/#79); null = unknown
-  session_id: string | null; // the Claude Code session this agent was launched with (#126); null = not resumable
+  launcher: string | null;
+  session_id: string | null;
   started_at: string;
   heartbeat_at: string;
   ttl_s: number;
@@ -221,7 +221,7 @@ export interface RegisterAgentInput {
   run?: string | null | undefined;
   note?: string | null | undefined;
   launcher?: string | null | undefined;
-  sessionId?: string | null | undefined; // the Claude Code session id this agent was launched with (#126)
+  sessionId?: string | null | undefined;
   ttlS: number;
 }
 
@@ -246,9 +246,9 @@ export async function registerAgent(db: Database | Store, input: RegisterAgentIn
     status = parseAgentStatus(input.status);
     if (status === null) throw new InvalidAgentStatusError(input.status);
   }
-  // `run` is written by the run-state mirror and by nothing else (1189). It is NOT parsed: T3's enum is
-  // the transport's to validate (an unreadable/unknown thread status is reported and skipped there), and
-  // ob's own register surface does not offer the field at all.
+
+
+
   const run = input.run ?? null;
   const row = await s.txn("register the agent", async (tx) => {
     const existing = await getAgent(tx, input.id);
@@ -320,8 +320,8 @@ export async function listAgents(
 ): Promise<AgentStatusRow[]> {
   const s = asStore(db);
   const nowMs = Date.now();
-  // started_at is NOT NULL, so ASC is stable on both engines (the NULLS FIRST/LAST split only shows up on
-  // a nullable ordering column).
+
+
   const rows = (await s.q.select().from(s.t.agent).orderBy(asc(s.t.agent.started_at))) as AgentRow[];
   const leaseExpiredHolders = await expiredLeaseHolders(s, nowMs);
   return rows

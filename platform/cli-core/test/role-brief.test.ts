@@ -1,7 +1,7 @@
-// `ob role brief <team> <role>` and `ob role note <team> <role>` (OS-55).
-// The renderer and the pacing read are tested pure, on fixtures and a fixed `now`. The note and the brief are tested
-// through the CLI twice: locally against a throwaway SQLite store, and over the API, where the CLI's own requests go
-// through `createObApi` on a real Postgres store (a local cluster, no network, no live database).
+
+
+
+
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -225,7 +225,7 @@ describe("renderRoleBrief", () => {
     ends("## Next three", "+37 more", 3);
     const team = sectionOf(text, "## Team");
     expect(team[team.length - 1]).toBe("+4 more");
-    // An inbox line is the body's first line, cut to 160 characters.
+
     const inbox = sectionOf(text, "## Unread inbox")[0]!;
     expect(inbox.slice("#1 from owner (message): ".length)).toHaveLength(160);
     expect(sectionOf(text, "## Note from the last run")).toHaveLength(40);
@@ -246,7 +246,7 @@ describe("readPacing (fixed now)", () => {
   test("44% used at 22% of the week gone reads ahead", () => {
     const p = readPacing(cache("ahead.json", 44, 22, "2026-11-19T11:50:00.000Z"), now);
     expect(p).toMatchObject({ known: true, used_percent: 44, ahead: true });
-    // The share gone is the weekday share of the window, not the clock share.
+
     const resets = Date.parse(JSON.parse(readFileSync(join(scratch, "ahead.json"), "utf8")).usageLimits.windows[0].resetsAt);
     if (p.known) expect(p.elapsed_percent).toBe(weekdayElapsedPercent(new Date(resets - 10080 * 60_000), new Date(resets), now));
   });
@@ -282,7 +282,7 @@ describe("readPacing (fixed now)", () => {
       const mins = 10080;
       const resetsAt = new Date(now.getTime() + ((100 - 20) / 100) * mins * 60_000).toISOString();
       const agFile = join(dir, "antigravity.json");
-      // usageLimits.checkedAt is fresh; top-level checkedAt is stale -> usageLimits.checkedAt wins
+
       writeFileSync(
         agFile,
         JSON.stringify({
@@ -298,7 +298,7 @@ describe("readPacing (fixed now)", () => {
       );
       expect(readPacing(agFile, now)).toMatchObject({ known: true, used_percent: 45, ahead: true });
 
-      // Missing gemini-weekly window (only seven_day present) reads as unknown
+
       const onlyClaude = join(dir, "only-claude.json");
       writeFileSync(
         onlyClaude,
@@ -311,7 +311,7 @@ describe("readPacing (fixed now)", () => {
       );
       expect(readPacing(onlyClaude, now)).toMatchObject({ known: false, reason: `no gemini-weekly window in ${onlyClaude}` });
 
-      // Through `ob role brief`: reads antigravity.json from HOME when OB_USAGE_T3_CACHE is unset
+
       delete process.env.OB_USAGE_T3_CACHE;
       process.env.HOME = dir;
       const caches = join(dir, ".t3", "caches");
@@ -351,7 +351,7 @@ describe("readPacing (fixed now)", () => {
   });
 });
 
-// --- through the CLI, on both stores -----------------------------------------------------------------------
+
 
 interface Harness {
   run(args: string[]): Promise<CliResult>;
@@ -451,7 +451,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const peeked = await brief(h, ["--peek"]);
       expect(sectionOf(peeked, "## Note from the last run")).toEqual(["keep the gate green", "watch PS-9"]);
       expect((await runs(h.store))[0]!.note_shown_at).toBeNull();
-      // The store read (the API's GET) never consumes the note, so a retried or lost reply cannot lose it.
+
       expect((await roleBriefStoreFacts(h.store, "t", "architect")).note?.body).toMatch(/^keep the gate green\nwatch PS-9\n?$/);
       expect((await runs(h.store))[0]!.note_shown_at).toBeNull();
 
@@ -536,7 +536,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(sectionOf(text, "## Planned next steps")).toEqual([`#${id} rebase the open branches [APP-12] (sent to runs ${run.id})`]);
       const lines = text.split("\n");
       expect(lines.indexOf("## Planned next steps")).toBeLessThan(lines.indexOf("## Next three"));
-      // Not marked shown: a second brief lists it again.
+
       expect(sectionOf(await brief(h), "## Planned next steps")).toHaveLength(1);
       expect(sectionOf(await brief(h), "## Planned next steps")).toHaveLength(1);
       expect((await h.run(["role", "next", "t", "architect", "done", String(id)])).code).toBe(0);

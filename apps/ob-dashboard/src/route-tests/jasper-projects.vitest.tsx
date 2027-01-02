@@ -1,7 +1,7 @@
-// Route component tests (happy-dom). Named *.vitest.tsx so repo-root `bun test` skips them; `vitest run` includes them.
+
 // @vitest-environment happy-dom
-// The Projects home: the tiles, one column per stage with its full count, cards, the empty text,
-// the partial line and the signed-out case.
+
+
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectsHome } from "../server/jasper/projects.ts";

@@ -52,7 +52,7 @@ describe("google token loader / auth stub (125)", () => {
 
   test("gmail sync fails cleanly (no crash, no network) when the token file is missing", async () => {
     const lease = await freshPgStore();
-    await setConfig(lease.store, "google_token_path", tmpPath()); // guaranteed-absent path (never the live ~/.google_token)
+    await setConfig(lease.store, "google_token_path", tmpPath());
     await expect(syncGmail(lease.store, {})).rejects.toThrow(/cannot read Google token/);
     await lease.release();
   }, PG_BUDGET);

@@ -1,18 +1,18 @@
-// ob 353 + 416: which `ob` commands go over the API, which stay on this machine.
-//
-// This is the ob 337 servable list reinstated over a different transport, and it is short and explicit for
-// the same reason that one is: a command that reaches half of its data the wrong way is worse than one
-// that refuses, because a refusal is reversible and an answer that was acted on is not.
-//
-// The local-only reasons come from ob 352's `OB_API_LOCAL_ONLY` rather than being restated here, so the
-// server's 404 and the client's refusal cannot give two different accounts of why a command is local.
-//
-// Two classes, and nothing falls between them (416). A HANDLER that is in neither fails the 416 test.
-// unroutedRefusal stays as the safety net for that bug, and is not reachable for any known command.
-//
-//   API_ROUTED     every data path goes over HTTP. No database is opened, on the LAN or off it (D2).
-//   LOCAL_ONLY     the command is about THIS MACHINE (D3), or its store path is not ported (337).
-//                  `daemon` genuinely touches no database, so it runs; the others refuse up front.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { OB_API_LOCAL_ONLY } from "./contract.ts";
 
 /**
@@ -22,7 +22,7 @@ import { OB_API_LOCAL_ONLY } from "./contract.ts";
  * command that also has a machine-local half keeps that half local inside its handler.
  */
 export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
-	// OB-1808: the API host runs these as a job the client polls (api/host-jobs.ts).
+
 	"backup",
 	"db",
 	"cert",
@@ -46,7 +46,7 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"note",
 	"tag",
 	"untag",
-	// OS-216: tag counts, GET /tags.
+
 	"tags",
 	"signin",
 	"whoami",
@@ -57,40 +57,40 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"status",
 	"agent",
 	"agents",
-	// inflight: composed from GET /spinoffs, /leases and /projects, which the server already scopes.
+
 	"inflight",
 	"lease",
-	// OB-2041: SPLIT like `issue landed`: the lease half goes over the API, ss/ufw/route are read HERE.
+
 	"ports",
-	// 357. `secret` and `creds` were not local-only -- they were simply unported, and the refusal that came
-	// with that left a laptop off the LAN unable to read a token it owns. They are here now, with `secret
-	// import` refused by name inside the handler, because import is about THIS machine's files.
+
+
+
 	"secret",
 	"creds",
-	// A shared project's secrets, /projects/:p/secrets. `env run` spawns its child on THIS machine.
+
 	"env",
-	// 1756: `cloudflare` calls the Cloudflare API from THIS machine; its token comes over POST /secrets/read.
+
 	"cloudflare",
-	// `config` is the SERVER's settings table over the wire, so a client flips a setting (spinoff_engine)
-	// without a database path. The client's own API pointer (OMNISLASH_API / ~/.omnislash_api_url) is NOT a
-	// config key, and the handler refuses `remote_host` by name rather than writing it into the server.
+
+
+
 	"config",
-	// 169 + 389: `issue` is SPLIT like `spinoff`. Pairing (list/link/unlink) and reconcile are the store
-	// (and the host's GitHub cred) and are served under /issues. `landed`/`drift` take pairing from the
-	// API and run git HERE — they must not send the caller to the API host (wrong checkout).
+
+
+
 	"issue",
-	// 375: `triage` is a pure DATA command over the store -- list the inbox, clear/reject an item -- so
-	// the whole of it is served: GET /triage, POST /triage/:id/clear|reject.
+
+
 	"triage",
-	// 360. `spinoff` was LOCAL_ONLY and that classification was the bug: its queue half is data (337c had
-	// already ported every write to the store) and its launch half is this machine, and NEITHER of them is
-	// the API host, which holds no checkouts and no launcher. It is here for the same reason `secret` is:
-	// the command is split, and its handler keeps the local half local -- `watch` is refused by name inside,
-	// because fs.watch on a database file has nothing to watch when there is no database.
+
+
+
+
+
 	"spinoff",
-	// 416. Already Postgres-servable (337). Purpose-built endpoints, not POST /rpc.
+
 	"project",
-	// OB-2006: the pages are files on this machine, the facts come over the API (projects, items, config).
+
 	"wiki",
 	"brief",
 	"log",
@@ -99,52 +99,52 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"decision",
 	"staff",
 	"capability",
-	// OB-2004: reference documents. list/show/history/add/set each reach a purpose-built /docs endpoint.
+
 	"doc",
 	"plan",
 	"learning",
 	"memory",
 	"roadmap",
-	// 416: save/set/latest/posted hit the standup table. generate is gone (ob 619).
+
 	"standup",
-	// 456: remaining DATA commands. Purpose-built endpoints. sync executes ON THE HOST (GitHub ingest).
+
 	"person",
 	"whois",
-	// OB-2271: persona tournaments are data, served under /tournaments/*; a match file is read on the caller's
-	// machine and sent as JSON, so it never has to be on the host.
+
+
 	"tournament",
-	// OB-2276: `ci main` and `github hooks` are served under /ci/* and /github/*: the host holds the `github` secret,
-	// the notice rows and the T3 send, so the client only prints.
+
+
 	"ci",
 	"github",
-	// OB-2097: the overnight decision log is data (decision items and run docs), served under /overnight/*.
+
 	"overnight",
 	"review-miss",
-	// OS-170: `machine audit` reads rows and events, served under /machine/audit (an admin family).
+
 	"machine",
-	// OS-310: `ob schedule` is data, served under /schedules (an admin family).
+
 	"schedule",
-	// The good-night lock, served under /night (`GET /night` is a scoped read).
+
 	"night",
-	// Machine holds for flake work, served under /flake (`GET /flake/holds` is a scoped read).
+
 	"flake",
-	// OB-2173: `review readers` is the review_readers row of the config table.
+
 	"review",
 	"cursor",
 	"test-user",
 	"sync",
-	// 582: `deploy` is DATA -- one row per deploy target, written by the deploy scripts (ob-deploy.sh
-	// on the server, the 581 web-dev push from this machine) and read by `deploy status`. OB-1809: `deploy run`
-	// is POST /deploys/run; `--ssh` is the named last resort for when the API is down.
+
+
+
 	"deploy",
-	// 1120: `t3` is SPLIT like `spinoff`. `doctor`/`login` are about THIS machine's T3 server and its
-	// credential file and run here inside the handler; a team (OB-2255) and its role rows cross the wire,
-	// while a role's thread is opened, pinned and titled here, where T3 is.
+
+
+
 	"t3",
-	// `role` is SPLIT like `t3`: the runs and the team cross the wire, the run's thread is read, launched and
-	// settled here, where T3 is.
+
+
 	"role",
-	// A team role's inbox: the messages live on the server, so any machine sends and reads them.
+
 	"send",
 	"inbox",
 ]);

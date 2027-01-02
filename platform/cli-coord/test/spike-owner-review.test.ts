@@ -1,5 +1,5 @@
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
-// In-process only: a fresh SQLite file, a fake T3 seam, no network.
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { freshDbPath, omnislashTeamFor, runCli } from "../../../apps/cli/test/helpers.ts";

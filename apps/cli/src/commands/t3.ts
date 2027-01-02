@@ -51,26 +51,26 @@ import {
   type T3ReadView,
 } from "../t3/read.ts";
 
-// -----------------------------------------------------------------------------
-// `ob t3` (wayfinder 1102, read half 1124): the T3 Code seam's own commands.
-//   t3 doctor   is the transport healthy, end to end, with NAMED failures.
-//   t3 login    mint (or renew) the MCP credential. T3 advertises no refresh
-//               grant, so renewal is re-minting — this is that path.
-//   t3 team     teams (OB-2255): add|edit|join|leave|list|show|rm.
-//   t3 architect|sentinel|muse
-//               open or adopt a team's role thread, idempotently, tracked by
-//               thread id, pinned (OB-2255, 1120).
-//   t3 status   what T3 is doing: the health stages doctor computes, then every
-//               project's threads newest first, joined to the ob ticket each one
-//               belongs to (1124).
-//   t3 projects T3's registered projects, read LIVE — no mirror table (1124).
-//   t3 tree     the team thread → builder graph: T3's own parent links over ob's
-//               rows (1124).
-//   t3 open     resolve a ticket's stamped thread and print its T3 link (1124).
-// The launcher's other half lives in the spinoff drain (`--launcher t3`), which
-// is where a builder thread is opened; NOTHING here dispatches work, and the
-// read subcommands write no T3 state at all.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 interface T3DoctorStage {
   readonly stage: string;
@@ -391,9 +391,9 @@ export function emitSettleSweep(ctx: { mode: Ctx["mode"]; exit?: number | undefi
   if (report.failed > 0) ctx.exit = 1;
 }
 
-// -----------------------------------------------------------------------------
-// `ob t3 status` (1124) — the health stages doctor computes, then the threads.
-// -----------------------------------------------------------------------------
+
+
+
 
 /**
  * The read surface's status report: `doctor` is `buildT3DoctorReport`'s own object (not a re-derivation of
@@ -425,8 +425,8 @@ export function healthNotReadReason(report: T3DoctorReport): string {
 export function renderT3Status(report: T3StatusReport, mode: Mode): string {
   const healthOk = t3HealthOk(report.doctor);
   const { view } = report;
-  // The read's own failure, whichever way it arrives: a failed health stage (the read was never attempted)
-  // or a read that failed after the stages passed. It is a REASON, not a pointer — `-q` prints it alone.
+
+
   const notRead = view.error ?? (healthOk ? null : healthNotReadReason(report.doctor));
 
   if (mode === "json") {
@@ -446,8 +446,8 @@ export function renderT3Status(report: T3StatusReport, mode: Mode): string {
     );
   }
   if (mode === "quiet") {
-    // -q prints the ids when the threads were read, and the REASON when they were not: an empty line plus
-    // exit 1 would be the same silent failure the ticket forbids, in one word instead of a list.
+
+
     if (notRead) return notRead;
     return view.threads.map((t) => t.threadId).join("\n");
   }
@@ -457,10 +457,10 @@ export function renderT3Status(report: T3StatusReport, mode: Mode): string {
   if (report.doctor.version) {
     lines.push(`  build         ${report.doctor.version} · channel ${report.doctor.channel ?? "unknown"}`);
   }
-  // A failed health stage means the threads were NOT read: saying so beats printing "(none)", which reads
-  // as "nothing is running" — the exact confusion the read surface exists to remove. When the STAGES are
-  // printed above (human mode) the line points at them; `-q`/`--json` carry the full reason instead, since
-  // nothing else is printed there.
+
+
+
+
   if (notRead) {
     const line = healthOk ? notRead : "T3 is not healthy; fix the failed stage above (`ob t3 doctor`)";
     lines.push(`  threads       not read — ${line}`);
@@ -583,8 +583,8 @@ async function teamsStage(store: Ctx["db"] | NonNullable<Ctx["store"]>): Promise
 
 export async function cmdT3(ctx: Ctx): Promise<void> {
   const sub = ctx.args[0] ?? "doctor";
-  // OB-2255: a flag this subcommand does not read is refused by name, before anything is read or changed
-  // (an ignored `--dry-run` once opened a real thread).
+
+
   refuseUnreadFlags(`ob t3 ${sub}`, ctx.flags, t3SubcommandReads(ctx.args));
   const env = process.env;
   const baseUrl = ctx.flags["base-url"] ?? t3BaseUrl(env);
@@ -611,7 +611,7 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
   if (sub === "doctor") {
     const { credential, readError } = credentialOrError(env);
     const report = await buildT3DoctorReport(baseUrl, credential, env, readError);
-    // Added here, not in buildReport, so it runs when T3 is down or the credential expired.
+
     const teams = await teamsStage(store);
     report.stages.push(teams);
     if (!teams.ok) report.ok = false;
@@ -623,9 +623,9 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
   if (sub === "status") {
     const { credential, readError } = credentialOrError(env);
     const doctor = await buildT3DoctorReport(baseUrl, credential, env, readError);
-    // The health stages come FIRST and on their own: an unreachable server or a rejected credential is
-    // answered by printing them and exiting non-zero, never by an empty thread list that reads as
-    // "nothing is running" (the ticket's rule). `ob t3 doctor` is the remedy the failed stage names.
+
+
+
     if (!t3HealthOk(doctor)) {
       print(renderT3Status({ doctor, view: unreadT3View(healthNotReadReason(doctor)) }, ctx.mode));
       ctx.exit = 1;
@@ -633,8 +633,8 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
     }
     const view = await readT3View(t3RowSource(store), {}, await readT3Seam());
     print(renderT3Status({ doctor, view }, ctx.mode));
-    // A read that failed after the stages passed, or an unreadable ob join, is still not a complete
-    // answer: it is printed (the threads that WERE read stay visible) and the exit code says so.
+
+
     warnQuietDiagnostics(view, ctx.mode);
     if (view.error || view.rowsError) ctx.exit = 1;
     return;
@@ -656,9 +656,9 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
     const includeSubagents = !!ctx.flags.subagents;
     const view = await readT3View(t3RowSource(store), { includeSubagents }, await readT3Seam());
     if (view.error) {
-      // No tree at all: the failure is printed (with its remedy, from the decoration) and the exit code
-      // is non-zero — never an empty tree that reads as "nothing is running". `-q` prints the reason
-      // ALONE, like `t3 status -q` does, so quiet output stays one machine-readable line.
+
+
+
       print(
         ctx.mode === "json"
           ? JSON.stringify({ projects: [], error: view.error, rows_error: null }, null, 2)
@@ -677,7 +677,7 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
           ? view.threads.map((t) => t.threadId).join("\n")
           : renderT3Tree(tree, { unreadable: view.unreadable, truncated: view.truncated, rowsError: view.rowsError }),
     );
-    // The human and the JSON views carry the SAME diagnostics; the exit code carries them too.
+
     warnQuietDiagnostics(view, ctx.mode);
     if (view.rowsError) ctx.exit = 1;
     return;
@@ -700,8 +700,8 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
       threadId = hit.threadId;
       ticket = hit.row.ticket_ref;
     }
-    // The thread is READ, not assumed: a stale id would otherwise print a link to nothing, and an
-    // unreachable T3 must fail here like every other read command rather than hand out a dead link.
+
+
     const thread = await readT3Thread(await readT3Seam(), threadId);
     print(
       renderT3Open(

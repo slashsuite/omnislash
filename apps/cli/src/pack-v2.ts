@@ -62,9 +62,9 @@ async function projectFor(s: Store, initiative: string, lock: boolean) {
   return row && row.status !== "moving" ? id : null;
 }
 
-// Lock first so the version query sees edits committed while waiting for
-// the row. SQLite already holds the write transaction. Keep ordinary reads
-// in one statement so a move cannot separate ownership and version checks.
+
+
+
 export async function validPackReference(s: Store, project: string, id: string, version: number, lock: boolean) {
   const { item, event } = s.t;
   const owned = and(eq(item.id, id), eq(item.project_id, project), eq(item.type, "reference"));
@@ -177,8 +177,8 @@ export async function packV2(s: Store, rel: Release) {
   const items = await current(s, rel.initiative + "/" + rel.release);
   const project = await projectFor(s, rel.initiative, false);
   const facts: ReleaseFacts = jasperFacts({ requirements: [], criteria: [], popia: [], questions: [], risks: [], scope: [] });
-  // Include stale links too. A document moved back into the project can revive
-  // a second definition of a condition that was reused while it was absent.
+
+
   const bindings = new Map<string, DocumentLink["condition"] | null>();
   for (const { record: { evidence } } of items) {
     if (evidence?.kind !== "document" || !evidence.condition) continue;

@@ -1,8 +1,8 @@
-// OS-134: a paused or archived project's tickets are not dispatched. `ob spinoff`, `ob spinoff queue` and the API
-// enqueue refuse one before the row exists, naming the status; `ob spinoff drain` (and the API's launchable read)
-// leaves an already-queued row pending, reported as not ready. `--allow-paused '<why>'` overrides: the reason goes
-// on the item's Decisions trail, bound to the row, and that row then launches (a drain reads the trail by row id).
-// Modelled on `--no-flake-slot` (spinoff-flake.ts).
+
+
+
+
+
 
 import type { Database } from "bun:sqlite";
 import { AppError, UsageError } from "../../../apps/cli/src/errors.ts";

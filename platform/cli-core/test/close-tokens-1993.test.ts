@@ -1,9 +1,9 @@
-// OB-1993: lands record no tokens. Over the API, `ob close` is served by the host, which has no builder transcripts,
-// so every land recorded `- tok`. The client now reads each landable row's tokens on its own machine and sends them
-// with the close; the host records them. And a landed row with no count can be backfilled through a token-only write.
-//
-// Hermetic: the API is the real server over a temp sqlite store, called in-process as the client's transport. The
-// transcripts are fixtures under a temp projects dir. No network, no live DB.
+
+
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -40,7 +40,7 @@ beforeEach(() => {
   mkdirSync(clientHome, { recursive: true });
   mkdirSync(serverHome, { recursive: true });
   prevDir = process.env[CLAUDE_PROJECTS_DIR_ENV];
-  process.env[CLAUDE_PROJECTS_DIR_ENV] = projectsOf(clientHome); // the client's reads see the fixture transcripts
+  process.env[CLAUDE_PROJECTS_DIR_ENV] = projectsOf(clientHome);
 });
 afterEach(() => {
   if (prevDir === undefined) delete process.env[CLAUDE_PROJECTS_DIR_ENV];
@@ -178,7 +178,7 @@ describe("recordSpinoffTokens (OB-1993)", () => {
 describe("ob spinoff tokens backfill (OB-1993)", () => {
   async function twoLanded() {
     const a = await seed("merged");
-    // A second landed row in the same store, with no transcript anywhere: not recoverable.
+
     const otherWt = join(dir, "acme.gone");
     const { row } = await enqueueSpinoff(a.db, { ticketRef: "OB-7", repo: "/r/acme", branch: "ob-7", mode: "interactive", brief: "b", worktree: otherWt });
     orm(a.db).update(spinoff).set({ status: "merged", worktree: otherWt }).where(eq(spinoff.id, row.id)).run();

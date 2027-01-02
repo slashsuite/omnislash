@@ -1,7 +1,7 @@
-// OS-310: `ob schedule`, the scheduled job tracker (see ../scheduled-jobs.ts for the record, ../schedule.ts for the
-// schedule). Slice 1 stores jobs and shows their runs; the runner that fires them is OS-311.
-//
-// One procedure serves the store and the API client: each passes a `ScheduleBackend` for the data.
+
+
+
+
 import type { Database } from "bun:sqlite";
 import type { Ctx, Flags } from "../ctx.ts";
 import type { Store } from "../db/store.ts";

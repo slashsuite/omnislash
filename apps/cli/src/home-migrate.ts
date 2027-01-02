@@ -1,8 +1,8 @@
-// OS-215: a machine moved from omnibus keeps its T3 credential and Google OAuth state in ~/.omnibus, while
-// OmniSlash reads ~/.omnislash. Decided by Jacobus, 2026-11-25: migrate once. The first `ob` run on such a
-// machine copies those files into a new ~/.omnislash and leaves ~/.omnibus as it was; from then on only
-// ~/.omnislash is read. A ~/.omnislash that exists in any form (a directory, or the hand-made symlink to
-// ~/.omnibus on the desktop that predates this) is never touched.
+
+
+
+
+
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +52,7 @@ export function migrateOmnibusHome(home: string = homedir()): string[] | null {
     try {
       renameSync(staging, target);
     } catch (err) {
-      // Another `ob` renamed its copy into place first: that one is the migration.
+
       if (present(target)) return null;
       throw err;
     }

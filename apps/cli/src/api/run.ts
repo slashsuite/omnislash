@@ -1,14 +1,14 @@
-// ob 353: what `ob` does when this machine is an API client.
-//
-// This is the whole of the client's routing, and it runs BEFORE any database is opened. A known HANDLER
-// has two outcomes (416 killed the unrouted third class):
-//
-//   1. the command is routed  -> its API handler makes one typed call and renders the answer.
-//   2. it is local-only       -> it runs here (`daemon`, which touches no tracker data) or refuses BY NAME.
-// unroutedRefusal is the safety net for a HANDLER added without classification.
-//
-// No branch below asks where the machine is, and none of them opens a store. That is map decision D2: one
-// data path, or a loud refusal.
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import type { Ctx, Flags } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
@@ -172,8 +172,8 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 	}
 
 	if (local) {
-		// A local-only command that needs no tracker data. It gets handles that refuse by name rather than
-		// a connection, so "runs locally" can never quietly become "opened a second path to the data".
+
+
 		const handler = options.localHandler;
 		if (!handler) {
 			process.stderr.write(`error: ${localOnlyRefusal(command, local.reason, local.where)}\n`);
@@ -191,9 +191,9 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 	const cwd = options.cwd ?? process.cwd();
 	let client: ApiClient;
 	let servers: Servers | undefined;
-	// `--server` is read by servers.ts and never reaches a handler.
+
 	const { server: _server, ...flags } = options.flags;
-	// The night lock is the user's, so it is read from home; with two servers and no home there is none to read.
+
 	let readNight: (() => Promise<string | null>) | null;
 	let merged = false;
 	let looped = false;
@@ -203,14 +203,14 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 			const route = await chooseServer(servers, { command, args, flags: options.flags, cwd });
 			if (route.notice) process.stderr.write(`${route.notice}\n`);
 			if (route.merged) {
-				// A merged read waits on both servers, so each gets a shorter deadline and retry than one server would.
+
 				servers = new Servers(options.servers, { transport: options.transport, download: options.download, ...mergedClientLimits() });
 				merged = true;
 			}
-			// A looped drain or reconcile writes and may launch, so it keeps the default limits.
+
 			if (route.looped) looped = true;
 			client = servers.client(route.label ?? servers.defaultLabel());
-			// Built only when a guarded command reads the lock, so an unused home token is never read.
+
 			const named = servers;
 			readNight = named.home ? async () => (await named.client("home").night()).lock?.until ?? null : null;
 		} else {
@@ -248,14 +248,14 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 		hostJobWait: options.hostJobWait,
 	};
 	try {
-		// The good-night lock: a guarded command reads `GET /night` first. A failed read warns and the command runs.
+
 		if (readNight) await refuseAtNight(command, args, readNight, warn);
 		await handler(ctx);
-		// A project added, renamed or removed changes which server lists it.
+
 		if (command === "project") servers?.dropProjectCache();
 		const code = ctx.exit ?? 0;
-		// The same guarantee the local path gives (149): a `--json` invocation either prints parseable JSON
-		// or exits non-zero with a reason, never both silent and successful.
+
+
 		if (mode === "json" && code === 0 && printedBytes() === 0) {
 			process.stderr.write(`error: '${command}' produced no --json output (this is a bug in ob, not in the caller)\n`);
 			return 1;

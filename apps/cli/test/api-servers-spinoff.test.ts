@@ -1,6 +1,6 @@
-// `spinoff` with a home and a team server: a team ticket's queue, launch check and handoff go to team and leave home
-// untouched, and `drain` and `reconcile` run their pass on each server in turn. Offline: both servers are real Bun
-// servers on 127.0.0.1 (test/support/two-servers.ts), and the handoff's checkout is a fixture with git and gh stubbed.
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { __setSh } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { __setT3Seam, type T3Seam } from "../src/t3/dispatch.ts";
@@ -102,7 +102,7 @@ describe("a team ticket with both servers", () => {
 		const body = JSON.parse(enqueue[0]!.body) as Record<string, unknown>;
 		expect(body.ticket_ref).toBe("SS-7");
 		expect(body.dispatcher_thread_id).toBe("thread-of-the-dispatcher");
-		// dispatched_by is the server's own: the token's user, never a field the client sends.
+
 		expect(body.dispatched_by).toBeUndefined();
 		expect(s.home.writes()).toHaveLength(0);
 		expect(spinoffTraffic(s.home)).toEqual([]);
@@ -130,8 +130,8 @@ describe("a team ticket with both servers", () => {
 		const row = spinoffRow(21, "SS-7", { status: "launched", repo: worktree, worktree, branch: "fix-the-widget", base_sha: "a".repeat(40) });
 		s.team.spinoffs.push(row);
 		s.team.routes.set("POST /spinoffs/ready", (body) => ({ row: { ...row, id: body.id, status: "ready-for-gate" }, already: false, leasesReleased: true }));
-		// Even with CI unchecked, the public-repo check reads the PR. Model a clean
-		// branch one commit ahead of main without depending on local git or gh.
+
+
 		undoSh = __setSh(([tool, , , command, arg, , rev]) => {
 			const ok = (out: string) => ({ ok: true, out, err: "" });
 			if (tool === "gh") return { ok: false, err: "no git remotes found" };
@@ -174,7 +174,7 @@ describe("drain and reconcile with both servers", () => {
 		expect(team!.split("\n")[0]).toBe("[team]");
 		expect(team).toContain("⏸ SS-8: left queued, ticket:SS-8 held by someone-else");
 		expect(team).not.toContain("OB-");
-		// Home's pass ends before team's starts.
+
 		expect(s.home.seen.at(-1)!.at).toBeLessThan(s.team.seen.find((r) => r.path === "/spinoffs/config")!.at);
 	});
 
@@ -213,7 +213,7 @@ describe("drain and reconcile with both servers", () => {
 		expect(res.code).toBe(1);
 		expect(res.out.split("\n")[0]).toBe("[team]");
 		expect(paths(s.team.writes())).toEqual(DRAIN_WRITES);
-		// Home also holds the night lock, so its read warns first; that warning is the lock's, not the drain's.
+
 		const errors = res.err.trim().split("\n").filter((l) => !l.startsWith("warning: could not read the good-night lock"));
 		expect(errors).toHaveLength(1);
 		expect(errors[0]).toStartWith(`error: the home (${s.home.url}) server failed: `);
@@ -239,7 +239,7 @@ describe("drain and reconcile with both servers", () => {
 		expect(res.out.split("\n")[0]).toBe("[home]");
 		expect(res.out).not.toContain("[team]");
 		expect(res.err).toBe(`note: skipped the team (${s.team.url}) server: it maps no repo 'widgets'\n`);
-		// Team's pass stops at its config, before it reconciles, claims or launches.
+
 		expect(s.team.writes()).toHaveLength(0);
 		expect(spinoffTraffic(s.team)).toEqual(["GET /spinoffs/config"]);
 		const json = await run(["spinoff", "drain", "--repo", "widgets", "--json"]);

@@ -13,12 +13,12 @@ function identifier(value: unknown): string {
   return value;
 }
 
-// Snapshot only own data fields. Never invoke accessors or serialize the caller's objects.
+
 function fields(value: unknown, allowed: string[]): Record<string, unknown> {
   check(typeof value === "object" && value !== null && !types.isProxy(value) && !Array.isArray(value));
   const proto = Object.getPrototypeOf(value);
   check(proto === null || proto === Object.prototype);
-  // A clone would traverse hidden collection entries, including their getters.
+
   check(!types.isMap(value) && !types.isSet(value));
   const data: Record<string, unknown> = Object.create(null);
   for (const key of Reflect.ownKeys(value)) {
@@ -48,8 +48,8 @@ function parsePr(value: unknown) {
   return { repo: identifier(repo), number, head };
 }
 
-// A stripped prototype can hide a built-in brand. Structured cloning preserves
-// those brands or fails. Only clone after checking every reachable data field.
+
+
 function checkRecordBrands(value: unknown) {
   try {
     const copy = structuredClone(value) as Record<string, unknown>;
@@ -94,7 +94,7 @@ function uniqueFacts(input: readonly unknown[]) {
     check(descriptor?.enumerable && "value" in descriptor);
     const fact = parseFact(descriptor.value);
     const prior = events.get(fact.eventId);
-    // Parsing rebuilds each level in fixed field order, including optional facets.
+
     check(!prior || JSON.stringify(prior) === JSON.stringify(fact));
     events.set(fact.eventId, fact);
   }

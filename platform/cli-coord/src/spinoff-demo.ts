@@ -4,11 +4,11 @@ import { warn } from "../../../apps/cli/src/output.ts";
 import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
 import { refKey } from "./clean-repo.ts";
 
-// Demos: a ticket tagged `demo` runs a pinned copy of a repo (a worktree at one commit) whose server stays up
-// until the owner ends it with `ob spinoff demo-done <ref>`. A demo has no commit to gate and no PR to land, so
-// it follows the spike pattern: the row stays `launched` while the demo runs, and its end is an ordinary
-// `failed` row whose error carries the `demo:` marker. A demo row is known by its branch, `demo/<ref>`, so
-// every lifecycle pass can leave it alone without reading the ticket's tags.
+
+
+
+
+
 
 const DEMO_TAG = "demo";
 const DEMO_PREFIX = "demo:";
@@ -135,7 +135,7 @@ export function pinDemoDispatch(
   sh: DemoSh,
   input: { ref: string; repoPath: string; branch: string; worktree: string; sha: string | undefined; live: Pick<SpinoffRow, "id" | "status" | "worktree" | "t3_thread_id" | "base_sha"> | null | undefined },
 ): string {
-  const queued = input.live?.status === "pending" ? input.live : null; // `spinoff queue` made it: this dispatch launches it
+  const queued = input.live?.status === "pending" ? input.live : null;
   if (input.live && !queued) throw new AppError(liveDemoRefusal(input.ref, input.live));
   if (queued?.base_sha && input.sha === undefined) return queued.base_sha;
   const baseSha = resolveDemoSha(sh, input.repoPath, input.sha);
@@ -146,7 +146,7 @@ export function pinDemoDispatch(
   return baseSha;
 }
 
-// --- ob spinoff demo-done ------------------------------------------------------------------------------
+
 
 const SUFFIX = "-before";
 /** A demo's before copy: its worktree and branch are the after copy's with `-before` appended. Pure. */
@@ -205,13 +205,13 @@ function insideDir(path: string, dir: string): boolean {
 
 /** Every pid whose cwd or binary is inside `worktree`, except `own`. */
 export function demoPids(table: DemoProcessTable, worktree: string, own: readonly number[]): number[] {
-  // /proc gives canonical paths, so a worktree reached through a symlink is matched by its real path too.
+
   const dirs = [worktree];
   try {
     const real = realpathSync(worktree);
     if (real !== worktree) dirs.push(real);
   } catch {
-    // gone already: only the recorded path can match
+
   }
   return table.filter((p) => !own.includes(p.pid) && p.paths.some((path) => dirs.some((d) => insideDir(path, d)))).map((p) => p.pid).sort((a, b) => a - b);
 }
@@ -292,7 +292,7 @@ async function stopProcesses(worktree: string, deps: DemoDoneDeps, lines: string
 }
 
 function removeWorktree(row: SpinoffRow, deps: DemoDoneDeps, lines: string[]): void {
-  // Run from inside the demo (its own thread), the cwd would vanish with the folder: step out to the repo first.
+
   if (insideDir(process.cwd(), row.worktree) && existsSync(deps.repoPath)) process.chdir(deps.repoPath);
   if (existsSync(row.worktree)) {
     const rm = deps.sh(["git", "-C", deps.repoPath, "worktree", "remove", "--force", row.worktree]);
@@ -325,7 +325,7 @@ export async function demoDone(row: SpinoffRow, builderId: string, deps: DemoDon
   const live = row.status !== "failed" && row.status !== "merged";
   if (!live && !isDemoEnd(row)) throw new AppError(`demo-done: spinoff #${row.id} (${row.ticket_ref}) is ${row.status} (${row.error ?? "no error"}), not a live or ended demo`);
   const here = existsSync(row.worktree);
-  // Only a queued row is surely nowhere: a launching one may have made its worktree on another machine already.
+
   const unlaunched = row.status === "pending";
   if (live && !here && !unlaunched) {
     throw new AppError(`demo-done: the demo worktree ${row.worktree} is not on this machine. Run ob spinoff demo-done ${row.ticket_ref} on the machine where that path is`);
@@ -348,7 +348,7 @@ export async function demoDone(row: SpinoffRow, builderId: string, deps: DemoDon
     else lines.push(`  processes: already stopped (no worktree at ${before.worktree})`);
     removeWorktree(before, deps, lines);
   }
-  // Both holders, always: a row queued without a before copy may still have taken nothing, and a release of nothing is a no-op.
+
   const released = await deps.releaseLeases([demoHolder(row.ticket_ref, "after"), demoHolder(row.ticket_ref, "before")]);
   lines.push(released.length ? `  ports: released ${released.join(", ")}` : "  ports: already released");
   if (await deps.closed()) lines.push(`  already done: ${row.ticket_ref} is closed`);

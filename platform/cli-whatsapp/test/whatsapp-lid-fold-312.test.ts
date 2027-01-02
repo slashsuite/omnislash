@@ -8,19 +8,19 @@ import type { Store } from "../../../apps/cli/src/db/store.ts";
 
 const PG_BUDGET = spawnBudget(2);
 
-// ob 312. Found on a store paired fresh on 2026-08-17: EVERY message from one contact was ingested twice,
-// once under `27000000014@s.whatsapp.net` and once under `70000000000001@lid`, with the SAME bridge id.
-// The dedupe key is (chat_jid, id) and the chat jid was stored raw while only the SENDER was canonicalized
-// (164), so one conversation became two chats — doubling the feed, doubling AI draft context, and splitting
-// per-chat prefs (hide / favorite / ai-off) across two halves of one thread.
-//
-// Two things are held here. Ingest must not CREATE the duplicate, and a fold must repair the ones already
-// stored — but a fold must never lose a message, and must never merge two people on a guess.
+
+
+
+
+
+
+
+
 
 const PHONE = "27000000014@s.whatsapp.net";
 const LID = "70000000000001@lid";
 const LID_LOCAL = "70000000000001";
-const OTHER_LID = "55555555555555@lid"; // deliberately NOT in the map
+const OTHER_LID = "55555555555555@lid";
 
 interface Msg {
   id: string;
@@ -44,7 +44,7 @@ function fixtureBridge(msgs: Msg[]): Database {
   const seen = new Set<string>();
   for (const m of msgs) {
     if (!seen.has(m.chat_jid)) {
-      // The bridge names a @lid chat with the bare LID digits — which is an id, not a name.
+
       b.query("INSERT INTO chats(jid, name) VALUES(?, ?)").run(
         m.chat_jid,
         m.chat_name === undefined ? (m.chat_jid.endsWith("@lid") ? m.chat_jid.split("@")[0]! : "Sophie Pages") : m.chat_name,
@@ -98,8 +98,8 @@ describe("ingest no longer creates the @lid duplicate (312)", () => {
         { id: "m1", chat_jid: LID, content: "As they foldable and like new" },
       ]);
       const res = await syncWhatsapp(db, { bridge, contacts: fixtureContacts([[LID_LOCAL, "27000000014"]]), backfill: true });
-      expect(res.messages).toBe(2); // the bridge really does hold two rows
-      expect(res.ingested).toBe(1); // ob holds one
+      expect(res.messages).toBe(2);
+      expect(res.ingested).toBe(1);
       const stored = (await rows(db));
       expect(stored.length).toBe(1);
       expect(stored[0]!.chat_jid).toBe(PHONE);
@@ -112,8 +112,8 @@ describe("ingest no longer creates the @lid duplicate (312)", () => {
     const lease = await freshPgStore();
     const db = lease.store;
     try {
-      // Order matters: the update path only ever touches `status`, so a bad chat_name written first would
-      // never be corrected by the phone copy that follows.
+
+
       const bridge = fixtureBridge([
         { id: "m1", chat_jid: LID, timestamp: "2026-08-17T19:00:00Z" },
         { id: "m1", chat_jid: PHONE, timestamp: "2026-08-17T19:00:01Z" },
@@ -221,9 +221,9 @@ describe("folding the rows that were already stored (312)", () => {
       const stored = (await rows(db));
       expect(stored.length).toBe(1);
       expect(stored[0]!.chat_jid).toBe(PHONE);
-      // The LID digits were a chat id, not a name, so they do not survive as one.
+
       expect(stored[0]!.chat_name).toBeNull();
-      // And the message itself is still there.
+
       const content = (await db.q
         .select({ content: db.t.whatsappMessage.content })
         .from(db.t.whatsappMessage)
@@ -239,11 +239,11 @@ describe("folding the rows that were already stored (312)", () => {
     const db = lease.store;
     try {
       await seedDuplicate(db);
-      // This used to be the fiddliest part of 312: whatsapp_fts was a hand-maintained shadow table keyed
-      // by the row's implicit rowid, so the fold had to delete the fts row FIRST, and an orphan would
-      // surface the deleted copy in search forever, pointing at a rowid that might later belong to a
-      // different message. search_vec is GENERATED on the row itself now, so it cannot outlive it -- and
-      // the assertion is on the search, which is what anyone actually cared about.
+
+
+
+
+
       expect((await searchWhatsapp(db, "foldable")).length).toBe(2);
       await foldLidChats(db, MAP);
       const hits = await searchWhatsapp(db, "foldable");

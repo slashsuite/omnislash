@@ -13,7 +13,7 @@ export type HoldActor = { by: string; roles: readonly ("pm" | "io" | "deputy_io"
 type Trail = { id: string; target: string; kind: string };
 
 export function holdExpiry(heldAt: string) {
-  // South Africa stays at UTC+2. Count public holidays as weekdays to err toward early deletion.
+
   const offset = 2 * 3600000;
   const local = new Date(Date.parse(heldAt) + offset);
   for (let left = 5; left > 0;) {
@@ -58,14 +58,14 @@ function expireHolds(db: Db, now: string, scope: ExpiryScope) {
   });
 }
 
-// Commit expiry independently so a later refusal cannot restore an expired body.
+
 async function afterExpiry<T>(db: Db, scope: ExpiryScope, name: string, run: (s: Store) => Promise<T>) {
   const store = asStore(db);
   await expireHolds(store, nowIso(), scope);
   return store.txn(name, run);
 }
 
-// target is built from trusted record keys, never from the submitted text.
+
 export function screenInput(db: Db, { text, target, by }: { text: string; target: string; by: string },
   checkEligibility?: (s: Store) => Promise<void>) {
   return afterExpiry(db, { target }, "screen input", async (s) => {
@@ -140,7 +140,7 @@ export function readHold(db: Db, id: string, actor: HoldActor) {
   });
 }
 
-// Apply must use only this transaction's store. A failed release can be retried.
+
 type Apply = (text: string, target: string, s: Store) => Promise<void>;
 
 function decide(db: Db, id: string, actor: HoldActor, apply?: Apply) {

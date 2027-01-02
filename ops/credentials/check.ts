@@ -10,7 +10,7 @@ export type Profile = (typeof profiles)[number];
 
 function directDatabase(bytes: Buffer): boolean {
   const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  // Python and JS trim different Unicode whitespace. Require ASCII before either can trim it.
+
   if (/[^\x20-\x7e\t\r\n]/.test(raw)) return false;
   const value = raw.trim();
   if (/[\x00-\x1f\x7f]/.test(decodeURIComponent(value))) return false;
@@ -20,11 +20,11 @@ function directDatabase(bytes: Buffer): boolean {
   const authority = parts[1]!;
   if (!/^(?:[a-z0-9._~!$&'()*+,;=:%-]+@)?(?:[a-z0-9_.-]+|\[[a-f0-9:.]+\])(?::[0-9]{1,5})?$/i.test(authority)) return false;
   const url = new URL(value);
-  // Backup passes the host literally and decodes the original path. URL removes dot segments.
+
   return url.port !== "0" && decodeURIComponent(parts[2]!) === decodeURIComponent(url.pathname);
 }
 
-// Only the current field may cross the error boundary, even for loader or parser errors.
+
 let field = "profile";
 function file(name: string): string {
   field = name;

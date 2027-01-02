@@ -5,34 +5,34 @@ import { githubGql, readGithubToken } from "./net.ts";
 import { settingFor } from "./settings.ts";
 import { asStore, type Store } from "./db/store.ts";
 
-// Surface the wayfinder "frontier" (takeable tickets) in `ob status` (060/221). Tickets now live as
-// GitHub issues labelled `wayfinder:task`/`wayfinder:epic` (decision #27) — the maps stay markdown in
-// `wayfinder/`, only the TICKET/frontier source is GitHub. Kept isolated so ob never hard-depends on
-// wayfinder: callers get null when there is no `wayfinder/` dir near cwd OR on any fetch/auth/network
-// error, and the status snapshot just omits the section.
+
+
+
+
+
 
 export interface WayfinderTicket {
-  id: number; // the GitHub issue number
+  id: number;
   title: string;
-  status: string; // "open" | "closed" (issue state, lowercased)
-  assignee: string | null; // the GitHub login of the (first) assignee, or null when unclaimed
-  blocked_by: number[]; // issue numbers parsed from a `Blocked by #N` line in the body
-  url: string; // the issue URL
+  status: string;
+  assignee: string | null;
+  blocked_by: number[];
+  url: string;
 }
 
 export interface FrontierView {
   dir: string;
-  takeable: WayfinderTicket[]; // open, unassigned, every blocker closed — ordered by id
-  blocked: number; // other open tickets (blocked or claimed)
+  takeable: WayfinderTicket[];
+  blocked: number;
 }
 
 /** The raw issue shape the fetch seam yields — the minimum the frontier needs. */
 export interface GithubIssue {
   number: number;
   title: string;
-  state: string; // "OPEN" | "CLOSED"
-  assignees: string[]; // logins
-  labels: string[]; // names
+  state: string;
+  assignees: string[];
+  labels: string[];
   body: string | null;
   url: string;
 }
@@ -97,7 +97,7 @@ export function computeFrontier(tickets: WayfinderTicket[]): { takeable: Wayfind
   return { takeable, blocked: open.length - takeable.length };
 }
 
-// --- live GitHub fetch ------------------------------------------------------
+
 
 const ISSUES_QUERY = `
 query($q: String!, $after: String) {
@@ -136,8 +136,8 @@ interface IssueSearchResp {
  */
 export async function fetchIssuesLive(db: Database | Store, repo: string): Promise<GithubIssue[]> {
   const store = asStore(db);
-  // 389: the token read is on the store seam (337 branch G). The old sqlite gate was leftover from
-  // when net.ts was unported; it blocked `ob issue reconcile`/`drift` on the postgres API host.
+
+
   const token = await readGithubToken(store);
   const q = `repo:${repo} is:issue label:wayfinder:task,wayfinder:epic`;
   const out: GithubIssue[] = [];
@@ -172,11 +172,11 @@ export async function readFrontier(
   start: string = process.cwd(),
   fetchIssues: IssueFetcher = fetchIssuesLive,
 ): Promise<FrontierView | null> {
-  // Offline escape hatch (mirrors the OMNISLASH_DB test convention): when set, the frontier is skipped
-  // entirely so the CLI never reaches out to GitHub. The e2e test harness sets it so command-path tests
-  // (`ob status` runs from the repo, which has a `wayfinder/` dir) stay off the network; direct callers
-  // that inject their own `fetchIssues` don't go through here with it set. Honoured only for the LIVE
-  // fetcher — an explicitly injected fetcher (unit tests) is always used.
+
+
+
+
+
   if (process.env.OMNISLASH_DISABLE_FRONTIER && fetchIssues === fetchIssuesLive) return null;
   const dir = findWayfinderDir(start);
   if (!dir) return null;
@@ -186,6 +186,6 @@ export async function readFrontier(
     const { takeable, blocked } = computeFrontier(tickets);
     return { dir, takeable, blocked };
   } catch {
-    return null; // graceful degradation — status simply omits the frontier section
+    return null;
   }
 }

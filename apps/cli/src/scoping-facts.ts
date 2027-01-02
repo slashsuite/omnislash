@@ -14,8 +14,8 @@ import { POPIA } from "./popia.ts";
 import { packV2 } from "./pack-v2.ts";
 import { measureRecord } from "./measure-definition.ts";
 import { staffDirectoryFor } from "./staff-admin.ts";
-// The Scoping page's read half: one release's scoping records and its freeze readiness. It only reads the store
-// and builds the facts the shared release checks expect; the checks themselves live in platform/state-machine.
+
+
 import { freezeChecks, coverageState, type Check } from "../../../platform/state-machine/src/release-checks.ts";
 import { jasperChecks, jasperFacts } from "./release-facts.ts";
 import { staffStatus } from "./staff-records.ts";
@@ -53,7 +53,7 @@ export type ScopingView = {
 };
 
 const opt = <T,>(v: T | null | undefined) => (v === null || v === undefined || v === "" ? undefined : v);
-// Drops the unset fields, so the result fits the checks' optional (never undefined) fields.
+
 type Defined<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
   [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
 };
@@ -113,7 +113,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const entries = (kind: "decision" | "signoff") => of(kind).map(x =>
     omitEmpty({ key: x.key, title: x.title, open: x.status !== "closed", outcome: opt(x.resolution), owner: opt(x.owner), due: opt(x.due) }));
   const risks = of("risk").map(x => omitEmpty({ ...issue(x), answer: opt(x.resolution) }));
-  // Only the id, the discovery mark and the decision state: never the evidence or reasons behind them.
+
   const popiaRows = (await s.q.select({ key: p.pop_id, discovery: p.discovery, decision: p.decision })
     .from(p).where(and(eq(p.initiative, initiative), eq(p.release, release))))
     .sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
@@ -137,7 +137,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
-  // Capture the exact check inputs on the server without attaching private records to the page.
+
   if (pack) capture?.({ pack, sr1, sr4 });
   let freeze: ScopingView["freeze"];
   let staffRules: ScopingView["staffRules"];
@@ -157,7 +157,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
       const route = await ioRouting(s, directory);
       reader ||= !!actor && [...route.io, ...route.deputyIo].includes(actor.email);
     } catch {
-      // Only the assigned PM is known if routing is unavailable.
+
     }
     const unavailable = reader ? { available: false } as const : undefined;
     documentPack = await readScopingPack(s, directory, planReaderId, { initiative, release }, pack)
@@ -233,7 +233,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     ...(cost && { cost }),
     ...(evidence && { evidence }),
     ...(plans && { plans }),
-    // Pack condition bindings alone cannot establish rollout readiness.
+
     checks: checks.map(check => {
       if (check.id === "recheck" && evidence) return freezeChecks(facts).find(c => c.id === check.id)!;
       if (check.id === "check-10" && conditions?.current) return freezeChecks(facts).find(c => c.id === check.id)!;

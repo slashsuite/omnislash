@@ -1,12 +1,12 @@
-// OB-1991: the model trial. While a trial is active, a dispatch inside its complexity range (OS-177) runs twice: leg a on one model and
-// leg b on another, the same brief word for word, neither builder told. The architect reviews the two diffs blind
-// (labels X and Y, drawn at random per pair), records a score for each, and only the winner is gated and landed.
-// After `target` recorded pairs the trial ends by itself, and `trial report` is the one place the labels are
-// unblinded.
-//
-// The store half lives here: the trial and pair rows, the capacity check, the verdict, the report. The dispatch
-// itself (two enqueues and two launches) stays in commands/spinoff.ts and the API client, which call these
-// through `runTrialOp`, so the local CLI and `POST /spinoffs/trial` take one decision path.
+
+
+
+
+
+
+
+
+
 
 import type { Database } from "bun:sqlite";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -94,7 +94,7 @@ export interface TrialRow {
   id: number;
   name: string;
   tier: string;
-  // OS-177 (0004): the complexity range the trial pairs (`--range 4-6`); null = started before OS-177 (its tier's band)
+
   complexity_from?: number | null;
   complexity_to?: number | null;
   target: number;
@@ -118,7 +118,7 @@ export interface PairRow {
   row_a: number | null;
   row_b: number | null;
   label_a: string;
-  status: string; // open | recorded | void
+  status: string;
   seq: number | null;
   score_a: number | null;
   score_b: number | null;
@@ -153,7 +153,7 @@ function legOf(pair: Pick<PairRow, "label_a">, label: string): TrialLeg {
   return labelOf(pair, "a") === l ? "a" : "b";
 }
 
-// --- the trial row ------------------------------------------------------------
+
 
 async function activeTrial(db: Database | Store): Promise<TrialRow | null> {
   const s = asStore(db);
@@ -262,7 +262,7 @@ async function stopTrial(db: Database | Store): Promise<{ trial: TrialRow; voide
   return { trial: (await trialById(s, live.id))!, voided: open };
 }
 
-// --- pairs --------------------------------------------------------------------
+
 
 async function pairsOf(db: Database | Store, trialId: number, statuses?: string[]): Promise<PairRow[]> {
   const s = asStore(db);
@@ -412,7 +412,7 @@ async function spinoffRow(db: Database | Store, id: number | null): Promise<Spin
   return rows[0] ?? null;
 }
 
-// --- the blind view -----------------------------------------------------------
+
 
 export interface BlindLeg {
   label: TrialLabel;
@@ -471,7 +471,7 @@ export function renderBlindPair(p: BlindPair, json: boolean, written?: string[])
   return lines.join("\n");
 }
 
-// --- the verdict --------------------------------------------------------------
+
 
 /** A score: 0 to 10, or `blocked` / `partial`, which score 0. Pure. */
 export function parseScore(raw: string | number | undefined | null, label: string): { score: number; word: string | null } {
@@ -660,7 +660,7 @@ async function snapshotLegs(
       score: sc?.score ?? null,
       score_word: sc?.word ?? null,
       sendbacks,
-      // a sendback is a failed first gate whatever the PR says; otherwise only the PR's own check answers
+
       gate_first_time: sendbacks > 0 ? false : (m.gate_first_time ?? null),
       done: n?.done ?? null,
       defects: n?.defects ?? null,
@@ -699,7 +699,7 @@ async function recordPairVerdict(db: Database | Store, input: RecordInput, deps:
   const forfeit = input.forfeit ? legOf(pair, input.forfeit) : null;
   const rawFor = (leg: TrialLeg) => (labelOf(pair, leg) === "X" ? input.x : input.y);
   const late = forfeit ? [] : lateLegs(pair, deps.now ? deps.now() : Date.now());
-  // Scores are given on both finished diffs; a leg still building is not judged unless it is over a day late.
+
   if (!forfeit && late.length === 0) {
     const building = (["a", "b"] as const).filter((l) => !(l === "a" ? pair.a_handoff_at : pair.b_handoff_at)).map((l) => labelOf(pair, l));
     if (building.length > 0) {
@@ -739,7 +739,7 @@ async function recordPairVerdict(db: Database | Store, input: RecordInput, deps:
     })
     .where(and(eq(s.t.spinoff_trial_pair.id, pair.id), eq(s.t.spinoff_trial_pair.status, "open")));
 
-  // The loser (or the forfeited leg) is retired; a row that is already settled is left as it is.
+
   const loserRow = await spinoffRow(s, loser === "a" ? pair.row_a : pair.row_b);
   if (loserRow && (loserRow.status === "launched" || loserRow.status === "ready-for-gate" || loserRow.status === "pending")) {
     await deps.retire(loserRow, forfeit ? `forfeited trial pair ${seq}` : `lost trial pair ${seq}`);
@@ -789,7 +789,7 @@ export function renderRecord(r: RecordResult, json: boolean): string {
   return lines.join("\n");
 }
 
-// --- after the verdict: feedback, fixes, the winner's landing ------------------
+
 
 interface FeedbackEntry {
   leg: TrialLeg;
@@ -866,7 +866,7 @@ export async function noteTrialLanded(db: Database | Store, rowId: number): Prom
   }
 }
 
-// --- status -------------------------------------------------------------------
+
 
 interface PairStatus {
   pair: PairRow;
@@ -959,7 +959,7 @@ export function renderTrialStatus(st: TrialStatus, json: boolean): string {
   return lines.join("\n");
 }
 
-// --- the report (the one place the labels are unblinded) ------------------------
+
 
 interface ReportLeg extends LegSnapshot {
   /** Launch to landed, the winner only, once it has landed. */
@@ -1172,7 +1172,7 @@ export function renderTrialReport(r: TrialReport, json: boolean): string {
   return lines.join("\n");
 }
 
-// --- measures, gathered by the caller for both legs at record time ----------------
+
 
 /** How the caller reads one leg's measures; each returns null when it cannot tell. */
 export interface MeasureDeps {
@@ -1252,7 +1252,7 @@ export function writePairDiffs(blind: BlindPair, dir: string, diffOf: (leg: Blin
   return written;
 }
 
-// --- one op dispatcher, for the local CLI and `POST /spinoffs/trial` --------------
+
 
 export type TrialOpRequest =
   | { op: "start"; target: number; a: string; b: string; tier?: string | null; range?: string | null; name?: string | null; a_price?: string | null; b_price?: string | null }
@@ -1305,7 +1305,7 @@ export async function runTrialOp(db: Database | Store, req: TrialOpRequest, deps
     case "stop":
       return { op: "stop", ...(await stopTrial(db)) };
     case "plan":
-      // OS-177: an old client sends the tier; it plans at the tier's alias score.
+
       return { op: "plan", plan: await trialPlanFor(db, req.complexity ?? (req.tier && isSpinoffTier(req.tier) ? TIER_COMPLEXITY[req.tier] : DEFAULT_COMPLEXITY)) };
     case "open":
       return { op: "open", pair: await openPair(db, req) };
@@ -1361,7 +1361,7 @@ function pairDispatchLine(pair: Pick<PairRow, "id" | "ticket_ref">, trial: Pick<
   return `trial pair #${pair.id} for ${pair.ticket_ref} (trial #${trial.id}, target ${trial.target}): two legs, same brief`;
 }
 
-// --- the paired dispatch, shared by the local enqueue and the API client ---------------
+
 
 /** One leg's enqueue-and-launch, as the caller ran it. `row` is null when nothing was queued for this leg. */
 interface PairLegOutcome {
@@ -1421,7 +1421,7 @@ export async function dispatchTrialPair(deps: PairDispatchDeps): Promise<PairDis
       deps.warn(`trial pair #${pair.id} void: ${reason}. No second leg was launched`);
       return { kind: "void", pair, reason, single: null };
     }
-    // the pair is void, so the other leg is no longer a trial leg: it goes on as the single build
+
     const b = await run("b", plan.b);
     if (b.row) await deps.attach(pair.id, { row_b: b.row.id });
     if (!b.launched) {

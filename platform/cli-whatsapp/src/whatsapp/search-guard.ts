@@ -1,24 +1,24 @@
 import type { SuggestContext } from "./suggest.ts";
 
-// ── The reply panel's web-egress guard (#121) ───────────────────────────────────────────────────────
-// The conversational panel is the ONE WhatsApp path with web access (WebSearch + WebFetch), because
-// "where should we eat Thursday" is unanswerable from local state alone. A search query is EGRESS, and the
-// permanent repo rule is that nothing reaches an external service without explicit human confirmation.
-//
-// So the panel may search WHAT THE OWNER ASKED ABOUT - a place name, a suburb, a cuisine, a business - and
-// must never put LOCAL PRIVATE DETAIL in a query: contact names, phone numbers/jids, quoted message text,
-// ob work titles, his bio. The thread decides WHAT to look up; it never travels.
-//
-// That is enforced in three layers, not hoped for:
-//   1. a prompt rule (converse.ts) stating the line explicitly;
-//   2. THIS guard, compiled to a PreToolUse hook the panel's `claude -p` runs before every WebSearch /
-//      WebFetch - a query carrying guarded detail is DENIED, so it never leaves the machine (the model is
-//      told why and can retry with the public part only);
-//   3. post-hoc observation: the queries actually used are read back off the stream and re-checked here,
-//      so if the hook ever fails to fire the panel still SHOWS the leak instead of hiding it.
-//
-// Everything here is pure and local: guard terms come from the already-assembled SuggestContext, and the
-// terms themselves are never sent anywhere - they only ever cause a refusal.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** Words this long or shorter are too generic to guard on (they'd block ordinary public queries). */
 const MIN_TERM_LENGTH = 3;

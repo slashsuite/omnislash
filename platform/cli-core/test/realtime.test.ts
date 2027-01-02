@@ -9,7 +9,7 @@ import { setConfig } from "../../../apps/cli/src/config.ts";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 
-// Inject an empty wayfinder-frontier fetcher (221) so the snapshot never hits GitHub in tests.
+
 const noFrontier = async () => [];
 
 /** The sidecar on a loopback Bun.serve of its own, the way the app's server mounts it (OS-214). */
@@ -42,7 +42,7 @@ describe("realtime snapshot (083)", () => {
     expect(empty.spinoffs).toEqual([]);
     expect(empty.agents).toEqual([]);
 
-    // a queued spinoff should show up in the next snapshot (the change a push carries)
+
     db.query(
       `INSERT INTO spinoff(ticket_ref,repo,branch,worktree,mode,brief,status,request_at)
        VALUES('CUE-1','r','b','w','agent','x','pending','t')`,
@@ -57,7 +57,7 @@ describe("realtime snapshot (083)", () => {
     const db = freshDb();
     expect((await snapshotFrom(sqliteStoreFor(db), noFrontier)).alertCount).toBe(0);
 
-    // A blocked, no-movement high-pri item raises one alert.
+
     const blocked = await createItem(db, { type: "task", title: "stuck", priority: 2 });
     await setBlocked(db, blocked, "open", "waiting", null);
     db.query("UPDATE item SET updated_at = ? WHERE id = ?").run(daysAgo(10), blocked);
@@ -65,21 +65,21 @@ describe("realtime snapshot (083)", () => {
   });
 });
 
-// ob 337: change detection is a POLL, not fs.watch on the database file.
-//
-// The failure being designed out is the quietest one available. fs.watch on a path nothing writes never
-// fires AND never errors, so under Postgres the dashboard would have kept serving, kept its socket open,
-// and silently stopped live-updating -- nobody files that as a bug, they refresh the page. The poll is
-// driven directly here rather than waited on, so the test asserts the BEHAVIOUR (push only on change)
-// instead of sleeping through an interval.
+
+
+
+
+
+
+
 describe("the realtime sidecar pushes on change, not on a file event (337)", () => {
   test("a poll with nothing connected does nothing, and a poll with no change pushes nothing", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath);
     const rt = serveSidecar(sqliteStoreFor(db));
     try {
-      // No client: the read is skipped entirely, which is what keeps a poll affordable on a dashboard
-      // nobody is looking at.
+
+
       expect(await rt.poll()).toBe(false);
 
       const ws = new WebSocket(`ws://127.0.0.1:${rt.port}${REALTIME_WS_PATH}`);
@@ -89,16 +89,16 @@ describe("the realtime sidecar pushes on change, not on a file event (337)", () 
       });
       expect(JSON.parse(first).type).toBe("snapshot");
 
-      // Connected, but nothing has moved. `at` is nowIso() on every read so the payloads are never
-      // byte-equal; the comparison strips it, which is the whole reason an idle dashboard is quiet.
+
+
       expect(await rt.poll()).toBe(false);
 
-      // Now something moves.
+
       const pushed = new Promise<string>((resolve) => {
         ws.addEventListener("message", (e) => resolve(String(e.data)), { once: true });
       });
-      // A queued spinoff, because it rides the snapshot directly. The point of the assertion is the
-      // out-of-process write reaching a connected client, not which surface carries it.
+
+
       db.query(
         `INSERT INTO spinoff(ticket_ref,repo,branch,worktree,mode,brief,status,request_at)
          VALUES('CUE-337','r','b','w','agent','x','pending','t')`,
@@ -115,8 +115,8 @@ describe("the realtime sidecar pushes on change, not on a file event (337)", () 
   }, spawnBudget(2));
 });
 
-// OB-1617: the dashboard hands its own `getStore({ migrate: false })` thunk to the mounted sidecar, so the
-// sidecar never falls back to the default `getStore()`, which would open (and migrate) with migrate=true.
+
+
 describe("the mounted sidecar resolves its store through a host thunk (OB-1617)", () => {
   test("a thunk store is called on use instead of the default singleton", async () => {
     const db = freshDb();
@@ -138,10 +138,10 @@ describe("the mounted sidecar resolves its store through a host thunk (OB-1617)"
   });
 });
 
-// OB-1944: a new client must not hide a change from the clients already connected, reads must not overlap,
-// and the comparison must see a nested `at` as data.
-// The sidecar reads through snapshotFrom with no fetcher seam, so keep these off GitHub the same way the
-// e2e harness does: with the frontier disabled the read is local and quick.
+
+
+
+
 let priorFrontier: string | undefined;
 beforeAll(() => {
   priorFrontier = process.env.OMNISLASH_DISABLE_FRONTIER;
@@ -187,11 +187,11 @@ describe("a new client does not hide a change from the others (OB-1944)", () => 
       await b.nth(1);
       insertSpinoff(db, "CUE-1944");
       const c = listen(rt.port);
-      expect((await c.nth(1)).spinoffs).toHaveLength(1); // the newcomer reads the change itself
-      expect(await rt.poll()).toBe(true); // ...and that does not use it up for the others
+      expect((await c.nth(1)).spinoffs).toHaveLength(1);
+      expect(await rt.poll()).toBe(true);
       expect((await a.nth(2)).spinoffs).toHaveLength(1);
       expect((await b.nth(2)).spinoffs).toHaveLength(1);
-      expect(await rt.poll()).toBe(false); // now everyone has it
+      expect(await rt.poll()).toBe(false);
       for (const x of [a, b, c]) x.ws.close();
     } finally {
       rt.stop();
@@ -223,15 +223,15 @@ describe("the sidecar runs one read at a time (OB-1944)", () => {
     const ws = { send: (m: string) => sent.push(JSON.parse(m).data) } as never;
     const settle = () => new Promise((r) => setTimeout(r, 20));
     try {
-      sidecar.websocket.open(ws); // read 1: the connect snapshot, held open
+      sidecar.websocket.open(ws);
       await settle();
       const p1 = sidecar.poll();
       const p2 = sidecar.poll();
       await settle();
-      expect(started).toBe(1); // neither poll has started a read
-      gates.shift()!(); // finish the connect read
+      expect(started).toBe(1);
+      gates.shift()!();
       await settle();
-      expect(started).toBe(2); // the first poll's read starts only now
+      expect(started).toBe(2);
       insertSpinoff(db, "CUE-A");
       gates.shift()!();
       expect(await p1).toBe(true);
@@ -241,7 +241,7 @@ describe("the sidecar runs one read at a time (OB-1944)", () => {
       gates.shift()!();
       expect(await p2).toBe(true);
       expect(maxRunning).toBe(1);
-      // connect snapshot, then A's one spinoff, then B's two: oldest first.
+
       expect(sent.map((s) => s.spinoffs.length)).toEqual([0, 1, 2]);
     } finally {
       sidecar.stop();
@@ -266,8 +266,8 @@ describe("sameSnapshot (OB-1944)", () => {
   });
 });
 
-// OS-316: the snapshot used to carry every spinoff row ever dispatched, brief and all (23 MB live, pushed to every
-// open dashboard and stringified on every poll tick). It carries the in-flight rows only, cut to what a page reads.
+
+
 describe("realtime snapshot size (OS-316)", () => {
   const PROMPT = "PROMPT-OS316-".padEnd(20_000, "x");
   const insert = (db: ReturnType<typeof freshDb>, ref: string, status: string, extra = "") =>
@@ -316,8 +316,8 @@ describe("realtime snapshot size (OS-316)", () => {
   });
 });
 
-// On a team server the WhatsApp feed and Status tray are the owner's: the socket carries neither, and every
-// /api/whatsapp/* route, the preflight included, is a 403 with no CORS headers.
+
+
 describe("the sidecar on a team server", () => {
   test("the pushed snapshot has no WhatsApp feed or Status tray; a personal install keeps them", async () => {
     const db = freshDb();

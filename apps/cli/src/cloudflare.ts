@@ -2,29 +2,29 @@ import { AppError, UsageError } from "./errors.ts";
 import type { Flags } from "./ctx.ts";
 import { print, type Mode } from "./output.ts";
 
-// -----------------------------------------------------------------------------
-// `ob cloudflare` (1756): zones and DNS records through the Cloudflare API, with the token from the
-// encrypted store (`cloudflare-api-token`, never an argument and never printed).
-//
-// TWO WRITES, ONE GATE. `dns add` and `dns rm` change a live zone, so each prints the exact change and
-// sends it only with --yes. Without --yes it is a dry run: it exits 0 and sends no write. The reads that
-// make the change exact (the zone id, the record being removed) still go out, because a change shown
-// against a record that does not exist is worse than no preview.
-//
-// WHAT THIS DOES NOT TOUCH: the DNS-01 path `ob cert` hands to lego, which writes and deletes its own
-// `_acme-challenge` TXT. There is also no bulk edit and no zone creation here.
-//
-// `tunnels` (1643) is the connector-version read OB-1641's incident asked for: two tunnels sat on
-// 2026.8.2 and 2026.10.1 until Cloudflare's advisory email found them, because nothing here looked at
-// what cloudflared each host actually runs. It reads the fleet's tunnels and their connectors, marks a
-// tunnel STALE when a connector drifts, and exits 1 — a verdict the `tunnel-check` daemon job and its
-// alert rules stand on. A homeassistant tunnel that is behind while the add-on has no update to install is a
-// warning line, not drift: nobody can install that version, so failing on it pages every morning for nothing.
-// When Home Assistant cannot say, the run exits 1 as "could not check", never a pass. It is a read: no tunnel, DNS or cloudflared is changed here.
-//
-// The fetch and the secret read are injected: the local command reads the secret from the store, the API
-// client reads it over POST /secrets/read, and the tests hand in a fake fetch so nothing reaches the net.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const CF_API = "https://api.cloudflare.com/client/v4";
 const CF_TOKEN_SECRET = "cloudflare-api-token";
@@ -114,14 +114,14 @@ class Cf {
         body: body === undefined ? null : JSON.stringify(body),
       });
     } catch (e) {
-      // The message of a failed fetch never carries the header, but say nothing beyond the cause anyway.
+
       throw new AppError(`cloudflare: ${method} ${path} failed: ${(e as Error).message}`);
     }
     let env: CfEnvelope<T> | null = null;
     try {
       env = (await res.json()) as CfEnvelope<T>;
     } catch {
-      /* not JSON: reported below with the status alone */
+
     }
     if (!res.ok || !env || env.success === false) {
       const why = (env?.errors ?? []).map((e) => `${e.code ?? "?"}: ${e.message ?? "unknown"}`).join("; ");
@@ -213,18 +213,18 @@ function parseTtl(raw: string | undefined, proxied: boolean): number {
   return ttl;
 }
 
-// --- tunnels: the connector-version staleness check (1643) -------------------
-//
-// The verdict's granularity was decided against the live fleet (2026-10-26: an ob-api at 2026.10.4
-// beside two tunnels at 2026.10.3 that are FINE — each host ships what its channel ships, so
-// patch-lag is the fleet's normal state, not drift):
-//
-//   - a connector an entire release-month (cloudflared's calver major.minor) behind the newest month
-//     seen across the fleet is DRIFT — that is the "2026.8.2 in October" shape OB-1641 found;
-//   - an advisory's cutoff is patch-exact (eMudhra wanted >= 2026.10.2), so `--floor <version>` marks
-//     a same-month connector below it as stale too;
-//   - anything else is fresh, and a failed read is NEVER a stale verdict: the API error propagates as
-//     its own failure, so the watching job records "the read failed", not "a tunnel drifted".
+
+
+
+
+
+
+
+
+
+
+
+
 
 /**
  * Per-tunnel remediation hints (1643). The output path otherwise stays machine-agnostic; this table
@@ -233,13 +233,13 @@ function parseTtl(raw: string | undefined, proxied: boolean): number {
  * the server runbook — `ob cloudflare tunnels` names it, it does not restate it.
  */
 const TUNNEL_HINTS: Record<string, string> = {
-  // The API host's tunnel daemon: installed from a MANUAL GitHub .deb (there is no apt repo for it), and the
-  // unit pins --no-autoupdate, so every upgrade is this swap by hand — from the pve host, because the
-  // ob user has no sudo for dpkg inside the container.
+
+
+
   "ob-api":
     "API host: curl the cloudflared .deb from the GitHub release into /tmp, on the pve host run pct exec <ctid> -- dpkg -i <deb>, then pct exec <ctid> -- systemctl restart cloudflared-ob-api",
-  // The HA box's tunnel is the Cloudflared add-on, which bundles its own cloudflared: bumping the
-  // add-on is the whole fix, there is no second cloudflared to swap there.
+
+
   homeassistant: "HA box: ha apps update 9074a9fa_cloudflared (the add-on bundles its own cloudflared)",
 };
 
@@ -442,26 +442,26 @@ export async function runCloudflare(
   }
 
   if (sub === "tunnels") {
-    // The tunnel list is ACCOUNT-scoped: the account id sits in the path (unlike "zones", where it is
-    // an optional filter), so without the stored id there is no endpoint to read and the command says
-    // so rather than guessing at a user-level fallback the ticket does not build on.
+
+
+
     const acct = await deps.secret(CF_ACCOUNT_SECRET);
     if (!acct) {
       throw new AppError(`no secret \`${CF_ACCOUNT_SECRET}\` in the store (ob secret set ${CF_ACCOUNT_SECRET}) — the tunnel endpoints are account-scoped`);
     }
-    const floor = parseFloorFlag(flags.floor); // a typo is a usage error before any request goes out
+    const floor = parseFloorFlag(flags.floor);
     const fleet: Array<{ id: string; name: string; status: string; clients: CfTunnelClient[] }> = [];
     for (const t of await cf.list<CfTunnel>(`/accounts/${encodeURIComponent(acct)}/cfd_tunnel?is_deleted=false`)) {
-      // The versions live HERE, not in the list entry: that endpoint's own `conns` field comes back
-      // empty, so a per-tunnel connections call is made for every tunnel — including the fresh ones,
-      // because the fleet's newest version is the bar every other connector is measured against.
+
+
+
       const conns = await cf.call<CfTunnelClient[]>("GET", `/accounts/${encodeURIComponent(acct)}/cfd_tunnel/${t.id}/connections`);
       fleet.push({ id: t.id, name: t.name, status: t.status, clients: conns.result ?? [] });
     }
     const rows = markTunnels(fleet, floor);
     const unchecked = await excuseUninstallable(rows, deps);
-    // The table prints BEFORE the drift is thrown, so stdout always carries the whole fleet — a human
-    // and the job's journal both see what was seen, not only what was wrong with it.
+
+
     print(renderTunnels(rows, mode));
     const stale = rows.filter((r) => r.stale);
     const failures = [...(stale.length > 0 ? [`stale cloudflared: ${tunnelDriftMessage(stale)}`] : []), ...(unchecked ? [unchecked] : [])];

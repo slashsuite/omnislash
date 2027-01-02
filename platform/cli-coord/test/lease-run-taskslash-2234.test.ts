@@ -6,16 +6,16 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { findTaskslash, rttimeHardLimitFinite, runUnderLease, taskslashArgv, type LeaseRunIo } from "../src/lease-run.ts";
 
-// OB-2234: a `cpu:` run goes through the TaskSlash daemon when `taskslash status --json` answers, and takes
-// the lease as before when it does not. The daemon is faked by a shell script standing in for the client:
-// `status` exits FAKE_TS_STATUS, `run` appends its argv to FAKE_TS_LOG (one job per line, arguments joined by
-// a tab) and then runs whatever follows `--` as its child, as the real client does once the job is admitted:
-// in a process group of its own, with SIGTERM and SIGHUP forwarded to that group (TK-15). Its traps are set
-// before the command starts and one that comes first is held until the group exists, as the real client's
-// are. It runs under /bin/sh, which is dash on the CI runner, and dash's kill takes no `--`, so a group is
-// signalled as `kill -TERM -<pgid>`. FAKE_TS_DEAF=1 makes
-// it ignore SIGTERM, as a client that will not stop does. (A background command of a script ignores SIGINT, so
-// the fake does not forward that one; the real client does.)
+
+
+
+
+
+
+
+
+
+
 
 const INDEX = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 /** What goes after `--` in place of the old `timeout -k 10 <cap>`: ob's own cap runner under this Bun. */
@@ -177,7 +177,7 @@ describe("lease run through TaskSlash (OB-2234)", () => {
   test("ob lease run --max 2 puts the cap runner in the job, and a job cut at the cap exits 124 with no timeout on PATH", () => {
     const { bin, log } = fakeTaskslash(0);
     const db = temp("db.sqlite");
-    // A PATH with only what the fake client and the command need, so no `timeout` binary can be found.
+
     const pathDir = temp("path");
     mkdirSync(pathDir);
     for (const tool of ["sh", "setsid", "sleep", "git"]) {
@@ -213,7 +213,7 @@ describe("lease run through TaskSlash (OB-2234)", () => {
     const { bin } = fakeTaskslash(0);
     const db = temp("db.sqlite");
     const ready = temp("ready");
-    // A grandchild of the job, the way a browser is a grandchild of a test runner.
+
     const n = 7_000 + Math.floor(Math.random() * 2_000);
     const proc = Bun.spawn(["setsid", "bun", "run", INDEX, "lease", "run", "cpu:browser", "--", "sh", "-c", `sleep ${n}.5 & touch '${ready}'; wait`], {
       env: obEnv(db, bin),
@@ -259,7 +259,7 @@ describe("lease run through TaskSlash (OB-2234)", () => {
       const t0 = Date.now();
       proc.kill("SIGTERM");
       expect(await proc.exited).toBe(143);
-      // Well inside the 10 s a first SIGTERM waits before it kills the client: this was the second one.
+
       expect(Date.now() - t0).toBeLessThan(5_000);
       expect(await until(() => !alive(), 5_000)).toBe(true);
     } finally {
@@ -291,7 +291,7 @@ describe("lease run through TaskSlash (OB-2234)", () => {
       };
       const t0 = Date.now();
       proc.kill("SIGTERM");
-      // The client ignores SIGTERM, so only the SIGKILL after the grace ends it and lets ob exit.
+
       expect(await proc.exited).toBe(143);
       const took = Date.now() - t0;
       expect(took).toBeGreaterThanOrEqual(150);
@@ -315,8 +315,8 @@ describe("lease run through TaskSlash (OB-2234)", () => {
   }, 60_000);
 });
 
-// OB-2254: the PATH client is used only when it answers; a broken one (a mise shim for an inactive tool exits
-// 1) falls through to ~/.cargo/bin/taskslash. PATH and HOME are fakes passed in, never the real machine's.
+
+
 describe("which TaskSlash client answers (OB-2254)", () => {
   /** A fake client named `taskslash` in its own PATH dir, and one in a fake HOME's .cargo/bin. */
   function machine(pathStatus: number | null, cargoStatus: number | null) {

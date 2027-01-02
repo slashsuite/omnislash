@@ -1,11 +1,11 @@
-// OB-2133: one record per skeptical-review leg attempt, and the trend read `ob models legs` prints.
-//
-// A leg runs `claude -p`, `codex exec` or `agy` from skills/ob-skeptical-review/review-leg.ts, and
-// no tool's own store showed how long a leg took or how big the diff was. Each attempt now appends one
-// JSON line to `review-legs.jsonl` beside `models-state.json` (machine-local, like the models file).
-//
-// Like models-file.ts and models-credit.ts it imports nothing from the rest of ob, so review-leg.ts loads it
-// cheaply.
+
+
+
+
+
+
+
+
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -27,8 +27,8 @@ export interface LegTokens {
   reasoning: number;
 }
 
-// "opencode" is legacy: OpenCode is no longer a review runner, and the kind stays only so older
-// review-legs.jsonl records stay readable.
+
+
 export type LegKind = "claude" | "opencode" | "antigravity" | "codex";
 
 export interface LegRecord {
@@ -89,7 +89,7 @@ export function readLegRecords(env: Env = process.env): LegRecord[] {
       const r = JSON.parse(line) as LegRecord;
       if (r && typeof r === "object" && typeof r.start === "string" && typeof r.wall_s === "number") out.push(r);
     } catch {
-      // a torn or hand-edited line: skip it
+
     }
   }
   return out;
@@ -172,7 +172,7 @@ export function claudeSessionTokens(sessionId: string, env: Env = process.env): 
       if (existsSync(file)) return claudeTranscriptTokens(readFileSync(file, "utf8"));
     }
   } catch {
-    // no projects dir
+
   }
   return null;
 }
@@ -195,7 +195,7 @@ export function antigravityUsageTokens(usage: unknown): LegTokens | null {
   };
 }
 
-// --- the trend ----------------------------------------------------------------
+
 
 export interface LegTrendGroup {
   date: string;

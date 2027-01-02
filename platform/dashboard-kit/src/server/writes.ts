@@ -1,14 +1,14 @@
-// OB-2204: the ob writes both dashboard apps make, as plain functions behind the same-origin guard.
-//
-// Each app wraps these in its own `createServerFn` (validator plus a one-line handler), so the TanStack
-// Start compiler never transforms a file outside an app. Every function here calls `assertSameOrigin`
-// on the request FIRST and only then opens the store: a POST from a page on another site throws
-// `CrossSiteRequestError` before anything is read or written. A server cannot prove a click was human;
-// this only proves the request came from the app's own page.
-//
-// The store is passed as a getter, not a handle, so "refused before the store was touched" is
-// something a test can see (writes-guard.test.ts). Nothing here sends anything outside the machine,
-// except `checkCredential`, which asks the one provider named, from an explicit "Check now" click.
+
+
+
+
+
+
+
+
+
+
+
 
 import type { Store } from "../../../../apps/cli/src/db/store.ts";
 import { getFocusProject } from "../../../../apps/cli/src/config.ts";
@@ -130,7 +130,7 @@ export async function saveReviewers(ctx: WriteContext, value: unknown): Promise<
   return await saveReviewersValue(configIo(await open(ctx)), value);
 }
 
-// --- OS-312: the /schedules page's writes ---------------------------------------------------------------------
+
 
 /** What a schedule write returns: the fresh list of jobs, or why it was refused (shown on the card, not thrown). */
 export type ScheduleWriteResult = { ok: true; schedules: ScheduledJobWithRuns[] } | { ok: false; error: string };

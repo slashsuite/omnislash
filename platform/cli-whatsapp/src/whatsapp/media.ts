@@ -8,14 +8,14 @@ import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 import { readBridgeToken } from "./send.ts";
 
-// ── WhatsApp media download proxy (158 voice notes + 162 images) ──────────────────────────────────
-// The Go bridge exposes POST /api/download (Bearer, localhost) which decrypts a message's media, saves
-// it under its own store/ and returns {success, filename, path}. ob proxies that fetch so the BROWSER
-// never sees the bridge token: the token is read server-side (whatsapp_bridge_token_path), sent ONLY to
-// the loopback bridge in the Authorization header, and never returned to the caller. The decrypted
-// bytes are cached to disk keyed by (chat_jid, id) so a re-view / a transcribe doesn't refetch. This is
-// READ-only plumbing — it never writes the bridge DB and it inherits ob's "only ever talks to localhost"
-// posture (the base is whatsapp_bridge_url, a loopback URL).
+
+
+
+
+
+
+
+
 
 const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8080";
 
@@ -161,12 +161,12 @@ export async function fetchWhatsappMedia(
   const contentType = contentTypeForExt(ext);
   const readFile = opts.readFile ?? ((p: string) => new Uint8Array(readFileSync(p)));
 
-  // Cache hit — serve straight from disk; never touch the bridge.
+
   if (existsSync(cachePath)) {
     return { bytes: readFile(cachePath), contentType, filename: `${sanitize(id)}${ext}`, path: cachePath };
   }
 
-  // Miss — proxy the bridge download (token stays server-side, sent only to loopback).
+
   const base = ((await settingFor(store, "whatsapp_bridge_url")) || DEFAULT_BRIDGE_URL).replace(/\/$/, "");
   const token = await readBridgeToken(store);
   const doFetch = opts.fetch ?? fetch;
@@ -180,7 +180,7 @@ export async function fetchWhatsappMedia(
   try {
     payload = (await res.json()) as BridgeDownloadResponse;
   } catch {
-    /* non-JSON body — handled below by the status/success checks */
+
   }
   if (!res.ok || payload.success === false || !payload.path) {
     throw new AppError(

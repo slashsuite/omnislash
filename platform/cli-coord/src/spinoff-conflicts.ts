@@ -1,14 +1,14 @@
-// OS-48: conflict detection, part 2. While builders run in one repo, their pushed branches are test-merged against each
-// other with `git merge-tree`, and only a real merge conflict counts: two branches touching one file at different
-// lines merge cleanly and are not reported. It reuses OS-47's row shape, `Sh`, timeouts and lockfile skip.
-//
-// The check runs in this machine's checkout of each repo (the API host has none): `ob spinoff conflicts` on demand,
-// and `role tick` (every 15 minutes), which posts each conflicting pair once to the team's sentinel.
-//
-// OS-259 (part 3, OS-49): a branch already on origin/main (merged, or squash-landed) is no longer running and is left
-// out. For each pair the higher priority ticket wins, and at equal priority the lower row (queued first); the tick
-// stops the loser's thread and tells it to wait, then tells it to check the target and go on once every winner it yields to
-// has landed or stopped. The pause is recorded as the sentinel message's key, so it needs no table.
+
+
+
+
+
+
+
+
+
+
+
 import { changes, independent } from "./conflict-candidates.ts";
 import { conflictCache, type Snapshot } from "./conflict-cache.ts";
 import { existsSync } from "node:fs";
@@ -135,7 +135,7 @@ export function rowThread(row: Pick<OverlapRow, "launcher" | "t3_thread_id">): s
 function fetchMainTree(sh: Sh, repo: string, warnings: string[]): { tree: string; base: string } | null {
   const f = sh(["git", "-C", repo, "fetch", "--quiet", "--no-tags", "origin", refspec("main")], undefined, FETCH_TIMEOUT_MS);
   if (!f.ok) {
-    // A repo with no main on origin has nothing landed: no warning, as for a branch that is not pushed.
+
     if (!missingRef(f)) warnings.push(`conflicts: git fetch main in ${repo} failed: ${why(f)}`);
     return null;
   }
@@ -176,7 +176,7 @@ export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps
     if (!IN_FLIGHT.has(row.status) || !row.branch) continue;
     const path = await deps.repoPath(row.repo);
     if (onlyRepo !== undefined && path !== onlyRepo) continue;
-    // A team's other repos may be checked out on another machine: nothing to merge in here, and nothing to warn.
+
     if (!isAbsolute(path) || !existsSync(path)) continue;
     byRepo.set(path, [...(byRepo.get(path) ?? []), row]);
   }
@@ -189,7 +189,7 @@ export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps
     const common = dir.ok && dir.out?.replace(/\n$/, "");
     const now = deps.nowMs?.() ?? Date.now();
     const base = main?.base ?? "";
-    // Merge drivers, rename settings and path quoting can change without a push.
+
     const config = git("config", "--null", "--get-regexp", "^(merge|diff|core)\\.");
     const settings = config.ok ? config.out : config.code === 1 && !config.err ? "" : undefined;
     const cache = common && isAbsolute(common) && settings !== undefined
@@ -239,7 +239,7 @@ export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps
         const y = sides.get(b)!;
         if (sameBuild(x.row, y.row)) continue;
         if (prev && independent(next.heads[x.head]!.changes, next.heads[y.head]!.changes)) {
-          // A shared ancestor is insufficient: criss-cross merges can have several best bases.
+
           const bases = git("merge-base", "--all", x.head, y.head);
           if (bases.ok && bases.out?.trim() === base) continue;
         }

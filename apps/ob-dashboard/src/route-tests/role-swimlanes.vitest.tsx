@@ -1,7 +1,7 @@
-// Component tests (happy-dom). Named *.vitest.tsx so the repo-root `bun test` never matches them; `vitest run` includes them (vite.config.ts).
+
 // @vitest-environment happy-dom
-// OS-261, OS-308: the role machine as persona swimlanes (the Overview page): every state under its stage and in its
-// persona's lane, with its moves in plain words, and a ticket on the state it names.
+
+
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RoleSwimlanes } from "../components/RoleSwimlanes.tsx";
@@ -32,7 +32,7 @@ describe("RoleSwimlanes (OS-261)", () => {
     expect(moves.textContent).toContain("send for brief check, by the architect, → Brief passed, waiting for the architect");
     const back = within(card("Brief passed, waiting for the architect")).getByRole("list", { name: /^Moves from/ });
     expect(back.textContent).toContain("gaps found, revise, by the architect, → Architect shapes the ticket");
-    // The two ends have no moves.
+
     expect(within(card("Closed")).queryByRole("list", { name: /^Moves from/ })).toBeNull();
     expect(within(card("Start failed or stuck")).queryByRole("list", { name: /^Moves from/ })).toBeNull();
   });
@@ -56,7 +56,7 @@ describe("RoleSwimlanes (OS-261)", () => {
     expect(onOpenState).toHaveBeenCalledWith("backlog");
     fireEvent.click(within(owner).getByRole("button", { name: "List the tickets in Owner answers the builder or signs off the PR" }));
     expect(onOpenState).toHaveBeenCalledWith("owner_call");
-    // An empty state has no list to open.
+
     expect(within(card("Builder builds")).getByLabelText("0 tickets")).toBeTruthy();
     expect(within(card("Builder builds")).queryByRole("button", { name: /^List the tickets/ })).toBeNull();
   });

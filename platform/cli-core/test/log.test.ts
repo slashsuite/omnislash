@@ -67,7 +67,7 @@ describe("CLI: ob log", () => {
     await addProject((a) => runCli(dbPath, a), "omnislash", "--kind", "side");
     const add = await runCli(dbPath, ["add", "fix flaky test", "--project", "omnislash", "--json"]);
     const { id, ref } = JSON.parse(add.out) as { id: string; ref: string };
-    // The ref (1949) is accepted and stored as the legacy id.
+
     const log = await runCli(dbPath, ["log", "comment", "still flaky on CI", "--item", ref]);
     expect(log.code).toBe(0);
     const list = await runCli(dbPath, ["log", "list", "--json"]);

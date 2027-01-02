@@ -1,7 +1,7 @@
-// `ob api-token revoke <user>` lists the project secrets that user read, since a read secret stays known.
-//
-// The reads are real: alice's scoped token reads over the API (the project secrets route), which writes the
-// `project_secret.read` events revoke then reads back from the same Postgres store.
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import { sha256Hex } from "../../../apps/cli/src/api/scoped-tokens.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi, type Call } from "./scoped-api-harness.ts";
 
 const BUDGET = spawnBudget(4);
-// alice reaches both projects, so her reads can span two and pin the sort by project first.
+
 const aliceBearer = "alice-scoped-token-0123456789abcdef0123456789ab";
 const alice = { bearer: aliceBearer, entry: { user: "alice", sha256: sha256Hex(aliceBearer), projects: ["alpha", "beta"], families: [...OB_API_SCOPABLE_FAMILIES] } };
 const bob = scopedUser("bob");
@@ -71,10 +71,10 @@ describe("ob api-token revoke lists the project secrets the user read", () => {
           await post(call, alice.bearer, `${alpha}/read`, { name: "DB_URL" });
           await post(call, alice.bearer, `${alpha}/read`, { name: "STRIPE_KEY" });
           await post(call, alice.bearer, `${beta}/read`, { name: "API_KEY" });
-          // Her own writes are project_secret events with her as actor, but not reads: never listed.
+
           await post(call, alice.bearer, `${alpha}/set`, { name: "ALICE_WROTE", value: "w" });
           await post(call, alice.bearer, `${alpha}/rotate`, { name: "UNREAD", value: "w2" });
-          // Read events whose payload does not parse, or lacks a name, are skipped, never fatal.
+
           for (const payload of ["{not json", JSON.stringify({ project: "alpha" }), null]) {
             await store.q.insert(store.t.event).values({
               ts: new Date().toISOString(),

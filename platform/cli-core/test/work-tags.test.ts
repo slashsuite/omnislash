@@ -62,7 +62,7 @@ describe("--repo records tags + repo together (headline command)", () => {
     const db = freshDbPath();
     await addProject((a) => runCli(db, a), "placeholder", "--kind", "side");
     await addProject((a) => runCli(db, a), "cue-frontend", "--kind", "side");
-    // linear_ref-style item
+
     const add = await runCli(db, ["add", "CUE ticket", "--type", "linear_ref", "--project", "placeholder", "-q"]);
     const id = add.out.trim();
 

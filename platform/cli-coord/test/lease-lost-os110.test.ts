@@ -1,7 +1,7 @@
-// OS-110: a builder whose ticket lease lapsed and was taken by another session is told on its next heartbeat,
-// and its handoff is refused while that session holds the lease live. Found by the OS-104 TLA+ model
-// (LeaseNoStaleAct). Lease rows are written directly with an old heartbeat_at, so expiry needs no sleeping.
-// Fresh temp sqlite only: no live network, no live DB.
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,7 +44,7 @@ describe("a heartbeat tells the builder its lease was taken (OS-110)", () => {
     const r = await runCli(dbPath, ["agent", "heartbeat", "os-1"]);
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/^lost: ticket:os-1 is now held by os-1-b since \S+; stop work on this ticket and ask the architect$/m);
-    expect(r.out).toContain("beat os-1"); // the beat is still recorded
+    expect(r.out).toContain("beat os-1");
   });
 
   test("the same through the API: the heartbeat response carries lost_leases", async () => {

@@ -1,12 +1,12 @@
-// What an error report may carry (ob 1657). One `beforeSend` for both daemons that report to Sentry
-// (omnislash-web and the WhatsApp bridge supervisor). It keeps the message, the stack, the release and the
-// environment, and drops everything that could hold a person's data: request bodies, cookies, the query
-// string, auth and Cloudflare Access headers, the user, breadcrumbs, `extra`, and any token, phone number
-// or WhatsApp id that found its way into a string. It is a deny-by-default walk of the whole event, so a
-// field the SDK adds later is scrubbed too.
-//
-// Same shape as pixelslash's `sentry-scrub.ts` (PS-227), plus the WhatsApp half: a phone number or a JID
-// in an error string, and any key that carries message content. Pure and dependency-free.
+
+
+
+
+
+
+
+
+
 
 const REDACTED = "[redacted]";
 
@@ -80,7 +80,7 @@ function scrubRequest(request: unknown): unknown {
         Object.entries(value).filter(([name]) => KEEP_HEADERS.has(name.toLowerCase())),
       );
     }
-    // `data` (the body), `cookies`, `query_string` and `env` are dropped, not scrubbed.
+
   }
   return kept;
 }
@@ -97,7 +97,7 @@ export function scrubEvent<T extends object>(event: T): T {
     if (key === "breadcrumbs" || key === "user" || key === "extra") Reflect.deleteProperty(event, key);
     else Reflect.set(event, key, Reflect.get(scrubbed, key));
   }
-  // `request` goes through its own allowlist before the walk's: headers are kept by name, not by luck.
+
   const request = Reflect.get(event, "request");
   if (request !== undefined) Reflect.set(event, "request", scrubRequest(request));
   for (const [key, value] of keep) if (value !== undefined) Reflect.set(event, key, value);

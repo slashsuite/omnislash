@@ -1,14 +1,14 @@
-// OB-2230: one flake fix at a time on the whole machine, and its builder tests inside `flake-box`.
-//
-// Only one flake is fixed at a time: not one flake per planner, one flake in total.
-// A ticket is a flake by its priority `flake` (OB-2060). `ob spinoff` takes the machine-wide `flake:slot` lease
-// for a flake row's builder at the claim, atomically with its `ticket:` and `worktree:` leases, and the
-// handoff, `ob close`, `ob spinoff abandon` and a failed launch free it. A dispatch that finds the slot held by
-// another builder is refused before any row exists. `--no-flake-slot '<why>'` launches without taking it, and
-// the reason goes on the Decisions trail.
-//
-// The slot is a DISPATCH slot, not a test lease: inside the box a builder runs its tests with no lease and no
-// time cap (the OB-2229 ten minute cap is for normal `cpu:` runs only).
+
+
+
+
+
+
+
+
+
+
+
 
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
@@ -62,9 +62,9 @@ export function __setFlakeBoxPresent(fn: () => boolean): () => void {
 
 /** Is this item at priority `flake`? */
 async function itemIsFlake(db: Database | Store, itemId: string | null | undefined): Promise<boolean> {
-  // No catch: a store that cannot answer must not launch a flake row without its slot.
+
   if (!itemId || (await getItem(db, itemId))?.priority !== PRIORITY_FLAKE) return false;
-  return !isDemoTagged(await getTags(db, itemId)); // a demo serves a pinned copy: it fixes no flake and takes no slot
+  return !isDemoTagged(await getTags(db, itemId));
 }
 
 /** Is the ticket behind this ref at priority `flake`? */

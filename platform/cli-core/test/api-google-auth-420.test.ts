@@ -1,8 +1,8 @@
-// ob 420 -- `ob google auth` on an API client RUNS the loopback and persists via the secret API.
-//
-// 415 classified it routed-so-the-handler-can-refuse. Wrong half. Loopback needs a browser here;
-// the token `gmail sync` uses lives on the API host. Persist is POST /secrets (`secret set google`).
-// No google HTTP endpoint. No local DB. No `~/.google_token`. No live Google.
+
+
+
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { existsSync } from "node:fs";

@@ -25,16 +25,16 @@ import {
 } from "../../../apps/cli/src/pgexport.ts";
 import { redactUrl, resolveTargetUrl } from "../../../apps/cli/src/commands/pgexport.ts";
 
-// ob 323, the SQLite -> Postgres data move, guarded WITHOUT a Postgres at all. The live half of the proof
-// is test/pg-export-live-323.test.ts, which runs the same exporter against a real embedded Postgres 17
-// carrying the real 321 baseline; this file is the fast one, and it is where the refusals and the
-// value-by-value judgements are pinned down.
-//
-// The fake below is not a Postgres emulator: it answers exactly the statements this exporter emits, all
-// of which this repo generates, so matching them is deterministic rather than hopeful. What it DOES model
-// faithfully is the three behaviours the exporter's correctness rests on -- transactional rollback, cursor
-// reads, and identity sequences -- because those are the ones a test that stubbed them would prove nothing
-// about.
+
+
+
+
+
+
+
+
+
+
 
 interface FakeColumn {
 	name: string;
@@ -466,8 +466,8 @@ describe("SQLite's loose typing (323)", () => {
 	});
 
 	test("text is rendered by SQLite's own CAST, not JavaScript's String()", () => {
-		// String(3.0) is "3" where SQLite writes "3.0"; the exporter takes the rendered column, so a
-		// one-character content change cannot slip through a text column.
+
+
 		expect(sourceSelect(plan("text"))).toContain("CAST(\"v\" AS TEXT)");
 		expect(cell("text", "real", 3, "3.0").result()).toEqual(["3.0"]);
 	});
@@ -589,8 +589,8 @@ describe("the export end to end (323)", () => {
 		const { db, pg } = fixture();
 		try {
 			const report = await runExport({ db, pg, options: { ...OPTIONS } });
-			// sqlite_sequence is SQLite's own AUTOINCREMENT bookkeeping, and the Postgres side keeps that
-			// state in the identity sequences instead, so it is skipped for the same reason.
+
+
 			expect(report.expectedSkips.sort()).toEqual(["__drizzle_migrations", "item_fts", "sqlite_sequence"]);
 			expect(report.unexpectedSkips).toEqual([]);
 		} finally {
@@ -625,8 +625,8 @@ describe("THE SEQUENCE OBLIGATION ob 321 handed 323", () => {
 	});
 
 	test("a sequence left un-reset FAILS verification instead of passing quietly", async () => {
-		// The whole point of reporting the sequence: this is the shape the cutover would have shipped if
-		// resetSequences() were ever dropped, and it must be a failure rather than a silent success.
+
+
 		const pg = new FakePg({ note: { columns: [{ name: "id", dataType: "integer", sequence: "s" }] } });
 		pg.sequences.set("s", { last: 1, isCalled: false });
 		const checked = await readSequences(pg, [
@@ -860,10 +860,10 @@ describe("the report artifact (323)", () => {
 	});
 
 	test("a coercion is counted and sampled rather than applied silently", async () => {
-		// A column declared with NO type has BLOB affinity, so SQLite stores whatever it is handed without
-		// converting it. That is the shape where loose typing genuinely survives to the export: an
-		// INTEGER-affinity column has already coerced a numeric string on the way in, which is why the real
-		// schema should produce very few of these and why an unexpected count here is worth reading.
+
+
+
+
 		const { db, path } = tempDb([`CREATE TABLE project (id TEXT PRIMARY KEY, rank)`]);
 		try {
 			db.run(`INSERT INTO project VALUES ('a', ?), ('b', ?)`, ["17", 4]);

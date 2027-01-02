@@ -5,18 +5,18 @@ import { AppError } from "./errors.ts";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
 
-// -----------------------------------------------------------------------------
-// Encrypted secret store (ticket 135). AES-256-GCM via node:crypto. Ciphertext,
-// the per-secret random IV, and the GCM auth tag live in the `secret` DB table;
-// the 32-byte master key lives in the macOS Keychain, or (ticket 182, so `ob` can
-// run on Linux) in a 0600 file named by $OMNISLASH_MASTER_KEY_FILE, both behind the
-// injectable MasterKey seam so tests never touch the real Keychain and never handle
-// a real token. A secret value is NEVER logged/printed here; the only decrypt→stdout
-// path is `ob secret get`.
-// -----------------------------------------------------------------------------
 
-export const MASTER_KEY_BYTES = 32; // AES-256
-const IV_BYTES = 12; // GCM standard nonce length
+
+
+
+
+
+
+
+
+
+export const MASTER_KEY_BYTES = 32;
+const IV_BYTES = 12;
 const KEYCHAIN_SERVICE = "omnislash-master-key";
 const KEYCHAIN_ACCOUNT = "omnislash";
 
@@ -26,12 +26,12 @@ export interface MasterKey {
 }
 
 export interface Encrypted {
-  ciphertext: string; // base64
-  iv: string; // base64
-  authTag: string; // base64
+  ciphertext: string;
+  iv: string;
+  authTag: string;
 }
 
-// --- crypto primitives -------------------------------------------------------
+
 
 export function encrypt(plain: string, key: Buffer): Encrypted {
   if (key.length !== MASTER_KEY_BYTES) throw new AppError("master key must be 32 bytes");
@@ -54,7 +54,7 @@ export function decrypt(enc: Encrypted, key: Buffer): string {
   return pt.toString("utf8");
 }
 
-// --- master key providers ----------------------------------------------------
+
 
 export const REAL_KEYCHAIN_OPT_IN = "OMNISLASH_ALLOW_REAL_KEYCHAIN";
 
@@ -138,7 +138,7 @@ export function keychainMasterKey(opts: KeychainOpts = {}): MasterKey {
           `the OmniSlash master key is missing from the Keychain, and the stored secrets cannot be decrypted without it. Restore it from a backup with \`security add-generic-password -s ${KEYCHAIN_SERVICE} -a ${KEYCHAIN_ACCOUNT} -w <base64 key>\`, using the copy held in $${MASTER_KEY_FILE_ENV} on the server if there is no other. Refusing to generate a new key: it would not decrypt the stored secrets`,
         );
       }
-      // First write into an empty store: mint a fresh key and store it.
+
       const key = randomBytes(MASTER_KEY_BYTES);
       const added = security([
         "add-generic-password",
@@ -229,7 +229,7 @@ export function defaultMasterKey(
   return {
     get(): Buffer {
       const path = masterKeyFilePath(env);
-      if (path) return fileMasterKey(path).get(); // never mints, whatever mintIfMissing says
+      if (path) return fileMasterKey(path).get();
       if (platform === "darwin") {
         return keychainMasterKey({ mintIfMissing: opts.mintIfMissing, platform, security: opts.security }).get();
       }
@@ -247,19 +247,19 @@ export function inMemoryMasterKey(key?: Buffer): MasterKey {
   return { get: () => k };
 }
 
-// --- store operations --------------------------------------------------------
-//
-// The secret store is a TABLE, so it moved to Postgres with everything else (337). What did NOT move is
-// any of the cryptography: encrypt/decrypt above are untouched, the master key still comes from the
-// macOS Keychain (or the 0600 file named by $OMNISLASH_MASTER_KEY_FILE on the server) through the same
-// MasterKey seam, and no value is logged or printed on any path here. Only where the ciphertext rows
-// live changed.
-//
-// `secretRowValues` and `decodeSecret` are pure and kept separate from the queries so the row shape is
-// stated once.
-//
-// `name` is the primary key, and `listSecrets` is this table's only ordering, so the ORDER BY ... DESC
-// NULLS-FIRST difference has nothing here to bite: there is no nullable ordered column in this module.
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** The row an insert/upsert writes for one secret. */
 function secretRowValues(name: string, value: string, key: Buffer, now: string) {
@@ -384,7 +384,7 @@ export async function masterKeyForWrite(
   });
 }
 
-// --- known secrets (the ob-managed tokens the readers + `ob secret import` cover) ---
+
 
 export interface KnownSecret {
   /** Config key holding the legacy plaintext file path (the transition fallback / import source). */

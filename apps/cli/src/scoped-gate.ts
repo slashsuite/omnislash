@@ -97,7 +97,7 @@ export async function scopedGateView(s: Store, releaseId: string) {
       scope_state: kind === "scope" ? (text(i.content.scope_state) ?? null) : null,
     })),
   }));
-  // The checked summary only: never the evidence, reasons or who decided (personal data stays out).
+
   const popia = items.filter(i => i.source === "popia").map(i => ({
     key: i.key,
     applicable: i.content.applicable === null || i.content.applicable === undefined ? null : Boolean(i.content.applicable),
@@ -149,6 +149,6 @@ export async function lastRefusal(s: Store, releaseId: string) {
       const event = JSON.parse(payload);
       if (event?.release === releaseId && event.snapshot === latest.id && typeof event.reason === "string" && event.reason.trim())
         return { reason: event.reason.trim(), date };
-    } catch { /* Ignore malformed journal entries. */ }
+    } catch {  }
   }
 }

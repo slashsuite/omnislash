@@ -1,5 +1,5 @@
-// OS-214: the role and spinoff xstate machines as StateMachine definitions, through fromXState. OS-261: the role
-// machine as persona swimlanes.
+
+
 import { describe, expect, it } from "bun:test";
 import { ROLE_TRANSITIONS, ROLES, STAGES } from "../../../../platform/state-machine/src/role.ts";
 import { ROLE_TONES, roleDefinition, roleLanes, spinoffDefinition } from "./role-machine.ts";

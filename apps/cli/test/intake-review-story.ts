@@ -39,7 +39,7 @@ export async function reviewStory(s: Store) {
   await expect(run({ type: "budget", value: " " })).rejects.toThrow("Invalid budget");
   await expect(reviewIntake(s, directory, sponsor, { ...scope, workspace: "test", action: back })).rejects.toThrow("Invalid Intake release");
   await expect(run(back, await login("lead", "jasper-smoke"))).rejects.toThrow("Invalid session");
-  // Change the database after initial authorization but before the write transaction begins.
+
   const racing = (change: () => Promise<unknown>): Store => ({
     ...s, async txn(name, body) {
       if (name === "overlap.check") await change();
@@ -140,8 +140,8 @@ export async function reviewStory(s: Store) {
   const appoint = (store = s) => assignProjectRole(store, directory, ceo, third.key, "sponsor", "lead@example.test");
   const remove = () => endProjectRole(s, directory, ceo, third.key, "sponsor");
   if (s.kind === "postgres") {
-    // The PM sees an empty sponsor set at preflight while the CEO's first
-    // assignment is still uncommitted. Commit it as the PM transaction opens.
+
+
     const opened = Promise.withResolvers<void>();
     const attempt = await s.txn("competing sponsor", async tx => {
       await appoint(tx);
@@ -162,8 +162,8 @@ export async function reviewStory(s: Store) {
   await expect(reviewIntake(s, directory, pm, { ...scope, workspace: "test", initiative: third.key,
     revision: 2, action: budget })).rejects.toThrow("revision");
   await expect(submit(start)).rejects.toThrow("budget");
-  // A separate connection must not be able to acquire the assignment lock
-  // while the write revalidates employment, even with no current sponsor row.
+
+
   if (s.kind === "postgres") {
     let lookups = 0;
     await reviewIntake(s, { async employment() {

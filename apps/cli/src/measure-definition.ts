@@ -148,7 +148,7 @@ async function assignment(
 export async function measureRecord(s: Store, id: string, directory: StaffDirectory) {
   const { measureRevision: r, measureSignature: v, signinPerson: p, projectRole: a, initiativeRelease: i } = s.t;
   const { frozen } = await scopingEdit(s, id);
-  // Frozen packages have their own evidence. Never substitute a live definition.
+
   const [row] = frozen ? [] : await s.q.select().from(r).where(eq(r.release_id, id)).orderBy(desc(r.revision)).limit(1);
   const revision = row?.revision ?? 0;
   const signatures = row
@@ -231,7 +231,7 @@ export async function writeMeasure(
       throw new UsageError("Active Scoping release required.");
     const grant = await assignment(tx, directory, id, personId, role);
     if (!grant) throw new UsageError("Current assignment required.");
-    // The release lock serializes this snapshot check with freezeSnapshot and moveRelease.
+
     const record = await measureRecord(tx, id, directory);
     if (record.frozen) throw new UsageError("Release frozen.");
     if (record.hold) throw new UsageError("Release on hold.");

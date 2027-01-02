@@ -1,6 +1,6 @@
-// bun e2e/compare.ts --store <sqlite file> --release <initiative>/<release> --as <email> --out <folder> [--only list,scoping-checks] [--no-build]
-// Store copies and private captures stay outside the repo. Comparison uses a free port.
-// Set OB_DASHBOARD_E2E_PORT for a parallel Playwright worktree (default 5197).
+
+
+
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
@@ -62,7 +62,7 @@ export async function sessions(store: Store, email: string) {
   return { domain, tokens: { pm, viewer } };
 }
 
-// Executed in the page. Look for horizontal spill, including text extending past its parent.
+
 function measure(viewportWidth: number) {
   const root = document.documentElement;
   const text = document.body.innerText;
@@ -102,7 +102,7 @@ function measure(viewportWidth: number) {
     }
   }
   const heading = document.querySelector("h1");
-  // The list groups its heading and view toggle in a row above the counts.
+
   const header = heading?.closest("header") ??
     (heading?.parentElement?.nextElementSibling?.matches("[data-counts]") ? heading.parentElement : heading);
   return {

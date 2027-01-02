@@ -1,11 +1,11 @@
-// OS-290: the contract a command plugin is written against.
-//
-// A command plugin is a local TypeScript module the user lists in `~/.config/ob/plugins.json` (see
-// command-plugins.ts). Its default export registers commands, with their help and flags, into `ob`. It is
-// local code the user chose to run: ob does not sandbox, sign or check it beyond the shape below.
-//
-// Not the opencode runtime plugins (`OB_PLUGINS` in repo-private.ts): those are wired into a project's
-// `.opencode/`; these add `ob` commands.
+
+
+
+
+
+
+
+
 import type { ApiCtx } from "./api/client-handlers.ts";
 import type { Ctx } from "./ctx.ts";
 import type { CommandHelp } from "./help.ts";

@@ -21,7 +21,7 @@ import {
   withStatusWord,
 } from "../src/spinoff-vocab.ts";
 
-// 1513: one word per step. The stored values never change; every old spelling stays an accepted input.
+
 
 const STORED = ["pending", "launching", "launched", "ready-for-gate", "merged", "failed"];
 const OLD_WORDS = /\b(pending|launched|ready-for-gate|merged)\b/;

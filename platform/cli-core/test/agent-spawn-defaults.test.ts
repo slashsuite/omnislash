@@ -1,27 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULTS } from "../../../apps/cli/src/settings.ts";
 
-// #141 — make agent-spawn default DRIFT visible.
-// The live `ob config` value and the shipped default in settings.ts are edited in different places
-// months apart, with nothing comparing them, so the defaults rotted quietly: spinoff_agent_cmd still
-// named `--model sonnet` after the move to Opus 5, and neither builder command carried `--effort` at
-// all. Nobody noticed because a default only applies to a FRESH `ob init`.
-//
-// A test that restates the expected string would be noise, so this asserts the SHAPE the defaults must
-// hold instead, which is what actually rotted:
-//   1. every claude `*_agent_cmd` default is a `claude` invocation naming an explicit --model AND
-//      --effort, so a new one cannot ship leaving either to the ambient session default;
-//   2. they all agree with each other, because they all launch BUILDERS — that is the specific
-//      half-swept state #141 was in;
-//   3. architect_cmd carries NEITHER flag, because it launches a ARCHITECT and is deliberately left on the
-//      CLI's own default. Pinning it would be a decision to make openly, not a drive-by consistency fix.
-//
-// The `opencode_*` keys are a SECOND engine (0023) with a deliberately different shape: TUI builders
-// spawn `.opencode/spinoff-tui.sh` (ob 815; `--auto` is inside the wrapper), whose --model/--effort
-// come from opencode's own config (no pin). Direct `opencode --auto` strings, if any remain, get
-// their own assertion below, separate from the claude sweep.
 
-// `claude --help` on CLI 2.1.212: --effort <level>, one of these.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const EFFORT_LEVELS = new Set(["low", "medium", "high", "xhigh", "max", "ultracode"]);
 
 /** Read `--<flag> <value>` out of a shell-ish command string. Returns null when the flag is absent. */

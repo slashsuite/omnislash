@@ -7,7 +7,7 @@ import type { T3Seam } from "../src/t3/dispatch.ts";
 import { broadcast, broadcastRequestId, framedBroadcast, renderBroadcast } from "../src/t3/broadcast.ts";
 import { broadcastInput, emitBroadcast } from "../src/commands/t3.ts";
 
-// OB-2187, OB-2255: `ob t3 broadcast architects|threads`, on a fake T3 seam. No live T3, no network.
+
 
 function thread(id: string, over: Partial<T3Thread> = {}): T3Thread {
   return {
@@ -63,7 +63,7 @@ function world(threads: T3Thread[], opts: { pageSize?: number } = {}): World {
     capabilities: notImplemented,
     list: async (o) => {
       w.lists.push({ projectId: o.projectId, cursor: o.cursor });
-      // T3 filters settled and subagents server side; the archived field is not on a list row.
+
       const all = threads.filter((t) => t.projectId === o.projectId && !t.settled && (o.includeSubagents !== false || !t.parentThreadId));
       const start = o.cursor ?? 0;
       const page = all.slice(start, start + Math.min(pageSize, o.limit ?? pageSize));
@@ -258,7 +258,7 @@ describe("ob t3 broadcast threads (OB-2187)", () => {
     expect(r.rows.find((x) => x.threadId === "om-arch")!.reason).toContain("aborted");
     expect(w.delivered.map((d) => d.threadId)).toEqual(["hc-arch"]);
     expect(r.failed).toBe(1);
-    // A read from the start makes T3 walk a long architect's whole timeline; every read starts past the end.
+
     expect(w.readOpts.every((o) => (o?.afterPosition ?? 0) >= 1_000_000)).toBe(true);
   });
 

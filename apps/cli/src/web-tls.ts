@@ -5,29 +5,29 @@ import { AppError } from "./errors.ts";
 import { settingFor } from "./settings.ts";
 import type { Store } from "./db/store.ts";
 
-// ob 220: TLS for `ob web`, on the LAN.
-//
-// WHY AT ALL: the dashboard is served from the always-on server's LAN address over plain HTTP (192),
-// so anything typed into a page crosses the house network in cleartext. ob 219 wants a page you can
-// paste a token into, and a pasted token is exactly the thing that must not travel that way.
-//
-// WHAT THIS MODULE IS: the resolution and the loading, kept away from the listener so the same
-// answer serves the app and the realtime socket it mounts. It reads files and it decides;
-// it never issues, renews or writes anything (`ob cert` does that).
-//
-// TWO OUTCOMES, and never a third (ob 1383, the owner's call: a configured TLS install never serves
-// cleartext):
-//   - NOT CONFIGURED -> plain HTTP, no warning, no error. This is a laptop, and the absence of a
-//                       certificate is not a fault. Nothing about a loopback install changes.
-//   - CONFIGURED     -> TLS, or a hard error that stops `ob web`. A certificate or key that is ABSENT
-//                       (not issued yet) is refused exactly like one that is UNUSABLE (empty, not PEM,
-//                       a directory, a key a stranger can read). There used to be a third state,
-//                       "configured but absent = plain HTTP with a warning", and it is gone on purpose:
-//                       a warning on stderr is read by nobody, the downgrade lands on the one page that
-//                       takes a credential, and on 2026-10-19 it was also the state that crashed the
-//                       dashboard (the warning left the env set and serve.ts read a missing file).
-//                       Configuring TLS is the decision; issuing the certificate (`ob cert renew`)
-//                       comes BEFORE configuring it, not after.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 export const WEB_TLS_CERT_ENV = "OMNISLASH_WEB_TLS_CERT";
 export const WEB_TLS_KEY_ENV = "OMNISLASH_WEB_TLS_KEY";
@@ -217,9 +217,9 @@ export function loadWebTls(paths: WebTlsPaths | null): WebTlsMaterial | null {
   if (modeProblem) throw new AppError(modeProblem);
   const certPem = readOrThrow(paths.certPath, "certificate");
   const keyPem = readOrThrow(paths.keyPath, "private key");
-  // OB-1933: a key that is not the certificate's own cannot complete a handshake, so serving it fails
-  // silently in every browser. `ob cert renew` installs the key first and the cert last; a crash between
-  // the two renames leaves exactly this state, and refusing here names the fix.
+
+
+
   let matches: boolean;
   try {
     matches = pairMatches(certPem, keyPem);

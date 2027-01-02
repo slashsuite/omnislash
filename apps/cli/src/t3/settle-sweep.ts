@@ -7,27 +7,27 @@ import { IN_FLIGHT, spinoffStatusWord } from "../../../../platform/cli-coord/src
 import { ticketLeaseKey } from "../../../../platform/cli-coord/src/lease.ts";
 import { legRef, refKey } from "../../../../platform/cli-coord/src/clean-repo.ts";
 
-// -----------------------------------------------------------------------------
-// `ob t3 settle-sweep [--dry-run]` (OS-288): settle every unsettled T3 thread whose work is over, in every T3
-// project. The close settles a builder's thread when its ticket lands, but that settle does not always take, and a
-// thread Jacobus opened by hand is never settled by anything. The 30-minute `settle-sweep` client job runs this.
-//
-// A thread is settled only when no rule keeps it. The rules, cheapest first:
-//   role      a thread recorded on an architect-*, sentinel-* or muse-* agent row (expired rows included), an open
-//             role run's thread, or one titled as a team role thread (`… · architect`): T3 gives no pinned flag
-//   row       a spinoff row for the thread that is still in flight (queued, launching, building, handed-off), or
-//             any in-flight row whose worktree is the thread's
-//   lease     a live `ticket:<ref>` lease (`ticket:<ref>-b` for a trial's leg b) held by the thread's builder, or
-//             any live ticket lease held by an agent row registered on the thread, or a live `worktree:` lease on
-//             the thread's worktree, or a live ticket lease held by an agent or spinoff row in that worktree
-//   run       a run in progress, in any live status (preparing, queued, starting, running), or a status T3 names
-//             that ob does not know
-//   pending   a pending question or approval, or a run waiting on the human
-//   queue     messages queued for the thread (delivering them would unsettle it again), or a queue not read whole
-//   recent    a message Jacobus wrote in the last 30 minutes, or one of his whose time T3 does not give
-//   parent    a subagent with any ancestor kept, listed or not: a subagent's run is its parent's
-// An archived thread is skipped. A settle is asked once: a refusal is re-read, never waited out.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** How long after Jacobus's last message a thread stays unsettled. */
 const SETTLE_SWEEP_QUIET_MS = 30 * 60_000;
@@ -106,14 +106,14 @@ function rowRuleFor(threadId: string, title: string, rows: SweepRows): Keep | nu
   const live = (key: (resource: string) => boolean, holders: Set<string>) =>
     rows.leases.find((l) => key(l.resource) && !l.expired && l.holder !== null && holders.has(l.holder));
   for (const s of mine) {
-    // As the launch takes it (`spinoffLeaseKeys`, `builderIdOf`): leg b's key and id carry `-b`, and a clean-repo
-    // builder with no agent id holds it under its ref, an ob-repo one under its branch.
+
+
     const ref = legRef(s.ticket_ref, s.trial_leg);
     const key = ticketLeaseKey(ref);
     const hold = live((r) => r === key, new Set([s.agent_id, s.branch, refKey(ref)].filter((h): h is string => !!h)));
     if (hold) return { rule: "lease", reason: `${hold.resource} is still leased to ${hold.holder}` };
   }
-  // A builder registered by hand on this thread, with no spinoff row: any live ticket lease it holds.
+
   for (const a of rows.agents) {
     if (a.session_id !== threadId) continue;
     const hold = live((r) => r.startsWith("ticket:"), new Set([a.id]));
@@ -134,7 +134,7 @@ function worktreeRuleFor(worktreePath: string | null | undefined, rows: SweepRow
   if (s) return { rule: "row", reason: `spinoff #${s.id} ${s.ticket_ref} is ${spinoffStatusWord(s.status)} in this worktree` };
   const wt = rows.leases.find((l) => !l.expired && l.resource.startsWith("worktree:") && here(l.resource.slice("worktree:".length)));
   if (wt) return { rule: "lease", reason: `${wt.resource} is still leased to ${wt.holder ?? "someone"}` };
-  // Start from the few live ticket leases, and resolve only the paths of the rows that hold one.
+
   const t = rows.leases.find((l) => {
     const h = l.holder;
     if (l.expired || h === null || !l.resource.startsWith("ticket:")) return false;
@@ -146,7 +146,7 @@ function worktreeRuleFor(worktreePath: string | null | undefined, rows: SweepRow
 
 /** The keep rule a thread's own header gives: a live run in any state, a pending request. Pure. */
 export function headerRuleFor(thread: Pick<T3Thread, "activeRunId" | "status" | "pendingRequestCount">): Keep | null {
-  // A status ob does not know may be a live one it has not learned yet: keep the thread rather than guess.
+
   if (!isT3ThreadStatus(thread.status)) return { rule: "run", reason: `its status ${JSON.stringify(thread.status)} is not one ob knows` };
   if (thread.status === "waiting") return { rule: "pending", reason: "its run is waiting on you" };
   if (thread.activeRunId || (T3_LIVE_STATUSES as readonly string[]).includes(thread.status)) return { rule: "run", reason: `a run is in progress (${thread.status})` };
@@ -197,7 +197,7 @@ async function userMessagesFrom(seam: T3Seam, threadId: string, start: number | 
       else if (last === null || at > last) last = at;
     }
     if (!page.hasMore) return { last, undated, first };
-    // A position that does not move forward would page for ever: stop by name, which fails the thread closed.
+
     if (!Number.isFinite(page.nextPosition) || (after !== undefined && page.nextPosition <= after)) throw new T3Error("refused", `t3_thread_read: thread ${threadId} returned position ${page.nextPosition} after ${after}`);
     after = page.nextPosition;
   }
@@ -208,14 +208,14 @@ type Listed = T3ThreadSummary & { project: string };
 /** Every thread T3 lists in these projects, settled or not as `filter` says, subagents included, paged to the end. */
 export async function listThreads(seam: T3Seam, projects: T3Project[], filter: { settled: boolean; statuses?: string[]; includeSubagents?: boolean }): Promise<Listed[]> {
   const out: Listed[] = [];
-  // A thread on two pages (the list moved under the read) is judged, and settled, once.
+
   const seen = new Set<string>();
   for (const p of projects) {
     let cursor: number | undefined;
     for (;;) {
       const page = await seam.list({ projectId: p.id, ...filter, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
       for (const t of page.threads) {
-        // T3 filters already. A summary with no `settled` field counts on both lists, so no reader loses the thread.
+
         if (t.settled === !filter.settled || seen.has(t.threadId)) continue;
         seen.add(t.threadId);
         out.push({ ...t, projectId: t.projectId ?? p.id, project: p.title });
@@ -251,7 +251,7 @@ async function judge(seam: T3Seam, t: Judged, rows: SweepRows, nowMs: number, cu
   try {
     const head = await readThreadHeader(seam, t.threadId);
     parents.set(t.threadId, head.parentThreadId ?? t.parentThreadId ?? null);
-    // Settled since the list, or archived: T3 refuses to settle an archived thread, and it is out of the way already.
+
     if (head.settled || head.archived) return { kind: "gone" };
     const title = head.title ?? t.title;
     const byTitle = title === t.title ? null : rowRuleFor(t.threadId, title, rows);
@@ -260,7 +260,7 @@ async function judge(seam: T3Seam, t: Judged, rows: SweepRows, nowMs: number, cu
     const queue = await seam.queue(t.threadId);
     if (queue.items.length > 0) return { kind: "kept", keep: { rule: "queue", reason: `${queue.items.length} queued message${queue.items.length === 1 ? "" : "s"}` } };
     if (!queue.complete) return { kind: "kept", keep: { rule: "queue", reason: "its queue could not be read to the end" } };
-    // A thread not touched since the cutoff cannot hold a newer message, so its messages are not read.
+
     const touched = Date.parse(head.updatedAt ?? t.updatedAt ?? "");
     if (Number.isNaN(touched) || touched >= cutoff) {
       const seen = await lastUserMessageAt(seam, t.threadId, head.itemCount, cutoff);
@@ -336,7 +336,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; dryRun?
   }
   const judgeOffList = (id: string) => judge(seam, { threadId: id, title: "" }, rows, nowMs, cutoff, parents);
   const byAncestor = (id: string) => ancestorKeep(id, verdicts, parents, judgeOffList);
-  // Every keep from an ancestor is found against the verdicts as judged, before any is rewritten.
+
   const inherited = new Map<string, Keep>();
   for (const t of threads) {
     if (verdicts.get(t.threadId)!.kind !== "settle") continue;
@@ -345,7 +345,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; dryRun?
   }
   for (const [id, keep] of inherited) verdicts.set(id, { kind: "kept", keep });
 
-  // Roots first: a thread is settled only after every ancestor it shares the list with.
+
   const depth = (id: string) => depthOf(id, parents);
   const order = threads.filter((t) => verdicts.get(t.threadId)!.kind === "settle").sort((x, y) => depth(x.threadId) - depth(y.threadId));
   const outcome = new Map<string, Pick<SweepRow, "action" | "rule" | "reason"> | "gone">();
@@ -398,7 +398,7 @@ async function settleOnce(seam: T3Seam, threadId: string, why: string): Promise<
       const live = headerRuleFor(head);
       if (live) return { action: "kept", rule: live.rule, reason: `${live.reason}, started since the checks` };
     } catch {
-      // The re-read failing leaves the refusal as the answer.
+
     }
     return { action: "failed", rule: null, reason: `settle refused: ${refused}` };
   }

@@ -1,17 +1,17 @@
-// ob 352 -- the API's bearer token (map D5).
-//
-// The token lives in a `chmod 600` file OUTSIDE the repo, in the same shape as every other secret here
-// (`~/.google_token`, `~/.ha_token`). It is deliberately NOT in the ob secret store: that store lives
-// inside the database this API fronts, so a server that had to read it in order to authenticate a request
-// could never answer the first request after a restart. ob 320 hit exactly that circular bootstrap.
-//
-// Three rules the rest of this file exists to keep:
-//   1. The token NEVER appears in argv, in a URL, in a log line or in an error message. Everything below
-//      reports the PATH and never the contents; the only comparison is timing-safe and returns a boolean.
-//   2. A missing token file DISABLES the API rather than opening it. An API that serves when it cannot
-//      authenticate is worse than one that is down, because it looks like it is working.
-//   3. A token file the rest of the machine can read is REFUSED, naming the path and the chmod. A secret
-//      that is group- or world-readable is not a secret, and the failure is silent until it isn't.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

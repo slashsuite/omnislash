@@ -1,17 +1,17 @@
-// ob 337: the config table through ob 324's store seam.
-//
-// Same two conventions as items.ts: every function takes `Database | Store` and normalises with asStore,
-// so a signature WIDENS rather than changes; and every function is async with every builder AWAITED,
-// because `.all()` / `.get()` / `.run()` are the sqlite dialect's synchronous terminators and do not
-// exist on pg-core.
-//
-// WHY settings.ts's `setting()` DID NOT COME WITH IT. `setting()` has ~90 call sites reaching through
-// whatsapp, net, cert, credentials, spinoff and the connectors -- none of which is ported, and all of
-// which would have to become async in this one change to follow it. So settings.ts keeps a SYNCHRONOUS,
-// explicitly sqlite-only read of this same table for those callers, and `settingFor()` is the async
-// store-aware form a ported caller uses. That is not two sources of truth for the value: it is one table
-// read two ways, and the sync way is only reachable from a handle, which in postgres mode no unported
-// command ever gets (db.ts's guard refuses to open one).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { UsageError } from "./errors.ts";
 import { asc, eq, sql } from "drizzle-orm";

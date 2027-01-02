@@ -1,5 +1,5 @@
-// A drain's worth of spinoff routes on one fake server (two-servers.ts): one queued row whose repo has no checkout
-// here, so it is claimed and stamped failed, and one row left queued under another session's hold. Nothing launches.
+
+
 import { ErrorAnswer, type TwoServers } from "./two-servers.ts";
 
 type Fake = TwoServers["home"];

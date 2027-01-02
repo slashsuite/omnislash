@@ -1,6 +1,6 @@
-// OB-1910 -- `send-draft` sends exactly what was previewed. The confirm carries the draft's hash; the core
-// re-reads the draft at send time and sends only while it still hashes to that. An edit is simulated by
-// replacing the draft in the fake's `drafts` map between preview and send.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { UsageError } from "../../../apps/cli/src/errors.ts";
 import { draftHash, renderDraftPreview, sendGmailDraft, showGmailDraft } from "../src/gmail-draft.ts";

@@ -1,27 +1,27 @@
-// ob 337: the first apps/cli module through ob 324's store seam.
-//
-// This is the module the cutover smoke test runs on: `ob next`, `ob show`, `ob add`, `ob close` and
-// `ob status` all read and write the tracker through here.
-//
-// TWO CONVENTIONS RUN THROUGH THE WHOLE FILE.
-//
-// 1. Every function takes `Database | Store` and normalises with asStore. The signature WIDENS rather
-//    than changes, so the ~100 unported callers and every existing test keep passing the raw handle they
-//    already have and keep getting byte-identical sqlite behaviour, while a ported caller passes a store
-//    and reaches Postgres. That is what makes this landable in pieces.
-//
-// 2. Every function is async and every builder is AWAITED. `.all()` / `.get()` / `.run()` are the sqlite
-//    dialect's synchronous terminators and do not exist on pg-core; awaiting works on both. `.get()` has
-//    no await-equivalent, so a single-row read becomes `(await ...limit(1))[0] ?? null` -- the limit(1)
-//    is not decoration, it is what `.get()` did.
-//
-// THE THREE SILENT DIFFERENCES ob 324 PAID FOR, and where they bite in here:
-//   - aggregates come back from Postgres as STRINGS (count(*), max(...)), so `a + b` silently becomes
-//     string concatenation with no error. triageCount and nextId both go through readNumber.
-//   - booleans are 0/1 integers. Not an issue in this file: `triage` was already an integer column
-//     written as 0/1 rather than a { mode: "boolean" } one, so it needs no store.bool.
-//   - json columns are text. No json column is read here.
-// Plus a fourth that is specific to this file: IFNULL is SQLite-only, so nextId uses COALESCE.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { and, asc, desc, eq, gte, inArray, ne, not, or, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
@@ -62,7 +62,7 @@ export interface ItemRow {
   project_kind: string | null;
 }
 
-// item.* + the joined project name/kind, as a flat snake_case row (mirrors the old SELECT_ITEM view).
+
 const ITEM_COLS = {
   id: item.id,
   ref: item.ref,
@@ -99,9 +99,9 @@ export async function getItem(db: Database | Store, id: string): Promise<ItemRow
 }
 
 async function nextId(s: Store): Promise<string> {
-  // COALESCE, not IFNULL: IFNULL is a SQLite builtin that Postgres does not have, and COALESCE is
-  // standard and identical on both. readNumber because MAX over an integer comes back from Postgres as
-  // a STRING -- un-coerced, the `+ 1` here would make the next id after 99 be "991" rather than 100.
+
+
+
   const rows = (await s.q
     .select({ n: sql<number>`COALESCE(MAX(CAST(${s.t.item.id} AS INTEGER)), 0) + 1` })
     .from(s.t.item)
@@ -109,13 +109,13 @@ async function nextId(s: Store): Promise<string> {
   return String(readNumber(rows[0]?.n));
 }
 
-// item_fts is a plain fts5 virtual table with no DB triggers, so it's maintained by hand.
-// fts5 can't be modeled by the query builder — this stays raw `sql` (run through Drizzle, not db.query).
-//
-// SQLITE ONLY, and that is not a gap (337). ob 322 replaced the fts5 virtual tables with a `search_vec`
-// tsvector column on the table itself, declared GENERATED ALWAYS ... STORED from title/body, so Postgres
-// recomputes it as part of the very insert or update that changed the text. There is nothing to sync by
-// hand there, and issuing this against Postgres would be an error about a table that does not exist.
+
+
+
+
+
+
+
 async function syncFts(s: Store, id: string, title: string, body: string | null): Promise<void> {
   if (s.kind !== "sqlite") return;
   await s.q.run(sql`DELETE FROM item_fts WHERE item_id = ${id}`);
@@ -174,10 +174,10 @@ export async function createItem(
 ): Promise<string> {
   if (!planning) assertGenericCreate(input.type);
   else if (input.type !== "planning") throw new UsageError("planning detail requires a planning item");
-  // Store.txn rather than writeTxn (317): writeTxn is built on db.transaction(), which bun:sqlite
-  // requires to have a synchronous body, and everything below awaits. The body uses `s`, the store bound
-  // to the transaction, and never the outer one -- on Postgres the outer store is the connection POOL,
-  // so a write issued through it would leave the transaction and neither commit nor roll back with it.
+
+
+
+
   return asStore(db).txn("create the item", async (s) => {
     const id = await nextId(s);
     const ts = nowIso();
@@ -195,12 +195,12 @@ export async function createItem(
         today_rank: null,
         created_at: ts,
         updated_at: ts,
-        // OB-1928: an item born done is closed now, the same stamp setStatus gives a close.
+
         closed_at: status === "done" ? ts : null,
         triage: input.triage ? 1 : 0,
         origin_repo: input.originRepo ?? null,
       });
-    // 1949: the per-project ref, allocated in THIS transaction so concurrent adds never share a seq.
+
     const key = await keyForProject(s, input.projectId ?? null);
     if (key) await assignRef(s, id, key);
     if (planning) await s.q.insert(s.t.planningDetail).values({ ...planning, item_id: id });
@@ -384,7 +384,7 @@ async function applyEdit(db: Database | Store, id: string, fields: EditFields, d
   if (fields.body !== undefined) set.body = fields.body;
   if (fields.priority !== undefined) {
     set.priority = fields.priority;
-    // Setting a priority IS triaging the item: it clears the triage-inbox flag.
+
     set.triage = 0;
   }
   if (fields.projectId !== undefined) set.project_id = fields.projectId;
@@ -399,10 +399,10 @@ async function applyEdit(db: Database | Store, id: string, fields: EditFields, d
       }
       const priorityFrom = fields.priority === undefined ? undefined : row?.priority;
       await tx.q.update(tx.t.item).set(set).where(eq(tx.t.item.id, id));
-      // 1949: a move to a project with another key takes a new ref; the old one stays as an alias.
+
       if (fields.projectId !== undefined) await rerefAfterMove(tx, id, fields.projectId);
-      // The stored value, compared as stored: unset (null) and `none` (0) differ, since an unset item in the
-      // focus project reads as high.
+
+
       const to = fields.priority ?? null;
       if (priorityFrom !== undefined && priorityFrom !== to) {
         await recordPriorityChange(tx, id, priorityFrom, to, decision);
@@ -432,9 +432,9 @@ export async function appendNote(db: Database | Store, id: string, text: string)
   if (row.type === "planning") throw new UsageError(`${row.ref ?? id} is a planning item and takes no notes: comment with ob log comment --item ${row.ref ?? id}`);
   const stamp = `[${nowIso()}] ${text}`;
   const body = row.body && row.body.length > 0 ? `${row.body}\n${stamp}` : stamp;
-  // A reference keeps the version this note replaces, in the same transaction as the write (OB-2004), and
-  // builds the new body from the row as the transaction sees it, so two notes never overwrite each other.
-  // Any other type takes the one statement it always did.
+
+
+
   if (row.type === "reference") {
     const written = await s.txn("append the note", async (tx) => {
       const prev = await lockForTextWrite(tx, row.id);
@@ -451,7 +451,7 @@ export async function appendNote(db: Database | Store, id: string, text: string)
   await syncFts(s, id, row.title, body);
 }
 
-// --- reference documents (OB-2004) ------------------------------------------------------------------
+
 
 /** The event a reference's replaced text is kept in. */
 const REFERENCE_VERSION_SOURCE = "ob";
@@ -502,8 +502,8 @@ async function assertVersion(tx: Store, row: ItemRow, expected: number, guidance
   }
 }
 
-// Freeze takes this same lock before inserting a snapshot. Look up membership
-// afterwards, even when the current version is newer than every frozen version.
+
+
 async function lockForTextWrite(tx: Store, id: string, expected?: number) {
   const row = await lockReference(tx, id);
   if (!row) {
@@ -565,11 +565,11 @@ export async function deleteItem(db: Database | Store, id: string): Promise<void
   await asStore(db).txn("delete the item", async (s) => {
     if ((await getItem(s, id))?.type === "planning") throw new UsageError("cannot delete an ob plan item");
     await lockForTextWrite(s, id);
-    // sqlite only, for syncFts's reason: on Postgres the search vector is a generated column ON item, so
-    // deleting the row deletes the index entry with it and there is no second table to clean up.
+
+
     if (s.kind === "sqlite") await s.q.run(sql`DELETE FROM item_fts WHERE item_id = ${id}`);
-    // A reference's kept versions go with it: they hold the whole old text and `event.item_id` would only
-    // null out, leaving rows nothing can read or remove (OB-2004).
+
+
     await s.q
       .delete(s.t.event)
       .where(
@@ -772,7 +772,7 @@ export async function attachLinear(db: Database | Store, id: string, url: string
     .values({ item_id: id, linear_id: linearId, url })
     .onConflictDoUpdate({
       target: s.t.linearRef.item_id,
-      // `excluded.*` is the same spelling in both dialects, so this raw fragment travels unchanged.
+
       set: { linear_id: sql`excluded.linear_id`, url: sql`excluded.url` },
     });
   await touch(s, id);
@@ -836,12 +836,12 @@ export async function queryItems(db: Database | Store, filters: ListFilters): Pr
       ),
     );
   }
-  // Ordered explicitly (337). This had no ORDER BY: sqlite happened to return rows in rowid order, which
-  // is insertion order, and every caller then sorted in JS with ties left to fall where they fell. An
-  // unordered Postgres select gives whatever order the plan produces, so the tie-breaking would differ
-  // between engines and `ob next` would list two equal-priority items in a different order on each. A
-  // stable, non-null key removes the question -- and it is `id`, not `created_at`, precisely because it
-  // cannot be null and so cannot meet the NULLS-first/NULLS-last difference between the two engines.
+
+
+
+
+
+
   return (await s.q
     .select(ITEM_COLS)
     .from(s.t.item)
@@ -850,7 +850,7 @@ export async function queryItems(db: Database | Store, filters: ListFilters): Pr
     .orderBy(asc(s.t.item.id))) as ItemRow[];
 }
 
-// --- triage inbox (issue #56) ---
+
 
 /** Items still awaiting triage (triage flag set), newest-first. */
 export async function triageInbox(db: Database | Store): Promise<ItemRow[]> {
@@ -860,9 +860,9 @@ export async function triageInbox(db: Database | Store): Promise<ItemRow[]> {
     .from(s.t.item)
     .leftJoin(s.t.project, eq(s.t.item.project_id, s.t.project.id))
     .where(eq(s.t.item.triage, 1))
-    // created_at is NOT NULL, so the DESC ordering here cannot hit the NULLS-first (Postgres) vs
-    // NULLS-last (SQLite) difference. id breaks ties so two items created in the same millisecond do
-    // not swap places between engines.
+
+
+
     .orderBy(desc(s.t.item.created_at), asc(s.t.item.id))) as ItemRow[];
 }
 
@@ -886,9 +886,9 @@ export async function triageCount(db: Database | Store): Promise<number> {
     .from(s.t.item)
     .where(eq(s.t.item.triage, 1))
     .limit(1)) as Array<{ n: number }>;
-  // readNumber: count(*) is bigint on Postgres and Bun's SQL client hands bigint back as a STRING. The
-  // banner reads `n > 0`, and "0" > 0 is false while "0" is truthy -- so an un-coerced count is exactly
-  // the kind of value that behaves correctly in one place and wrongly in the next.
+
+
+
   return readNumber(rows[0]?.n);
 }
 export function getTagsSync(db: Database, id: string): string[] {

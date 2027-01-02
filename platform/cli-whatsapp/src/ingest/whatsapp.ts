@@ -10,14 +10,14 @@ import { listPersonsFor, resolvePersonFor } from "../../../../apps/cli/src/comma
 import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 
-// ── WhatsApp (personal) read-only ingest (099/100) ───────────────────────────────────────────────
-// ob reads the Go bridge's messages.db READ-ONLY (new Database(path, { readonly: true })) and NEVER
-// writes it — this ticket is INBOUND only (sending is a later ticket). Messages are pulled since the
-// cursor, deduped on (chat_jid, id), the sender jid is enriched to a person (exact whatsapp_jid match;
-// @lid privacy ids are stored as-is and simply stay unmapped for v1), whatsapp_fts is hand-maintained
-// (no triggers), and each new row is mirrored into event(source='whatsapp'). The pull is BOUNDED
-// (--since/--days lower bound) and CAPPED (--max, default 2000) so a huge history can't ingest
-// unbounded in one run; ordered oldest-first so a capped run resumes from the cursor next time.
+
+
+
+
+
+
+
+
 
 const CURSOR_KEY = "whatsapp_since";
 
@@ -67,14 +67,14 @@ interface BridgeRow {
   is_from_me: number | null;
   media_type: string | null;
   quoted_message_id: string | null;
-  // Bridge delivery/read receipt (186a: delivered | read | played; NULL = sent, for is_from_me). Read
-  // DEFENSIVELY — a pre-186a bridge has no `messages.status` column, so the SELECT projects NULL there.
+
+
   status?: string | null;
-  // Bridge `messages.filename`. For a REACTION stanza (media_type="reaction") the bridge stores the
-  // reacted-to message id HERE, not in quoted_message_id (which it leaves NULL) — see the whatsapp-mcp
-  // bridge's reaction persist path. We read it to recover the reaction's target (#50). Read DEFENSIVELY
-  // (a bridge/fixture without the column projects NULL) — for non-reaction rows it's the media filename,
-  // which we don't otherwise persist.
+
+
+
+
+
   filename?: string | null;
 }
 
@@ -84,7 +84,7 @@ export function normalizeTs(raw: string | number | null | undefined): string {
   if (typeof raw === "number" || /^\d+$/.test(String(raw))) {
     const n = Number(raw);
     if (Number.isFinite(n) && n > 0) {
-      // < 1e12 ⇒ epoch seconds; otherwise epoch millis
+
       return new Date(n < 1e12 ? n * 1000 : n).toISOString();
     }
   }
@@ -115,22 +115,22 @@ async function ingestMessage(
   r: BridgeRow,
   lidMap: Map<string, string>,
 ): Promise<boolean> {
-  // ── the CHAT jid is canonicalized too, not just the sender (312) ──────────────────────────────
-  // The sender has been canonicalized since 164, but the chat jid was stored raw — and the dedupe key is
-  // (chat_jid, id), so the SAME message arriving under a contact's `@lid` chat and under their
-  // `<phone>@s.whatsapp.net` chat landed as TWO rows. A store paired fresh on 2026-08-17 showed exactly
-  // that: one bridge id under both `70000000000001@lid` and `27000000014@s.whatsapp.net`, doubling every
-  // message in the feed, doubling any AI draft context, and splitting per-chat prefs (hide / favorite /
-  // ai-off) across two chats that are one conversation.
-  //
-  // Canonicalizing here fixes it at the identity level rather than filtering downstream: one conversation
-  // is one chat_jid, so the existing (chat_jid, id) key does the dedupe by itself. An unmapped `@lid`
-  // (no row in the bridge's lid map) is left alone — the same graceful degradation canonicalJid has always
-  // had, and a wrong fold would be far worse than a duplicate.
+
+
+
+
+
+
+
+
+
+
+
+
   const chatJid = canonicalJid(r.chat_jid, lidMap);
-  // A folded `@lid` chat carries the LID DIGITS as its chat_name, which is not a name. Storing it would
-  // mean a LID copy arriving first labels the conversation `70000000000001` and the update path (which
-  // only ever touches `status`) never corrects it. Null lets the normal contacts-name resolution answer.
+
+
+
   const chatName = chatJid !== r.chat_jid && r.chat_name === jidLocalPart(r.chat_jid) ? null : r.chat_name;
 
   const existing = (await tx.q
@@ -143,10 +143,10 @@ async function ingestMessage(
     .where(and(eq(tx.t.whatsappMessage.chat_jid, chatJid), eq(tx.t.whatsappMessage.id, r.id)))
     .limit(1)) as Array<{ id: string; status: string | null; is_from_me: number | null }>;
   if (existing.length > 0) {
-    // Not a new row — but the delivery/read status advances AFTER first ingest (sent→delivered→read),
-    // so refresh it when the bridge now reports a FORWARD move (1936). It used to write whatever the
-    // bridge said, so a re-read `delivered` after a `read` moved the status backwards and lost the tick.
-    // A NULL status (sent / inbound / pre-186a bridge) leaves the stored value untouched.
+
+
+
+
     const stored = existing[0]!;
     if (receiptAdvances(stored.status, readBool(stored.is_from_me), r.status)) {
       await tx.q
@@ -158,19 +158,19 @@ async function ingestMessage(
   }
 
   const isoTs = normalizeTs(r.timestamp);
-  // Enrich to a person via the CANONICAL sender jid (an `@lid` sender maps to the same person as their
-  // phone-jid, 164). The raw sender_jid is still stored as-is — canonicalization is enrichment-only.
+
+
   const senderForPerson = r.sender_jid ? canonicalJid(r.sender_jid, lidMap) : null;
   const person = senderForPerson ? await resolvePersonFor(tx, senderForPerson) : null;
-  // `is_from_me` is a plain `integer` column, not a drizzle `{ mode: "boolean" }` one, so this 0/1 is the
-  // literal stored value. It is READ back through readBool everywhere, never by truthiness: the bridge
-  // row's own `is_from_me` arrives from bun:sqlite as a number, but the column is read back out of
-  // Postgres and `Boolean("0")` is true where `Boolean(0)` is false.
+
+
+
+
   const isFromMe = readBool(r.is_from_me) ? 1 : 0;
-  // #50: a reaction (media_type="reaction") reacts TO a message — the bridge puts that target id in
-  // `filename`, leaving quoted_message_id NULL. Reuse the existing quoted_message_id column as the
-  // reaction's target reference (no schema change) so the thread view can pin the reaction onto its
-  // target instead of rendering it as a standalone row. Non-reaction rows keep the real quoted id.
+
+
+
+
   const quotedMessageId =
     r.media_type === "reaction" && r.filename ? r.filename : (r.quoted_message_id ?? null);
 
@@ -186,21 +186,21 @@ async function ingestMessage(
     quoted_message_id: quotedMessageId,
     person_id: person?.id ?? null,
     raw: JSON.stringify(r),
-    // 1936: a fresh outbound message is `sent` even when the bridge leaves its status NULL (it does until
-    // a receipt arrives), so NULL keeps its single meaning — inbound, or a row from before 186a. An
-    // INBOUND row stores NULL whatever the bridge says: a receipt is a fact about a message we sent, and a
-    // stray value there would make NULL mean two things again. Existing NULL outbound rows are NOT
-    // backfilled: nothing reads NULL as anything but `sent`, and the sweep upgrades them on the next
-    // receipt anyway.
+
+
+
+
+
+
     status: isFromMe ? (r.status ?? "sent") : null,
     created_at: nowIso(),
   });
 
-  // NO FTS MAINTENANCE, and that is the point rather than an omission. The old path hand-wrote a
-  // `whatsapp_fts` shadow row keyed by the message's implicit rowid, because fts5 virtual tables have no
-  // triggers in this repo — a fragile join that had to resolve the rowid by (chat_jid, id) right after
-  // the insert. ob 322 declared `search_vec` GENERATED ALWAYS ... STORED on whatsapp_message, so the
-  // insert above already recomputed the index. A message can no longer be stored and left unsearchable.
+
+
+
+
+
 
   await recordEventFor(tx, {
     ts: isoTs,
@@ -220,11 +220,11 @@ async function ingestMessage(
 }
 
 export interface WhatsappSyncResult {
-  messages: number; // rows read from the bridge this run
-  ingested: number; // NEW rows landed (post-dedup)
-  events: number; // new events mirrored (== ingested)
-  capped: boolean; // hit the --max cap (more history remains; re-run to continue)
-  cursor: string | null; // advanced cursor (max bridge timestamp processed)
+  messages: number;
+  ingested: number;
+  events: number;
+  capped: boolean;
+  cursor: string | null;
   /** `@lid` duplicate rows folded onto their canonical chat this run (312). Zero on a healthy store. */
   folded: number;
 }
@@ -261,7 +261,7 @@ export async function foldLidChats(
   const out: LidFoldResult = { removed: 0, rekeyed: 0 };
   if (lidMap.size === 0) return out;
 
-  // `LIKE '%@lid'` rather than a builder helper so the predicate reads exactly as the index sees it.
+
   const lidRows = (await store.q
     .select({ chat_jid: store.t.whatsappMessage.chat_jid, id: store.t.whatsappMessage.id })
     .from(store.t.whatsappMessage)
@@ -273,7 +273,7 @@ export async function foldLidChats(
 
   for (const row of lidRows) {
     const canon = canonicalJid(row.chat_jid, lidMap);
-    if (canon === row.chat_jid) continue; // unmapped @lid: leave it exactly as it is
+    if (canon === row.chat_jid) continue;
     const twin = (await store.q
       .select({ id: store.t.whatsappMessage.id })
       .from(store.t.whatsappMessage)
@@ -281,10 +281,10 @@ export async function foldLidChats(
       .limit(1)) as Array<{ id: string }>;
     await store.txn("replace the whatsapp message", async (tx) => {
       if (twin.length > 0) {
-        // A true duplicate: delete it. The old sqlite path had to delete a hand-maintained `whatsapp_fts`
-        // shadow row first, by rowid, before the row it pointed at disappeared. There is no shadow row
-        // now -- search_vec is GENERATED on the row itself and goes with it -- so the ordering hazard
-        // that made this the fiddliest part of 312 is simply gone.
+
+
+
+
         await tx.q
           .delete(tx.t.whatsappMessage)
           .where(
@@ -295,8 +295,8 @@ export async function foldLidChats(
           );
         out.removed += 1;
       } else {
-        // The only copy: move it. chat_name goes too when it is just the LID digits — that is an id, not a
-        // name, and leaving it would label the merged conversation with it.
+
+
         await tx.q
           .update(tx.t.whatsappMessage)
           .set({
@@ -361,9 +361,9 @@ export async function syncWhatsapp(
   const max = opts.max && opts.max > 0 ? opts.max : DEFAULT_MAX_MESSAGES;
   const cursor = await getCursorFor(store, CURSOR_KEY);
   const lowerBound = await resolveLowerBound(store, opts);
-  // lid↔pn map for `@lid` sender canonicalization (164). An injected `contacts` handle wins; else — only
-  // on the runtime path (we opened the real bridge) — read the configured whatsapp.db. An injected bridge
-  // without `contacts` keeps ingest tests hermetic (empty map ⇒ `@lid` senders stay unmapped, as before).
+
+
+
   const lidMap = opts.contacts
     ? await loadLidMap(store, { contacts: opts.contacts })
     : ownsBridge
@@ -371,14 +371,14 @@ export async function syncWhatsapp(
       : new Map<string, string>();
 
   try {
-    // 186a added `messages.status` to the bridge — but existing sync fixtures + any pre-186a bridge DB
-    // have no such column, so read it DEFENSIVELY: project the real column only when it exists, else
-    // NULL, so the SELECT never references a missing column and old bridges keep working.
+
+
+
     const bridgeCols = bridge.query("PRAGMA table_info(messages)").all() as { name: string }[];
     const bridgeHasStatus = bridgeCols.some((c) => c.name === "status");
     const statusSelect = bridgeHasStatus ? "m.status AS status" : "NULL AS status";
-    // #50: the reacted-to message id lives in the bridge's `filename` column for reaction rows. Project
-    // it DEFENSIVELY (a bridge/fixture without the column → NULL) so ingest can recover reaction targets.
+
+
     const bridgeHasFilename = bridgeCols.some((c) => c.name === "filename");
     const filenameSelect = bridgeHasFilename ? "m.filename AS filename" : "NULL AS filename";
 
@@ -411,24 +411,24 @@ export async function syncWhatsapp(
       );
       if (landed) ingested++;
       const ts = r.timestamp == null ? null : String(r.timestamp);
-      // 1936: the high-water mark is the LATEST INSTANT, not the largest string. Bridge timestamps are
-      // RFC3339 text, and text order is not time order across offsets (`2026-07-10T11:00:00+02:00` is
-      // 09:00Z but sorts AFTER `2026-07-10T09:30:00Z`), so a string compare could stop the cursor short
-      // and strand messages behind it. The RAW bridge value is still what gets stored: the SQL compare at
-      // the select uses the bridge's own format, so the cursor must stay in it.
+
+
+
+
+
       if (ts && bridgeTsLaterThan(ts, maxTs)) maxTs = ts;
     }
 
     if (maxTs && maxTs !== cursor) await setCursorFor(store, CURSOR_KEY, maxTs);
 
-    // Repair any `@lid` duplicates already stored (312). After the pass above, no NEW ones can appear;
-    // this is what clears the ones that landed before the fix, and it is a no-op on a healthy store.
+
+
     const fold = await foldLidChats(store, lidMap);
 
-    // 1936: the forward-only select above can never see a receipt that arrived after the cursor moved
-    // past its message. Re-read the last 48h of outbound receipts and advance the rows already stored.
-    // Bounded by time rather than by the cursor on purpose: it must NOT insert and must NOT move the
-    // cursor, and it runs AFTER the fold so a pre-312 `@lid` row is found under its canonical key.
+
+
+
+
     if (bridgeHasStatus) await sweepReceipts(store, bridge, lidMap);
 
     return {
@@ -462,9 +462,9 @@ async function sweepReceipts(
   lidMap: Map<string, string>,
 ): Promise<void> {
   const since = new Date(Date.now() - RECEIPT_SWEEP_HOURS * 3600 * 1000).toISOString();
-  // Every column here is already read by the forward select above (the caller only runs this when the
-  // bridge HAS `status`), so there is no schema to defend against: a failure here is a real failure and
-  // must surface. A quiet window costs one query and nothing else.
+
+
+
   const rows = bridge
     .query(
       `SELECT m.id AS id, m.chat_jid AS chat_jid, m.status AS status
@@ -475,9 +475,9 @@ async function sweepReceipts(
     .all(since) as Array<{ id: string; chat_jid: string; status: string | null }>;
   if (rows.length === 0) return;
 
-  // ONE read for the whole window rather than a lookup per receipt, and it goes through
-  // `idx_whatsapp_message_ts`: filtering on the id list would scan, because no index leads with `id`
-  // (the unique one is `(chat_jid, id)`). `ts` is stored `toISOString()`, the same shape as `since`.
+
+
+
   const storedRows = (await store.q
     .select({
       id: store.t.whatsappMessage.id,
@@ -503,7 +503,7 @@ async function sweepReceipts(
   for (const r of rows) {
     const chatJid = canonicalJid(r.chat_jid, lidMap);
     const found = stored.get(key(chatJid, r.id));
-    if (!found) continue; // never insert: a stored row is the only thing a receipt may touch
+    if (!found) continue;
     if (!receiptAdvances(found.status, readBool(found.is_from_me), r.status)) continue;
     await store.q
       .update(store.t.whatsappMessage)
@@ -590,12 +590,12 @@ export async function ingestJustSentMessage(
       : ownsBridge
         ? await loadLidMap(store)
         : new Map<string, string>();
-    // The bridge stores an outbound message under the PHONE jid (its resolveUserJID maps `@lid` → pn and
-    // leaves groups/phone-jids untouched), so match on the canonical jid or an `@lid` target never matches.
+
+
     const target = canonicalJid(opts.chatJid, lidMap);
 
-    // Same defensive projection as syncWhatsapp: a pre-186a bridge has no `status`, and `filename` (the
-    // reaction target, #50) may be absent too — project NULL rather than reference a missing column.
+
+
     const bridgeCols = bridge.query("PRAGMA table_info(messages)").all() as { name: string }[];
     const statusSelect = bridgeCols.some((c) => c.name === "status")
       ? "m.status AS status"
@@ -622,20 +622,20 @@ export async function ingestJustSentMessage(
       const ms = bridgeTsMs(r.timestamp);
       return ms != null && Math.abs(ms - opts.sentAt) <= SENT_PICKUP_WINDOW_MS;
     });
-    // 0 = not found, >1 = ambiguous. Either way insert nothing and let the 60s sync backfill it.
+
     if (inWindow.length !== 1) return null;
 
     const row = inWindow[0]!;
     await store.txn("record the whatsapp message", (tx) => ingestMessage(tx, row, lidMap));
     return row.id;
   } catch {
-    return null; // the pickup is best-effort: an unreadable bridge degrades to today's sync-only behaviour
+    return null;
   } finally {
     if (bridge && ownsBridge) bridge.close();
   }
 }
 
-// ── read side ────────────────────────────────────────────────────────────────────────────────────
+
 
 export interface WhatsappHit {
   id: string;
@@ -647,10 +647,10 @@ export interface WhatsappHit {
   is_from_me: number | null;
   person_id: number | null;
   media_type: string | null;
-  quoted_message_id: string | null; // reply target; for a reaction (media_type="reaction") the reacted-to id (#50)
+  quoted_message_id: string | null;
   transcript: string | null;
-  status: string | null; // bridge receipt (186b): sent | delivered | read | played; NULL = inbound or pre-1936
-  media_desc: string | null; // cached vision description of an image (198b); null until described
+  status: string | null;
+  media_desc: string | null;
 }
 
 const HIT_COLUMNS = (t: Store["t"]) =>
@@ -752,7 +752,7 @@ function dedupeThreadRows(
 ): WhatsappHit[] {
   const isLid = (m: WhatsappHit) =>
     (m.sender_jid ?? "").endsWith("@lid") || m.chat_jid.endsWith("@lid");
-  // Prefer a name-resolved sender (2), then the phone-jid over the @lid copy (1).
+
   const score = (m: WhatsappHit) => (senderResolvesName(m) ? 2 : 0) + (isLid(m) ? 0 : 1);
 
   const kept: WhatsappHit[] = [];
@@ -764,13 +764,13 @@ function dedupeThreadRows(
       const kMs = Date.parse(k.ts ?? "");
       const within =
         Number.isNaN(rMs) || Number.isNaN(kMs)
-          ? (k.ts ?? "") === (r.ts ?? "") // unparseable ts → require an exact string match
+          ? (k.ts ?? "") === (r.ts ?? "")
           : Math.abs(kMs - rMs) <= THREAD_DEDUP_WINDOW_MS;
       if (!within) return false;
       return k.id === r.id || (rNorm !== "" && rNorm === normalizeForDedup(k.content));
     });
     if (idx === -1) kept.push(r);
-    else if (score(r) > score(kept[idx]!)) kept[idx] = r; // swap in the preferred copy, keep its slot
+    else if (score(r) > score(kept[idx]!)) kept[idx] = r;
   }
   return kept;
 }
@@ -798,8 +798,8 @@ export async function threadPageForChat(
 ): Promise<ThreadPage> {
   const limit = opts.limit && opts.limit > 0 ? opts.limit : 20;
 
-  // One shared read-only handle to the bridge's whatsapp.db → the lid↔pn map + contact names (both
-  // graceful when absent). Opened once; an injected handle (tests) is left open for the caller.
+
+
   const injectedContacts = opts.contacts;
   const handle = injectedContacts ?? (await openContactsDb(store));
   const lidMap = handle ? await loadLidMap(store, { contacts: handle }) : new Map<string, string>();
@@ -808,9 +808,9 @@ export async function threadPageForChat(
     : new Map<string, string>();
   if (handle && !injectedContacts) handle.close();
 
-  // The canonical target. Collect every RAW chat_jid that canonicalizes to it (so an @lid chat and its
-  // phone-jid chat are one unified thread), excluding non-conversation jids (Status / broadcast, 175 —
-  // so a `@broadcast` target also yields no thread). Then read the most-recent rows across all of them.
+
+
+
   const target = canonicalJid(chatJid, lidMap);
   const distinct = (await store.q
     .selectDistinct({ chat_jid: store.t.whatsappMessage.chat_jid })
@@ -820,18 +820,18 @@ export async function threadPageForChat(
     .filter((j) => isConversationJid(j) && canonicalJid(j, lidMap) === target);
   if (rawJids.length === 0) return { items: [], hasMore: false };
 
-  // Over-fetch the window (2×limit) so identical phone-jid + `@lid` copies of the same message (174) can
-  // be deduped down to one BEFORE the `limit` slice — a message duplicated at most once per jid pair is
-  // fully absorbed by the 2× headroom while the read stays bounded. 193: when paging up, only rows
-  // strictly older than the `before` cursor are in scope.
+
+
+
+
   const inScope = opts.before
     ? and(
         inArray(store.t.whatsappMessage.chat_jid, rawJids),
         lt(store.t.whatsappMessage.ts, opts.before),
       )
     : inArray(store.t.whatsappMessage.chat_jid, rawJids);
-  // `ts` is NOT NULL on this table, so this DESC ordering has no nullable column for Postgres to sort
-  // NULLS FIRST; `id` breaks ties so the 2x over-fetch window is stable between runs.
+
+
   const rows = (await store.q
     .select(HIT_COLUMNS(store.t))
     .from(store.t.whatsappMessage)
@@ -839,7 +839,7 @@ export async function threadPageForChat(
     .orderBy(desc(store.t.whatsappMessage.ts), desc(store.t.whatsappMessage.id))
     .limit(limit * 2)) as WhatsappHit[];
 
-  // Name sources: the person registry (by id, and by canonical whatsapp_jid) + whatsmeow contacts.
+
   const persons = await listPersonsFor(store);
   const nameById = new Map(persons.map((p) => [p.id, p.real_name]));
   const nameByJid = new Map(
@@ -858,15 +858,15 @@ export async function threadPageForChat(
   };
 
   const deduped = dedupeThreadRows(rows, senderResolvesName);
-  deduped.reverse(); // rows arrive newest-first; slice keeps the newest, then oldest → newest for render
+  deduped.reverse();
   const windowed = deduped.slice(-limit);
 
-  // Resolve EACH message's author from its OWN sender_jid (192). In a group (`@g.us`) the per-message
-  // sender_jid is the PARTICIPANT (≠ chat_jid), so this labels every message with its actual sender —
-  // person real_name → registered whatsapp_jid → whatsmeow contact/pushname → shortened sender jid. The
-  // crucial group fix: NEVER fall back to `chat_name` for a group, because there chat_name is the GROUP
-  // name (not the sender) — an unresolved participant shows their short jid instead. 1:1 chats keep the
-  // chat_name fallback (there chat_name IS the single contact).
+
+
+
+
+
+
   const senderLabel = (m: WhatsappHit): string => {
     if (readBool(m.is_from_me)) return "you";
     if (m.person_id != null && nameById.has(m.person_id)) return nameById.get(m.person_id)!;
@@ -878,19 +878,19 @@ export async function threadPageForChat(
       if (contact?.trim()) return contact.trim();
     }
     if (m.chat_jid.endsWith("@g.us")) {
-      // 196: a group message whose sender is empty, or is the GROUP's OWN jid (the bridge logs the group
-      // id as the sender for some system/older rows), is UNATTRIBUTABLE — never render the raw group id as
-      // a person. Compare on the local part (shortJid) so it matches whether or not the group suffix is
-      // present. Otherwise fall back to the participant's short jid (an unmapped @lid stays a person id).
+
+
+
+
       if (!m.sender_jid || shortJid(m.sender_jid) === shortJid(m.chat_jid)) return GROUP_UNKNOWN_SENDER;
       return shortJid(m.sender_jid);
     }
     return m.chat_name?.trim() || shortJid(m.sender_jid ?? m.chat_jid);
   };
 
-  // hasMore (193): does even one message older than the oldest returned still exist? A cheap keyset
-  // existence probe (LIMIT 1), scoped to the same unified raw jids — false once the history is exhausted,
-  // so the "load earlier" button hides. An empty window (nothing older than `before`) reports false.
+
+
+
   const oldestTs = windowed[0]?.ts ?? null;
   const older =
     oldestTs == null
@@ -909,7 +909,7 @@ export async function threadPageForChat(
 
   const items = windowed.map((m) => ({
     ...m,
-    chat_jid: target, // every row carries the canonical jid (Reply / media proxy target)
+    chat_jid: target,
     sender: senderLabel(m),
     preview: messagePreview(m.content),
   }));
@@ -944,13 +944,13 @@ export async function recentWhatsapp(
     .limit(opts.limit ?? 20)) as WhatsappHit[];
 }
 
-// ── chat-list (156): latest-per-chat + resolved contact names ──────────────────────────────────────
-// The dashboard's WhatsApp surface is a chat-list (one row per chat, WhatsApp-home style), not a flat
-// message stream. Names are resolved read-only from TWO sources: our own `person` registry (a mapped
-// whatsapp_jid → real_name) and, as the big win, the bridge's OWN `whatsapp.db` contacts table
-// (`whatsmeow_contacts`, sibling of messages.db) — 350+ contacts already carry a push/full name there,
-// so no manual mapping is needed. Both reads are READ-ONLY + WAL-safe (mirror the messages.db read);
-// the contacts DB being absent/locked/schema-less degrades gracefully to chat_name/jid — never a crash.
+
+
+
+
+
+
+
 
 const PREVIEW_MAX = 200;
 
@@ -1019,7 +1019,7 @@ async function contactsDbPath(store: Store): Promise<string> {
 /** Open the bridge's `whatsapp.db` (contacts + lid map) READ-ONLY. Returns null if absent/unopenable. */
 async function openContactsDb(store: Store): Promise<Database | null> {
   const path = await contactsDbPath(store);
-  if (!existsSync(path)) return null; // bridge contacts DB not present → caller degrades gracefully
+  if (!existsSync(path)) return null;
   try {
     return new Database(path, { readonly: true });
   } catch {
@@ -1040,7 +1040,7 @@ export async function loadContactNames(
   const map = new Map<string, string>();
   const injected = opts.contacts;
   const handle = injected ?? (await openContactsDb(store));
-  if (!handle) return map; // bridge contacts DB not present → graceful empty map
+  if (!handle) return map;
   try {
     const rows = handle
       .query(
@@ -1052,7 +1052,7 @@ export async function loadContactNames(
       if (r.their_jid && name) map.set(r.their_jid, name);
     }
   } catch {
-    // table absent / unreadable → keep whatever we have (possibly empty); never crash
+
   } finally {
     if (!injected) handle.close();
   }
@@ -1089,7 +1089,7 @@ export async function loadLidMap(
       if (lidLocal && pnLocal) map.set(lidLocal, pnLocal);
     }
   } catch {
-    // table absent / unreadable → empty map; @lid jids simply stay uncanonicalized (as before 164)
+
   } finally {
     if (!injected) handle.close();
   }
@@ -1135,7 +1135,7 @@ export async function loadOwnJids(
       if (local) out.add(local);
     }
   } catch {
-    // table/column absent or unreadable → empty set; nothing is treated as self (graceful)
+
   } finally {
     if (!injected) handle.close();
   }
@@ -1165,19 +1165,19 @@ export function resolveChatName(a: {
 /** One chat-list row (the latest message per chat, with the resolved display name). */
 export interface WhatsappChatItem {
   chat_jid: string;
-  name: string; // resolved display name (person > whatsmeow contact > chat_name > jid)
-  preview: string | null; // truncated last-message preview (null for media / empty bodies)
-  ts: string | null; // last-message timestamp
-  is_from_me: number; // 1 when the last message was outbound (from me), else 0
-  person_id: number | null; // the chat partner's person id (1:1 chats), else null
-  id: string; // the latest message's bridge id — the media proxy / transcribe key (with chat_jid)
-  media_type: string | null; // "image" | "sticker" | "audio" | "reaction" | ... when the latest message is media (158/162)
-  media_desc: string | null; // cached vision description of an image (198b), when the latest message is an image; else null
-  transcript: string | null; // a voice note's stored transcript (158), when transcribed; else null
-  status: string | null; // latest message's receipt (186b): sent | delivered | read | played; NULL = inbound or pre-1936
-  hidden: boolean; // per-chat pref (169): this chat is hidden from the feed (only present when includeHidden)
-  ai_disabled: boolean; // per-chat pref (169): AI-suggested replies are disabled for this chat
-  favorite: boolean; // per-chat pref (190a): this chat is a favourite — the feed shows favourites-first
+  name: string;
+  preview: string | null;
+  ts: string | null;
+  is_from_me: number;
+  person_id: number | null;
+  id: string;
+  media_type: string | null;
+  media_desc: string | null;
+  transcript: string | null;
+  status: string | null;
+  hidden: boolean;
+  ai_disabled: boolean;
+  favorite: boolean;
 }
 
 export interface LatestPerChatOpts {
@@ -1200,12 +1200,12 @@ export async function latestPerChat(
 ): Promise<WhatsappChatItem[]> {
   const limit = opts.limit ?? 50;
 
-  // Latest ts per RAW chat_jid, then join back to the row carrying that ts (one row per stored chat_jid).
-  // We merge raw chats to their canonical jid AFTER this read (164), so the `limit` is applied post-merge
-  // — the collapse never shrinks the list below `limit` while distinct chats remain.
-  // `max(ts)` over a TEXT column, so it comes back as text on both drivers and needs no readNumber --
-  // that coercion is for numeric aggregates, and getting it wrong the other way (Number() on an ISO
-  // string) would produce NaN rather than a wrong-looking number.
+
+
+
+
+
+
   const latest = store.q
     .select({
       chat_jid: store.t.whatsappMessage.chat_jid,
@@ -1227,8 +1227,8 @@ export async function latestPerChat(
     )
     .orderBy(desc(store.t.whatsappMessage.ts), desc(store.t.whatsappMessage.id))) as WhatsappHit[];
 
-  // One shared read-only handle to the bridge's whatsapp.db → contact names + the lid↔pn map (both
-  // graceful when absent). Opened once here; the injected handle (tests) is left open for the caller.
+
+
   const injectedContacts = opts.contacts;
   const handle = injectedContacts ?? (await openContactsDb(store));
   const contactNames = handle
@@ -1237,32 +1237,32 @@ export async function latestPerChat(
   const lidMap = handle ? await loadLidMap(store, { contacts: handle }) : new Map<string, string>();
   if (handle && !injectedContacts) handle.close();
 
-  // Name source: the partner's registered person, looked up by the CANONICAL jid.
+
   const personByJid = new Map(
     (await listPersonsFor(store))
       .filter((p) => p.whatsapp_jid)
       .map((p) => [p.whatsapp_jid as string, p]),
   );
 
-  // Merge raw chats that canonicalize to the same jid (an `@lid` row + its `<phone>@s.whatsapp.net` row)
-  // into ONE canonical chat, keeping the newest message across both. Rows arrive newest-first, so the
-  // first row seen for a canonical jid is already its latest — but compare ts explicitly to be safe.
+
+
+
   const byCanonical = new Map<string, WhatsappHit>();
   for (const r of rows) {
-    if (!isConversationJid(r.chat_jid)) continue; // drop Status / broadcast from the feed (175)
+    if (!isConversationJid(r.chat_jid)) continue;
     const canon = canonicalJid(r.chat_jid, lidMap);
     const prev = byCanonical.get(canon);
     if (!prev || (r.ts ?? "") > (prev.ts ?? "")) {
-      byCanonical.set(canon, { ...r, chat_jid: canon }); // carry the canonical jid (Reply → phone-jid)
+      byCanonical.set(canon, { ...r, chat_jid: canon });
     }
   }
 
-  // Per-chat prefs (169): keyed by the CANONICAL jid, so lookup is by the merged chat's canonical key.
-  // A hidden chat is dropped from the feed BEFORE the `limit` slice (so hiding never shrinks the visible
-  // list below `limit` while other chats remain), unless includeHidden is set (the "show hidden" toggle).
-  // hidden / ai_disabled / favorite are plain `integer` flag columns. They are decoded through readBool
-  // rather than left as raw values and tested with `!!`: a driver that hands an integer back as a string
-  // makes `!!"0"` TRUE, which would silently hide nothing and favourite everything.
+
+
+
+
+
+
   const prefRows = (await store.q
     .select({
       chat_jid: store.t.whatsappChatPref.chat_jid,

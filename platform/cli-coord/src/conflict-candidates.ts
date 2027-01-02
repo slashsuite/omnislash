@@ -1,5 +1,5 @@
-// A deletion plus an addition can be a rename, even across directories.
-// Keep both raw paths and defer the whole pair to Git in that case.
+
+
 export interface Changes {
   paths: string[];
   possibleRename: boolean;

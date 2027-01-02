@@ -98,13 +98,13 @@ function fakeGit(f: GitFixture): Sh {
 const registered = new Set<string>();
 
 async function seedItem(dbPath: string, title: string): Promise<string> {
-  // Every project belongs to a team, and `ob add` no longer registers one: register omnislash once per db.
+
   if (!registered.has(dbPath)) {
     registered.add(dbPath);
     const p = await addProject((a) => runCli(dbPath, a), "omnislash", "--kind", "side");
     expect(p.code, JSON.stringify(p)).toBe(0);
   }
-  // The legacy id (1949): the human echo is now the `OB-<seq>` ref, and these cases are about the number.
+
   const r = await runCli(dbPath, ["add", title, "--repo", "omnislash", "--kind", "side", "--json"]);
   expect(r.code).toBe(0);
   return (JSON.parse(r.out) as { id: string }).id;
@@ -139,8 +139,8 @@ describe("tracker-link pure helpers (77)", () => {
   });
 });
 
-// The whole correctness premise: ob ids and issue numbers are independent sequences. Every case below is a
-// real subject from this repo's `main`.
+
+
 describe("evidence is read WITH its namespace marker (77)", () => {
   test("parseMergeSubject: `ob <n>` is the ob namespace, `#<n>` the issue namespace", () => {
     expect(parseMergeSubject("Merge ob 55: ob theme sync imports a Warp theme")).toEqual([
@@ -167,9 +167,9 @@ describe("evidence is read WITH its namespace marker (77)", () => {
   test("parseMergeSubject: a subject that is not a landing claim yields nothing", () => {
     expect(parseMergeSubject("Merge branch 'bridge-proxy'")).toEqual([]);
     expect(parseMergeSubject("Merge remote-tracking branch 'origin/main' into build-105-tab-reorder")).toEqual([]);
-    // what was merged IN is not what landed
+
     expect(parseMergeSubject("Merge main (#101, #105) into #102: keep all three keybinding lists")).toEqual([]);
-    // a COUNT is not a ref, and an unmarked number belongs to no namespace
+
     expect(parseMergeSubject("Merge 2 branches")).toEqual([]);
     expect(parseMergeSubject("Merge 74: whatever")).toEqual([]);
   });
@@ -187,14 +187,14 @@ describe("evidence is read WITH its namespace marker (77)", () => {
   });
 
   test("parseCommitRefs: a BARE scope number belongs to no namespace, so it is not evidence", () => {
-    // real subjects: these numbers came from the retired markdown tracker
+
     expect(parseCommitRefs("docs(27): record self-bio resolution on the whatsapp map", "")).toEqual([]);
     expect(parseCommitRefs("fix(111): capture Android native build", "")).toEqual([]);
     expect(parseCommitRefs("docs(217,218): close cleanup cmd (dogfooded)", "")).toEqual([]);
   });
 
   test("parseCommitRefs: a mention in PROSE is not a landing claim (the unanchored-paren defect)", () => {
-    // `(#26)` appears in this body; before anchoring, `ob issue landed '#26'` reported it as landed
+
     expect(parseCommitRefs("docs(104): reconcile #24 with the WhatsApp map", "notes about (#26) here")).toEqual([]);
     expect(parseCommitRefs("chore: tidy", "see the discussion in (#83) and (#86)")).toEqual([]);
   });
@@ -208,7 +208,7 @@ describe("evidence is read WITH its namespace marker (77)", () => {
   test("ticketRefMention: `#n` is an issue, a bare `n` is an ob id, `PS-12` a per-project ref (1949)", () => {
     expect(ticketRefMention("#133")).toEqual({ namespace: "issue", number: 133 });
     expect(ticketRefMention("55")).toEqual({ namespace: "ob", number: 55 });
-    // A Linear-style key-number ref is ref-shaped too: a commit scoped `(CUE-9882)` names exactly that ticket.
+
     expect(ticketRefMention("CUE-9882")).toEqual({ namespace: "ref", key: "CUE", number: 9882 });
     expect(ticketRefMention("ps-012")).toEqual({ namespace: "ref", key: "PS", number: 12 });
     expect(ticketRefMention("local-twilio-dev-loop")).toBeNull();
@@ -249,7 +249,7 @@ describe("evidence is read WITH its namespace marker (77)", () => {
     expect(workHasLanded("PS-12", { commits: [c("a", "feat(HC-12): x")] })).toBe(false);
     expect(workHasLanded("PS-12", { commits: [c("a", "feat(ob 12): x")] })).toBe(false);
     expect(workHasLanded("PS-12", { commits: [c("a", "docs(PS-12): chart")] })).toBe(false);
-    // a parked bare-id row keeps landing on its old scope
+
     expect(workHasLanded("1548", { commits: [c("a", "feat(ob 1548): x")] })).toBe(true);
   });
 
@@ -303,8 +303,8 @@ describe("landedIn (77)", () => {
     expect(r.fired).not.toContain("commit-ref");
   });
 
-  // The live hazard: `main` carries `Merge ob 75` (ob item 75, lease work) while gh#75 is an unrelated OPEN
-  // ticket. Reporting one as evidence for the other advised closing real, unbuilt work.
+
+
   test("ob-namespace evidence does NOT prove an issue landed, and vice versa", () => {
     const obEvidence = state({
       commits: [c("aaaaaaa", "Merge ob 75: lease release and agent register are symmetric"), c("bbbbbbb", "fix(ob 75): x")],
@@ -324,9 +324,9 @@ describe("landedIn (77)", () => {
 
   test("a LINK is the only bridge: ob evidence answers for an issue ref only when linked", () => {
     const s = state({ commits: [c("aaaaaaa", "Merge ob 55: theme sync")] });
-    // asked about #110 alone: nothing, because #110 is a different sequence
+
     expect(landedIn(s, [{ namespace: "issue", number: 110, via: "asked" }]).landed).toBe(false);
-    // asked about #110 WITH the link to ob 55: found, and the hit says it came via the link
+
     const r = landedIn(s, [
       { namespace: "issue", number: 110, via: "asked" },
       { namespace: "ob", number: 55, via: "link" },
@@ -340,7 +340,7 @@ describe("landedIn (77)", () => {
     const s = state({ branches: [branch({ name: "55-theme-sync", mention: null })] });
     const r = landedIn(s, [{ namespace: "issue", number: 55, via: "asked" }]);
     expect(r.landed).toBe(false);
-    // ambiguity with no hit is its OWN answer: evidence matched the number, so this is not "no evidence"
+
     expect(r.answer).toBe("could-not-tell");
     expect(r.ambiguous.join(" ")).toContain("55-theme-sync");
     expect(r.ambiguous.join(" ")).toContain("ob id or an issue number");
@@ -365,8 +365,8 @@ describe("landedIn (77)", () => {
     expect(r.hits).toEqual([]);
   });
 
-  // gh#133: a spinoff created `133-regression-…` off main minutes ago with zero commits. A branch with no
-  // commits of its own is trivially an ancestor of main, so `--merged` lists it.
+
+
   test("REGRESSION: a zero-commit branch created off main is NOT landed", () => {
     const zero = branch({
       name: "133-regression-scrolling-has-stopped-working",
@@ -385,8 +385,8 @@ describe("landedIn (77)", () => {
     expect(landedIn(proved, [{ namespace: "issue", number: 133, via: "asked" }]).fired).toEqual(["spinoff-row"]);
   });
 
-  // 129: the four real subjects on `main`. ob 120/121/122/127 were landed with a HASH and carry no linked
-  // issue, while GitHub #120/#121/#122/#127 are unrelated real tickets, so neither reading can be trusted.
+
+
   describe("a `#<n>` that is ALSO an unlinked ob id is COULD NOT TELL (129)", () => {
     const BAD = [
       c("21fea7b", "Merge #122: the app holds its own lease, so a Dock launch is guarded"),
@@ -429,8 +429,8 @@ describe("landedIn (77)", () => {
       expect(landedIn(s, [{ namespace: "ob", number: 127, via: "asked" }]).answer).toBe("could-not-tell");
     });
 
-    // the measured second half of the defect: `landed #122` cited BOTH 21fea7b (the ob 122 work) and the
-    // real landing of gh#122 via its link to ob 68, so one issue read as landed by two unrelated changes.
+
+
     test("an issue is never reported as landed by two unrelated changes", () => {
       const s = state({
         commits: [BAD[0]!, c("290fb4c", "Merge ob 68: dashboard has an Nx test target")],
@@ -448,7 +448,7 @@ describe("landedIn (77)", () => {
     });
 
     test("a LINKED item is untouched: its `#<n>` merge still resolves confidently", () => {
-      // ob 145 is linked to #145, so it is not in `unlinkedObItems` and the marker means what it says
+
       const s = state({
         commits: [c("f7da68a", "Merge #145: the toolbar readout carries severity")],
         unlinkedObItems: unlinked,
@@ -463,10 +463,10 @@ describe("landedIn (77)", () => {
       expect(r.ambiguous).toEqual([]);
     });
 
-    // The deliberate cost, stated as a test so it is a decision and not a surprise: gh#120 is linked to ob 65
-    // and `Merge #120` is the RIGHT spelling for that pair, but ob item 120 also exists unlinked and its own
-    // work landed under the same string. Nothing in either subject settles which, so both are ambiguous. The
-    // evidence is still printed, and linking ob 120 is what makes the number readable again.
+
+
+
+
     test("a linked issue COLLIDING with an unlinked ob id is could-not-tell, evidence and all", () => {
       const s = state({
         commits: [
@@ -494,7 +494,7 @@ describe("landedIn (77)", () => {
       expect(r.answer).toBe("landed");
       expect(r.fired).toEqual(["merge-commit"]);
       expect(r.ambiguous).toEqual([]);
-      // and it stays evidence about ob only: #122 is a different sequence
+
       expect(landedIn(s, [{ namespace: "issue", number: 122, via: "asked" }]).answer).toBe("no-evidence");
     });
   });
@@ -529,12 +529,12 @@ describe("readRepoState reads git through the injected seam (77)", () => {
     expect(s.readable).toBe(true);
     expect(s.commits).toHaveLength(2);
     expect(s.unlinkedObItems).toEqual(new Set());
-    // no spinoff row names this branch, so it has no namespace and its own-commits came from first-parent
+
     expect(s.branches[0]).toMatchObject({ ownCommits: true, proof: "first-parent", mention: null });
   });
 
-  // The whole gh#133 shape, end to end through the git seam: the spinoff row's captured base IS the branch
-  // tip, so `rev-list --count base..branch` is 0 and reconcile's own gate excludes it.
+
+
   test("REGRESSION: a branch whose captured base is its own tip has no own commits", async () => {
     restore = __setSh(
       fakeGit({
@@ -561,8 +561,8 @@ describe("readRepoState reads git through the injected seam (77)", () => {
     expect((await readRepoState("/repo", "main")).branches[0]!).toMatchObject({ ownCommits: true, proof: "first-parent" });
   });
 
-  // 129: the numbers a `#<n>` cannot be trusted to mean. Closed items count, since ob 120-127 are all done
-  // and their merge subjects are still on `main`.
+
+
   test("unlinkedObItemIds lists every numeric ob id with no issue link, any status", async () => {
     const dbPath = freshDbPath();
     const unlinked = await seedItem(dbPath, "landed as a hash");
@@ -635,7 +635,7 @@ describe("an item holds ONE reference, and neither kind may eat the other (77)",
     expect(r.code).toBe(1);
     expect(r.err).toContain("already carries a Linear reference");
     expect(r.err).toContain("CUE-1234");
-    // the Linear ref survived, id and url both
+
     const db = openDb(dbPath);
     expect(await getLinearOnlyRef(db, id)).toEqual({ linear_id: "CUE-1234", url: linearUrl });
     expect(await getIssueLink(db, id)).toBeNull();
@@ -904,7 +904,7 @@ describe("ob close closes the linked GitHub issue too (77)", () => {
     expect(r.out).toContain("reopened issue #7");
   });
 
-  // `state <id> done` is the same landing, so it must not be a second, unmirrored door.
+
   test("ob state <id> done mirrors exactly like close", async () => {
     const { calls } = stubIssueState();
     const dbPath = freshDbPath();
@@ -927,7 +927,7 @@ describe("ob close closes the linked GitHub issue too (77)", () => {
     expect(r.out.trim()).toBe("OB-1");
   });
 
-  // The drift remedy IS `ob close <id>` on an already-done item, so a re-close must not move the date.
+
   test("re-closing an already-done item preserves the original closed_at", async () => {
     stubIssueState();
     const dbPath = freshDbPath();
@@ -937,12 +937,12 @@ describe("ob close closes the linked GitHub issue too (77)", () => {
     expect(first).toBeTruthy();
     await runCli(dbPath, ["close", id, "--no-github"]);
     expect(JSON.parse((await runCli(dbPath, ["show", id, "--json"])).out).closed_at).toBe(first);
-    // a genuine reopen -> close does stamp a fresh date
+
     await runCli(dbPath, ["reopen", id, "--no-github"]);
     expect(JSON.parse((await runCli(dbPath, ["show", id, "--json"])).out).closed_at).toBeNull();
   });
 
-  // 394: postgres / the API host has no bun:sqlite handle. The GitHub half must still run.
+
   function storeWithoutSqlite(dbPath: string) {
     const store = sqliteStoreFor(openDb(dbPath));
     return { ...store, sqlite: null };
@@ -997,18 +997,18 @@ describe("ob close closes the linked GitHub issue too (77)", () => {
   });
 });
 
-// The code that DECIDES whether to mutate, exercised through the transport seam: no token, no network.
+
 describe("setIssueStateLive decides correctly (77)", () => {
   const restores: Array<() => void> = [];
   afterEach(() => {
     while (restores.length > 0) restores.pop()!();
   });
 
-  // The GraphQL transport is STUBBED below, so no request leaves this process and the token's VALUE is
-  // irrelevant -- but `readGithubToken` still has to find one, and a seat with no `gh` login, no
-  // GITHUB_TOKEN and no legacy token file cannot. Pin one for this block and put it back after, so the
-  // suite does not depend on the developer's GitHub login: acquisition is `readGithubToken`'s own
-  // subject, not what these decision tests measure.
+
+
+
+
+
   const savedToken = process.env.GITHUB_TOKEN;
   beforeAll(() => {
     process.env.GITHUB_TOKEN = "test-token-never-sent";
@@ -1049,7 +1049,7 @@ describe("setIssueStateLive decides correctly (77)", () => {
     const sent = stubGql({ ...open, state: "CLOSED" });
     const r = await closeIssue(db(), REPO, 7);
     expect(r).toMatchObject({ number: 7, state: "closed", already: true });
-    expect(sent).toHaveLength(1); // the lookup only
+    expect(sent).toHaveLength(1);
     expect(sent[0]!.query).toContain("query(");
   });
 
@@ -1181,7 +1181,7 @@ describe("ob issue landed (77)", () => {
     );
     const r = await runCli(dbPath, ["issue", "landed", "#75"]);
     expect(r.code).toBe(0);
-    // the `75-*` branch matches the NUMBER with nothing saying which numbering, so this is COULD NOT TELL
+
     expect(r.out).toContain("COULD NOT TELL");
     expect(r.out).not.toContain("ALREADY ON MAIN");
     expect(r.out).toContain("signals hit: none");
@@ -1255,18 +1255,18 @@ describe("ob issue landed (77)", () => {
   test("REGRESSION: a zero-commit branch off main is not landed, but a real one is", async () => {
     const dbPath = freshDbPath();
     const id = await seedItem(dbPath, "zero commit branch");
-    // the branch carries this item's number and is 'merged', but its tip sits on main's own trunk
+
     restore = __setSh(
       fakeGit({ branches: [{ name: `${id}-fresh-branch`, tip: "3bd4b5f" }], firstParent: ["b3e894e", "3bd4b5f"] }),
     );
     expect((await runCli(dbPath, ["issue", "landed", id])).out).toContain("no evidence on main");
-    // the same branch, tip OFF the trunk: real work, and now attributed via a spinoff row
+
     restore();
     restore = __setSh(
       fakeGit({ branches: [{ name: `${id}-fresh-branch`, tip: "cafe123" }], firstParent: ["b3e894e", "3bd4b5f"] }),
     );
     const out = await runCli(dbPath, ["issue", "landed", id]);
-    // still ambiguous: no spinoff row says which namespace `<id>-` means
+
     expect(out.out).toContain("COULD NOT TELL");
     expect(out.out).toContain("ambiguous");
   });
@@ -1279,8 +1279,8 @@ describe("ob issue landed (77)", () => {
     expect((await runCli(dbPath, ["issue", "landed", "#124"])).out).toContain("no evidence");
   });
 
-  // 129, end to end: the ob namespace is read from the db, so the collision is detected by the command
-  // itself rather than only by `landedIn` over a hand-built state.
+
+
   test("a `#<id>` merge for an UNLINKED item answers COULD NOT TELL under BOTH numberings", async () => {
     const dbPath = freshDbPath();
     const id = await seedItem(dbPath, "the app holds its own lease");

@@ -13,10 +13,10 @@ import {
 	type ApiTransport,
 } from "../../../apps/cli/src/api/client.ts";
 
-// OB-2160: every live deploy restarts omnislash-web and the API refuses connections for that moment. The client
-// rides it out: a refused connection is retried for any method, a reset only for a GET, a timeout never, all
-// within one budget. A fake clock and sleep, so nothing here waits; the one real fetch is to a closed loopback
-// port, which pins what Bun actually throws for a refused connection.
+
+
+
+
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-2160";
@@ -72,7 +72,7 @@ describe("the refused-connection mapping is pinned on a real fetch (OB-2160)", (
 			caught = err;
 		}
 		expect(caught).toBeDefined();
-		// OB-2291: Bun can report a refused connect as either spelling (CI once saw ECONNREFUSED in this test), so pin the set, not one.
+
 		expect(["ConnectionRefused", "ECONNREFUSED"]).toContain((caught as { code?: string }).code as string);
 		expect(isConnectionRefused(caught)).toBe(true);
 		expect(isConnectionReset(caught)).toBe(false);
@@ -105,8 +105,8 @@ describe("the refused-connection mapping is pinned on a real fetch (OB-2160)", (
 		const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("x") });
 		const port = server.port;
 		await server.stop(true);
-		// The real fetchTransport (no transport option) with a fake clock: the port stays closed, so every
-		// attempt is a real refused fetch until the 1s budget is spent.
+
+
 		const c = clock(1000);
 		const client = new ApiClient({ base: `http://127.0.0.1:${port}`, token: TOKEN, retry: c.retry });
 		const err = await client.leases().catch((e: unknown) => e);
@@ -189,7 +189,7 @@ describe("the client rides out a short outage (OB-2160)", () => {
 		expect(err).toBeInstanceOf(ApiError);
 		expect((err as ApiError).unreachable).toBe(true);
 		expect((err as ApiError).message).toContain("Unable to connect");
-		// 0.5 + 1 + 2 + 4 + 4 ... capped at 4s, the last sleep trimmed to what is left of 30s.
+
 		expect(c.sleeps.slice(0, 5)).toEqual([500, 1000, 2000, 4000, 4000]);
 		expect(c.sleeps.every((ms) => ms <= 4000)).toBe(true);
 		expect(c.sleeps.reduce((a, b) => a + b, 0)).toBe(30_000);

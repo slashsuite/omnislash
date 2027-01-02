@@ -4,11 +4,11 @@ import { githubGql, readGithubToken } from "./net.ts";
 import { AppError } from "./errors.ts";
 import { asStore, type Store } from "./db/store.ts";
 
-// GitHub-issue plumbing for the opt-in "ticket = a GitHub issue" flow (221 phase 3). `ob add --issue`
-// creates a `wayfinder:task` issue on `wayfinder_repo` (the source of truth) + a local mirror item;
-// `ob spinoff #<n>` resolves a GitHub issue number → its title/body for the brief. Both go through the
-// in-process GraphQL client (net.ts) so they're testable behind an injectable seam — NO live network in
-// tests: `__setCreateIssue` / `__setFetchIssue` swap fakes in.
+
+
+
+
+
 
 export interface CreatedIssue {
   number: number;
@@ -21,7 +21,7 @@ export interface FetchedIssue {
   url: string;
 }
 export interface CreateIssueInput {
-  repo: string; // owner/name
+  repo: string;
   title: string;
   body?: string | null;
   labels: string[];
@@ -66,7 +66,7 @@ export function splitRepo(repo: string): { owner: string; name: string } {
   return { owner, name };
 }
 
-// --- live GraphQL implementations (behind the seam) ------------------------
+
 
 const REPO_LABELS_QUERY = `
 query($owner: String!, $name: String!) {
@@ -136,11 +136,11 @@ async function fetchIssueLive(db: Database | Store, repo: string, number: number
   return { number: issue.number, title: issue.title ?? "", body: issue.body ?? null, url: issue.url ?? "" };
 }
 
-// --- close / reopen (77: landing an item closes its GitHub issue too) ------
-//
-// Two round trips because GraphQL's closeIssue/reopenIssue take a node id, not a number: resolve the
-// issue (id + state + url), then mutate. Resolving first also means a NO-OP is reported honestly: an
-// issue that is already closed is never mutated and comes back `already: true`.
+
+
+
+
+
 
 const ISSUE_NODE_QUERY = `
 query($owner: String!, $name: String!, $number: Int!) {
@@ -212,7 +212,7 @@ async function setIssueStateLive(
   return { ...base, url: after.url ?? base.url, state: want, already: false };
 }
 
-// --- injectable seams (tests swap in fakes; no live network) ---------------
+
 
 export type CreateIssueFn = (db: Database | Store, input: CreateIssueInput) => Promise<CreatedIssue>;
 export type FetchIssueFn = (db: Database | Store, repo: string, number: number) => Promise<FetchedIssue>;

@@ -128,7 +128,7 @@ os.fsync=fail`);
 
 test("a distinct recorder UID is required on both its directory and file", () => {
   const f = fixture();
-  // Model DynamicUser metadata on an unprivileged runner without changing real ownership.
+
   f.run("verified", `from unittest.mock import Mock
 identities = {os.stat(path).st_ino for path in ["manager", "${f.manager}"]}
 def recorder_stat(original):
@@ -352,7 +352,7 @@ complete.__globals__["completion"] = check
   for (const name of ["closed", "reaped"]) expect(readFileSync(f.path(name), "utf8")).toBe("");
 });
 
-// An invalid pin keeps the driver's subsequent reconciliation from touching the fixture.
+
 function prepared(body: string) {
   const f = fixture();
   f.run(null, `

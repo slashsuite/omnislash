@@ -27,8 +27,8 @@ function validId(digits: string) {
   );
 }
 
-// Published IBAN lengths (including partial adopters), https://www.iban.com/structure.
-// Only join separate words for a known format. Compact tokens still use the full 15–34 range.
+
+
 const ibanLengths = new Map<string, number>();
 for (const [length, countries] of [
   [15, "NO"],

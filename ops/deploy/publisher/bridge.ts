@@ -3,7 +3,7 @@ const decisions = new Set([
   "verified", "deploy-failed", "smoke-failed", "recovery-verified", "recovery-failed", "stale-pin", "unresolved",
 ]);
 
-// The trusted runner enforces both bounds during capture and attests EOF on both pipes.
+
 export type IsolatedRunner = (bounds: typeof limits) => {
   exitCode: number | null;
   signal: string | number | null;

@@ -1,6 +1,6 @@
-// OS-145: one setting (`model_routes`) and `ob models` for which model runs every use. These are the ticket's
-// Done-when checks that are not about a launch (the launch, fallback and role-thread checks live in
-// platform/cli-coord/test/t3-dispatch.test.ts, beside the fake T3 they need).
+
+
+
 
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -75,14 +75,14 @@ describe("OS-145: model routes", () => {
     expect(resolveRoute(inputs, "sweep.first").chain).toEqual(["claude-haiku-5-5"]);
     expect(resolveRoute(inputs, "sweep.escalate").chain).toEqual(["claude-opus-5-5"]);
     for (const r of FIXED_ROUTES) expect(resolveRoute(inputs, r).source).toBe("default");
-    // Sonnet runs only where it ran before OS-145: the medium builder tier
+
     expect(FIXED_ROUTES.filter((r) => resolveRoute(inputs, r).chain.join(",").includes("sonnet"))).toEqual(["builder.medium"]);
-    // job.* follows builder.complex and says so
+
     expect(sourceLabel(resolveRoute(inputs, "job.nightly-sweep"))).toBe("default (builder.complex)");
-    // the review readers are the one built-in leg: opus reads every score, on the default builder.complex model (OS-256, OS-299)
+
     expect(resolveReview(inputs).value.readers).toEqual({ opus: { model: DEFAULT_TIER_MODELS.complex } });
     expect(resolveReview(inputs).value.tiers.map((r) => r.legs)).toEqual([["opus"], ["opus"], ["opus"]]);
-    // spinoff_tier_models still sets the builder default layer
+
     const tiered = await loadRouteInputs(memIo({ spinoff_tier_models: '{"medium":"claude-opus-5-5"}' }));
     expect(resolveRoute(tiered, "builder.medium")).toMatchObject({ chain: ["claude-opus-5-5"], source: "default" });
   });
@@ -116,7 +116,7 @@ describe("OS-145: model routes", () => {
         const role = resolveRoute(inputs, "role.architect");
         expect(sourceLabel(role)).toBe("default");
 
-        // An unreachable server leaves the file and the defaults, with one stderr line
+
         const down: ConfigIO = { get: async () => Promise.reject(new Error("ECONNREFUSED")), set: async () => {} };
         const lines: string[] = [];
         const write = process.stderr.write.bind(process.stderr);
@@ -140,7 +140,7 @@ describe("OS-145: model routes", () => {
   test("two processes: `ob models set builder.medium <a>,<b>` on one machine is what the other reads", async () => {
     await withScratch(async (dir) => {
       const db = join(dir, "server.sqlite");
-      // The write and the first read are two real processes; the checks after them run in-process on the same store.
+
       const set = machineProcess(dir, "a", db)(["models", "set", "builder.medium", "claudeAgent:claude-opus-5-5,antigravity:gemini-4-neon"]);
       if (process.env.OS145_PRINT) console.log(`$ ob models set builder.medium claudeAgent:claude-opus-5-5,antigravity:gemini-4-neon\n${set.out}${set.err}`);
       expect(set.code).toBe(0);
@@ -156,7 +156,7 @@ describe("OS-145: model routes", () => {
       const json = JSON.parse((await b(["models", "show", "--json"])).out) as { routes: Array<{ route: string; chain: string[]; label: string }> };
       expect(json.routes.find((r) => r.route === "builder.medium")).toMatchObject({ chain: ["claudeAgent:claude-opus-5-5", "antigravity:gemini-4-neon"], label: "server" });
 
-      // every write validates: a bad effort, an unknown route and an empty chain are refused, nothing stored
+
       expect((await a(["models", "set", "builder.medium", "claude-opus-5-5", "--effort", "huge"])).code).not.toBe(0);
       expect((await a(["models", "set", "builder.huge", "claude-opus-5-5"])).code).not.toBe(0);
       expect((await a(["models", "set", "job.Bad_Name", "claude-opus-5-5"])).code).not.toBe(0);
@@ -199,7 +199,7 @@ describe("OS-145: model routes", () => {
       expect(add.code).toBe(0);
       const tier = await run(["models", "reader", "tier", "simple", "glm"]);
       expect(tier.code).toBe(0);
-      // what the review leg reads (`ob review readers`, skills/ob-skeptical-review/review-leg.ts)
+
       expect((await run(["review", "readers", "--tier", "simple", "-q"])).out.trim().split("\n")).toEqual(["glm"]);
       const all = JSON.parse((await run(["review", "readers", "--json"])).out) as { stored: boolean; readers: Record<string, { model: string }> };
       expect(all.stored).toBe(true);
@@ -256,7 +256,7 @@ describe("OS-145: model routes", () => {
       const typo = await b(["models", "get", "builder.medium"]);
       expect(typo.code).not.toBe(0);
       expect(typo.err).toContain("'claud'");
-      expect((await b(["models", "show"])).code).toBe(0); // show still reports it, so the typo can be found
+      expect((await b(["models", "show"])).code).toBe(0);
     });
   });
 });

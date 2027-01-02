@@ -1,6 +1,6 @@
-// OB-1922: a heartbeat never revives an expired lease, a same-holder re-acquire keeps the lease's age,
-// `lease status` sweeps rows expired for over a day, and the spinoff claim is a registered key class.
-// Fresh temp sqlite only: no live network, no live DB.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +52,7 @@ describe("a heartbeat never revives an expired lease (OB-1922)", () => {
   test("the holder's own expired lease: heartbeat fails with LeaseExpiredError and writes nothing", async () => {
     const db = freshDb();
     const beatAt = ago(60_000);
-    seed(db, "ticket:7", "A", 1, beatAt); // ttl 1s, beaten 60s ago: expired
+    seed(db, "ticket:7", "A", 1, beatAt);
     const err = await heartbeatLease(db, "ticket:7", "A").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LeaseExpiredError);
     expect((err as Error).name).toBe("LeaseExpiredError");
@@ -71,7 +71,7 @@ describe("a heartbeat never revives an expired lease (OB-1922)", () => {
 
   test("another holder acquires the lapsed lease, and the first holder's heartbeat then fails", async () => {
     const db = freshDb();
-    seed(db, "ticket:7", "A", 1, ago(60_000)); // A let it expire
+    seed(db, "ticket:7", "A", 1, ago(60_000));
     const got = await acquireLease(db, "ticket:7", "B", 300);
     expect(got).toEqual({ ok: true, holder: "B" });
     expect(await heartbeatLease(db, "ticket:7", "A")).toBe(false);
@@ -83,14 +83,14 @@ describe("a heartbeat never revives an expired lease (OB-1922)", () => {
   test("agent heartbeat (by holder) beats live leases and acquires expired ones afresh, never revived", async () => {
     const db = freshDb();
     const old = ago(60_000);
-    seed(db, "ticket:7", "A", 300, old); // live
-    seed(db, "worktree:/w", "A", 1, old); // expired, still names A
+    seed(db, "ticket:7", "A", 300, old);
+    seed(db, "worktree:/w", "A", 1, old);
     expect(await heartbeatLeasesByHolder(db, "A")).toEqual({ beat: ["ticket:7"], reacquired: ["worktree:/w"] });
     const rows = await leaseStatus(db);
     const w = rows.find((r) => r.resource === "worktree:/w")!;
     expect(w.expired).toBe(false);
-    expect(w.acquired_at).not.toBe(old); // a fresh lease: new acquired_at
-    expect(rows.find((r) => r.resource === "ticket:7")!.acquired_at).toBe(old); // a beat keeps the age
+    expect(w.acquired_at).not.toBe(old);
+    expect(rows.find((r) => r.resource === "ticket:7")!.acquired_at).toBe(old);
   });
 
   test("agent heartbeat does not touch a lease another holder took after it lapsed", async () => {
@@ -179,8 +179,8 @@ describe("lease status sweeps rows expired for over a day (OB-1922)", () => {
   test("sweepExpiredLeases deletes only rows expired longer than a day", async () => {
     const db = freshDb();
     const day = LEASE_SWEEP_AFTER_MS;
-    seed(db, "ticket:old", "A", 60, ago(day + 120_000)); // expired a day and a minute ago
-    seed(db, "ticket:recent", "A", 60, ago(3_600_000)); // expired about an hour ago
+    seed(db, "ticket:old", "A", 60, ago(day + 120_000));
+    seed(db, "ticket:recent", "A", 60, ago(3_600_000));
     seed(db, "ticket:live", "A", 300, ago(1_000));
     expect(await sweepExpiredLeases(db)).toEqual(["ticket:old"]);
     expect((await leaseStatus(db)).map((r) => r.resource)).toEqual(["ticket:live", "ticket:recent"]);
@@ -188,7 +188,7 @@ describe("lease status sweeps rows expired for over a day (OB-1922)", () => {
 
   test("the cut-off is measured from the expiry, not from the last beat", async () => {
     const db = freshDb();
-    // beaten 25h ago with a 2h TTL: expired 23h ago, so it stays
+
     seed(db, "ticket:7", "A", 2 * 3600, ago(25 * 3_600_000));
     expect(await sweepExpiredLeases(db)).toEqual([]);
   });

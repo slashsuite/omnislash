@@ -27,9 +27,9 @@ const MASTER_KEY_FILE_NAME = "master.key";
 /** ob 220: the dashboard's TLS private key, by its installed name and by shape. */
 const TLS_KEY_FILE_NAME = "privkey.pem";
 
-// ---------------------------------------------------------------------------
-// Pure, unit-testable logic
-// ---------------------------------------------------------------------------
+
+
+
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -124,8 +124,8 @@ export function assertNoKeyMaterialInBackup(
         `refusing to back up ${asset}: that is the secret-store master key, and shipping it with the DB would make the encryption decorative. Keep the key out of the backup artifact`,
       );
     }
-    // `.key` by extension as well as the installed name: lego's own copy of the same key is
-    // <domain>.key, and a private key is refused by shape rather than by the one path we happen to know.
+
+
     if (tlsKeys.some((k) => sameFile(asset, k)) || name === TLS_KEY_FILE_NAME || name.endsWith(".key")) {
       throw new AppError(
         `refusing to back up ${asset}: that is a TLS private key, and a copy of it in a release outlives the machine it was issued for. Keep the key out of the backup artifact`,
@@ -155,18 +155,18 @@ export function deleteCmd(repo: string, tag: string): string[] {
   return ["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"];
 }
 
-// ---------------------------------------------------------------------------
-// 200: the local point-in-time history (`ob db snapshot`)
-//
-// ob 181 promised an hourly `zfs snapshot` of the ob dataset. The host serves its guests from
-// LVM-thin, not ZFS, so there was never a dataset to snapshot. This is the replacement for the common
-// failure -- a bad write, a bad migration, a fat-fingered `ob rm` -- and it is deliberately a
-// CONSISTENT LOGICAL copy (337: `pg_dump --format=custom`, the form pg_restore can pull one table out
-// of) rather than a block image. It lives on the same volume as the database and therefore protects
-// against nothing that loses the volume; that is the host-side weekly `vzdump` backup job,
-// which lands on the archive pool's separate disk, and the basebackup + WAL archive on the database host is what
-// makes point-in-time recovery possible between snapshots.
-// ---------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
 
 /** What `snapshotName` writes, and the only prefix `parseSnapshotName` accepts. */
 export const SNAPSHOT_PREFIX = "omnislash-snap-";
@@ -318,9 +318,9 @@ export function fmtCmd(cmd: string[]): string {
   return cmd.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)).join(" ");
 }
 
-// ---------------------------------------------------------------------------
-// Process side-effects
-// ---------------------------------------------------------------------------
+
+
+
 
 interface RunResult {
   ok: boolean;
@@ -400,9 +400,9 @@ function listBackupReleaseTags(repo: string, env?: GhEnv): string[] {
     .filter((t) => t.startsWith("db-backup-"));
 }
 
-// ---------------------------------------------------------------------------
-// Command
-// ---------------------------------------------------------------------------
+
+
+
 
 /** Top-level `ob backup`. */
 export async function cmdBackup(ctx: Ctx): Promise<void> {
@@ -420,7 +420,7 @@ export async function cmdDb(ctx: Ctx): Promise<void> {
     snapshot(ctx);
     return;
   }
-  // planExecution routes inspect and clone through nodb so neither needs a tracker.
+
   if (sub === "inspect") return dbInspect(ctx);
   if (sub === "clone") {
     await dbClone(ctx);
@@ -527,9 +527,9 @@ function snapshot(ctx: Ctx): void {
     freeBytes: freeBytes(dir),
   };
   const pending: SnapshotEntry = { name, bytes: estimate, taken: now, pending: true };
-  // A second run inside the same second writes the same name. Dropping the existing entry keeps it out
-  // of the plan twice over: the rename replaces the file, so counting it as both kept and pending would
-  // charge the volume for a copy that is about to be overwritten.
+
+
+
   const plan = planSnapshotRotation([...existing.filter((e) => e.name !== name), pending], policy);
 
   if (ctx.flags["dry-run"] === true) {
@@ -555,8 +555,8 @@ function snapshot(ctx: Ctx): void {
     return;
   }
 
-  // Prune BEFORE writing: the space the new snapshot needs is the space the old ones are holding, and
-  // a rotation that only runs after a successful write cannot help a volume that is already full.
+
+
   mkdirSync(dir, { recursive: true });
   const pruned: string[] = [];
   for (const entry of plan.prune) {
@@ -572,8 +572,8 @@ function snapshot(ctx: Ctx): void {
     );
   }
 
-  // Written under a scratch name and renamed, so an interrupted run leaves nothing that parses as a
-  // snapshot: a half-copied file that rotation counts as history is worse than no file at all.
+
+
   const scratch = join(dir, `.${name}.partial`);
   rmSync(scratch, { force: true });
   try {
@@ -621,13 +621,13 @@ async function backup(ctx: Ctx): Promise<void> {
     tlsKeys: await backupTlsKeyPaths(store),
   });
   try {
-    // 337: a --dry-run no longer TAKES the copy. Under Postgres it would run a full pg_dump against the
-    // live database every time somebody asked what the backup would do. A dry run is a question, so it
-    // stays one, and the byte count it used to print becomes the command it would run instead.
+
+
+
     if (!dryRun) capture({ dest: snapshot });
     const bytes = dryRun ? 0 : statSync(snapshot).size;
 
-    // PRIVACY GUARD — the DB is private; never upload to a public repo.
+
     if (!repoIsPrivate(repo, ghEnv)) {
       throw new AppError(`refusing to upload: ${repo} is not private (gh repo view --json isPrivate != true)`);
     }

@@ -1,8 +1,8 @@
-// OS-187, OS-214: the role and spinoff xstate machines (platform/state-machine). OS-308: the role machine is drawn two
-// ways. On /machine uislash's StateMachine draws it through fromXState, every state a box and every move an arrow
-// (roleDefinition, roleItems). On /overview (OS-261) it is persona swimlanes, one lane per role and one column per
-// stage, each state a card in its lane and stage that lists the moves out of it (roleLanes). Pure: nothing here reads
-// a file or the store.
+
+
+
+
+
 import { type CategoryTone, fromXState, type StateMachineDefinition, type StateMachineItem, type XStateMachineLike } from "@slashsuite/ui-react";
 import { ROLE_TRANSITIONS, ROLES, type Role, type RoleStateMeta, roleMachine, STAGES, type Stage } from "../../../../platform/state-machine/src/role.ts";
 import { spinoffMachine } from "../../../../platform/state-machine/src/spinoff.ts";
@@ -100,7 +100,7 @@ export function roleLanes(): Lanes {
 
 /** The role machine as a StateMachine definition: each state owned by its role, a human state in the warn tone. */
 export function roleDefinition(): StateMachineDefinition {
-  // xstate types a transition target as a StateNode; fromXState reads it as a state id. The shapes agree at runtime.
+
   return fromXState(roleMachine as unknown as XStateMachineLike, {
     state: ({ id, node, state }) => {
       const meta = node.meta as RoleStateMeta;

@@ -4,7 +4,7 @@ test.describe.serial("dashboard", () => {
   test("loads", async ({ page }) => {
     await page.goto("/projects");
     await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(1100); // let react hydrate
+    await page.waitForTimeout(1100);
     await expect(page.locator(".card")).toBeVisible();
   });
 

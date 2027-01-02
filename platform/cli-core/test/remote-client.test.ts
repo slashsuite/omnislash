@@ -35,13 +35,13 @@ import {
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { acquireFileLock, type FlockFn } from "../../../apps/cli/src/file-lock.ts";
 
-// ob 183: the remote client + read replica. NOTHING here shells out to ssh or touches the network:
-// every remote interaction goes through an injected RemoteExec.
+
+
 
 /** A fake server: a real local DB that answers `replica token` / `replica dump` the way `ob` does. */
 function fakeServer(serverDbPath: string): RemoteExec & { calls: string[][]; reachable: boolean } {
-  // One long-lived handle: reopening the server DB per call would move its mtime and therefore its
-  // change token, which is the very thing the skip-the-transfer test is measuring.
+
+
   const serverDb = openDb(serverDbPath);
   const fake = {
     calls: [] as string[][],
@@ -74,10 +74,10 @@ function clientDir(): string {
 
 describe("remote client: command classification (183)", () => {
   test("every HANDLERS command is either allowlisted as a read or classified remote", () => {
-    // The point of this test: the classification cannot go stale in silence. A command added later is
-    // REMOTE by default, which is the safe answer, and this pins that nothing is unclassified.
-    // 189 added two more answers (`split`, `refused`) for the commands whose side effect is this machine,
-    // so they are named here rather than worked around: the property being pinned is unchanged.
+
+
+
+
     const classified = new Set(["remote", "local", "nodb", "split", "refused"]);
     const unclassified = Object.keys(HANDLERS).filter((command) => {
       const read = isReadInvocation(command, [], {});
@@ -93,8 +93,8 @@ describe("remote client: command classification (183)", () => {
   });
 
   test("a command absent from the allowlist goes remote", () => {
-    // `daemon` used to be here; 189 moved it into the split class, since it writes launchd plists on THIS
-    // machine and never touches the database at all.
+
+
     for (const command of ["add", "close", "sync", "secret", "config", "backup"]) {
       expect(planExecution({ command, args: [], flags: {}, host: "h" }).mode).toBe("remote");
     }
@@ -117,9 +117,9 @@ describe("remote client: command classification (183)", () => {
   });
 
   test("a mutating subcommand whose EVIDENCE is local is split, not remote (225)", () => {
-    // `spinoff cleanup` writes rows (an `agent done` per branch it swept), so it is rightly out of the read
-    // allowlist, but it decides what to remove from THIS machine's checkout and process table: dispatched
-    // whole it would delete branches out of the server's own clone.
+
+
+
     expect(planExecution({ command: "spinoff", args: ["cleanup"], flags: {}, host: "h" }).mode).toBe("split");
   });
 
@@ -144,9 +144,9 @@ describe("remote client: command classification (183)", () => {
 
   test("a mutating FLAG makes an otherwise-read command remote", () => {
     expect(planExecution({ command: "focus", args: [], flags: {}, host: "h" }).mode).toBe("replica");
-    // `focus --clear` writes config: a write hiding behind a flag
+
     expect(planExecution({ command: "focus", args: [], flags: { clear: true }, host: "h" }).mode).toBe("remote");
-    // `today` always writes, so it is not on the allowlist at all
+
     expect(planExecution({ command: "today", args: [], flags: {}, host: "h" }).mode).toBe("remote");
   });
 
@@ -164,8 +164,8 @@ describe("remote client: command classification (183)", () => {
 
 describe("remote client: the read-only replica backstop (183)", () => {
   test("a MISCLASSIFIED write raises SQLITE_READONLY instead of writing a doomed row", async () => {
-    // Deliberately treat a known write as a read, which is the mistake the read-only handle exists to
-    // catch: it must throw at the statement, not land in a file the next refresh overwrites.
+
+
     const dir = clientDir();
     const dbPath = join(dir, "omnislash.sqlite");
     const server = openDb(dbPath);
@@ -177,10 +177,10 @@ describe("remote client: the read-only replica backstop (183)", () => {
     replica.close();
   });
 
-  // 308: the refresh REPLACES the replica underneath readers. The rename is atomic for the directory
-  // entry, but a reader crossing it gets SQLITE_IOERR ("disk I/O error"). With the 45s spinoff-drain
-  // job loaded, `ob spinoff drain` failed 5 of 5; with it stopped, 5 of 6 succeeded -- the same binary
-  // succeeding and failing on consecutive runs is what proved this a race and not a code path.
+
+
+
+
   test("a read that loses the race is retried, and the retry reaches the replacement", () => {
     let calls = 0;
     const value = retryOnReplacement(() => {
@@ -226,8 +226,8 @@ describe("remote client: the read-only replica backstop (183)", () => {
     const skewed = new Database(replicaPath(dbPath), { create: true });
     skewed.exec("CREATE TABLE item (id TEXT PRIMARY KEY, surprise TEXT)");
     skewed.close();
-    // Counted, not timed (OB-1894: a wall-clock bound here went red on a loaded runner while the
-    // behaviour was right). The refusal is the module's AppError...
+
+
     let thrown: unknown;
     try {
       openReplicaForRead(dbPath).close();
@@ -236,7 +236,7 @@ describe("remote client: the read-only replica backstop (183)", () => {
     }
     expect(thrown).toBeInstanceOf(AppError);
     expect((thrown as Error).message).toMatch(/schema does not match/);
-    // ...and an AppError is never retried, even one whose text reads like a lost race.
+
     let calls = 0;
     expect(() =>
       retryOnReplacement(() => {
@@ -276,13 +276,13 @@ describe("remote client: the refresh protocol (183)", async () => {
     expect((replica.query("SELECT title FROM item").all() as { title: string }[])[0]?.title).toBe("on the server");
     replica.close();
 
-    // second refresh: same token, so no dump is fetched at all
+
     exec.calls.length = 0;
     const second = refreshReplica({ dbPath, host: "ob@server", exec });
     expect(second.skipped).toBe(true);
     expect(exec.calls.map((c) => c.join(" "))).toEqual(["replica token"]);
 
-    // ... and a write on the server moves the token, so the next refresh does transfer
+
     const again = openDb(serverPath);
     await createItem(again, { title: "written later", type: "task" });
     again.close();
@@ -341,10 +341,10 @@ describe("remote client: the refresh protocol (183)", async () => {
   });
 });
 
-// 308: the swap itself. Retrying the read cannot save a handle that has already crossed a rename --
-// on macOS SQLite refuses that handle PERMANENTLY (SQLITE_IOERR_VNODE) once the path it opened no
-// longer resolves to the inode it opened, and a fresh open by path succeeds immediately. So the fix is
-// not to survive the swap, it is to keep the swap from landing while a reader is open.
+
+
+
+
 describe("remote client: a refresh never lands under an open reader (308)", () => {
   async function seeded(): Promise<Promise<{ dbPath: string; serverPath: string; exec: ReturnType<typeof fakeServer> }>> {
     const serverPath = freshDbPath();
@@ -362,7 +362,7 @@ describe("remote client: a refresh never lands under an open reader (308)", () =
     const before = readFileSync(replicaPath(dbPath));
 
     const reader = openReplicaForRead(dbPath);
-    // the server moves on, so this refresh genuinely wants to replace the file
+
     const later = openDb(serverPath);
     await createItem(later, { title: "second generation", type: "task" });
     later.close();
@@ -372,10 +372,10 @@ describe("remote client: a refresh never lands under an open reader (308)", () =
     expect(blocked.deferred).toBe(true);
     expect(blocked.refreshed).toBe(false);
     expect(blocked.error).toBeNull();
-    // the file the reader has open is untouched, and the reader keeps working
+
     expect(readFileSync(replicaPath(dbPath))).toEqual(before);
     expect((reader.query("SELECT title FROM item").all() as { title: string }[]).length).toBe(1);
-    // nothing was recorded as done: `dirty` stays set so the next command tries again
+
     expect(readMeta(dbPath).dirty).toBe(true);
 
     reader.close();
@@ -412,9 +412,9 @@ describe("remote client: a refresh never lands under an open reader (308)", () =
   });
 
   test("a new reader queues behind a WAITING swap instead of starving it", async () => {
-    // flock hands a shared hold to anyone who asks, waiting exclusive or not, so without this gate a
-    // machine that reads the replica continuously never lets a refresh land. Measured on the loop that
-    // reproduces the ticket: 3 swaps in 8s without the gate, 56 with it, and no reads lost either way.
+
+
+
     const { dbPath } = await seeded();
     const gate = acquireFileLock(replicaSwapGatePath(dbPath), "exclusive", { waitMs: 100 });
     expect(gate).not.toBeNull();
@@ -422,9 +422,9 @@ describe("remote client: a refresh never lands under an open reader (308)", () =
     const started = Date.now();
     const reader = openReplicaForRead(dbPath, REPLICA_REOPEN_ATTEMPTS, { waitMs: 200, pollMs: 10 });
     const waited = Date.now() - started;
-    // it waited for the swap that is queued ...
+
     expect(waited).toBeGreaterThanOrEqual(190);
-    // ... and then read anyway rather than failing a command it could answer
+
     expect((reader.query("SELECT title FROM item").all() as { title: string }[]).length).toBe(1);
     reader.close();
     gate?.release();
@@ -436,8 +436,8 @@ describe("remote client: a refresh never lands under an open reader (308)", () =
     await createItem(later, { title: "second generation", type: "task" });
     later.close();
 
-    // The gate is granted, the replica itself is not: the shape of a refresh arriving while a reader
-    // has the replica open. fds are the only handle a flock stub gets, so they stand in for the files.
+
+
     const seen: number[] = [];
     const ops: [number, number][] = [];
     const stub: FlockFn = (fd, op) => {
@@ -453,9 +453,9 @@ describe("remote client: a refresh never lands under an open reader (308)", () =
       lock: { waitMs: 20, pollMs: 5, flock: stub },
     });
     expect(outcome.deferred).toBe(true);
-    // two holds were reached for -- the gate first, then the replica -- and not just the replica
+
     expect(seen.length).toBe(2);
-    // and the gate is handed back on the way out, so a deferral does not lock this machine's readers out
+
     expect(ops).toContainEqual([seen[0]!, 8]);
   });
 
@@ -501,11 +501,11 @@ describe("remote client: dispatch through run() (183)", () => {
   });
 
   test("configuredRemoteHost reads a LIVE WAL database, which is the shape every real machine has (1135)", async () => {
-    // The reader's own two opens were the bug: `file:<path>?mode=ro` throws SQLITE_CANTOPEN in bun and
-    // `{ create: false }` throws "bad parameter or other API misuse", so the catch around them answered
-    // "no remote_host" on every invocation and the ssh split never engaged. The whole suite missed it
-    // because no fixture was opened the way the CLI opens the database, so this one is: `openDb` leaves
-    // it in WAL, and the writer stays OPEN, which is what gives the file its `-wal`/`-shm` sidecars.
+
+
+
+
+
     const dbPath = join(clientDir(), "omnislash.sqlite");
     const writer = openDb(dbPath);
     await setConfig(writer, "remote_host", "ob@10.0.0.20");
@@ -522,10 +522,10 @@ describe("remote client: dispatch through run() (183)", () => {
     const prev = process.env.OMNISLASH_DB;
     process.env.OMNISLASH_DB = dbPath;
     try {
-      // `close` is a write that is not rewritten before dispatch. `add` without --project is (243).
+
       const code = await run(["close", "1"], { exec });
       expect(code).toBe(0);
-      // A guarded command asks the server for the good-night lock first.
+
       expect(exec.calls[0]).toEqual(["night", "status", "--json"]);
       expect(exec.calls[1]).toEqual(["close", "1"]);
       expect(readMeta(dbPath).dirty).toBe(true);
@@ -647,14 +647,14 @@ describe("remote client: --db is local-only and never crosses the wire (213)", (
     const exec = fakeServer(freshDbPath());
     const { code, err } = await runCapturingStderr(["--db", dbPath, "add", "x", "--project", "acme"], { exec });
     expect(code).toBe(1);
-    // the message contract: the flag, that it is local-only, the host, and every way through
+
     expect(err).toContain("--db");
     expect(err).toContain("LOCAL-ONLY");
     expect(err).toContain("ob@server");
     expect(err).toContain("nothing ran and nothing was written");
     expect(err).toContain("OB_REMOTE=0");
     expect(err).toContain("--local");
-    // the point of the ticket: the flag provably never reached the server
+
     expect(exec.calls).toEqual([]);
   });
 
@@ -675,11 +675,11 @@ describe("remote client: --db is local-only and never crosses the wire (213)", (
 
   test("every mode that consults the server refuses --db, reads included", () => {
     const cases: [string, string[], Record<string, unknown>][] = [
-      ["add", ["x"], {}], // remote
-      ["next", [], {}], // an allowlisted read, served from the replica
-      ["next", [], { local: true }], // ... and the same read forced local
-      ["daemon", ["status"], {}], // split
-      ["spinoff", ["drain"], {}], // split
+      ["add", ["x"], {}],
+      ["next", [], {}],
+      ["next", [], { local: true }],
+      ["daemon", ["status"], {}],
+      ["spinoff", ["drain"], {}],
     ];
     for (const [command, args, flags] of cases) {
       const plan = planExecution({ command, args, flags: { ...flags, db: "/tmp/scratch.sqlite" }, host: "h" });
@@ -693,9 +693,9 @@ describe("remote client: --db is local-only and never crosses the wire (213)", (
   });
 
   test("the other path-shaped flags are NOT in this class and still dispatch", () => {
-    // The walk (213), pinned so the next person does not redo it. These name something on this machine
-    // too, but they are either a directory on whichever machine runs the command, a local input that
-    // fails LOUDLY on the server, or data recorded about the client's checkout.
+
+
+
     const cases: [string, string[], Record<string, unknown>][] = [
       ["db", ["snapshot"], { dir: "/tmp/snaps" }],
       ["person", ["doc", "add", "jane"], { path: "/tmp/id.pdf" }],

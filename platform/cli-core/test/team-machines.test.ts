@@ -1,9 +1,9 @@
-// A team names the machines its role runs may open on (`ob t3 team edit --machines`). On any other machine a start or an
-// adopt is refused naming both, and a delivery opens no run and leaves the message unread. A team with none runs anywhere.
-//
-// The CLI cases run twice: locally against a throwaway SQLite store through `runCli`, and over the API, where the CLI's
-// own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database). They
-// match against this machine's own `os.hostname()`; the direct cases inject the host through the backend.
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { hostname } from "node:os";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
@@ -144,7 +144,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(res.err).toContain(REFUSAL);
       expect(f.launches).toHaveLength(0);
       expect(await runs(h.store)).toEqual([]);
-      expect(await h.store.q.select().from(h.store.t.lease)).toEqual([]); // refused before the role's hold is taken
+      expect(await h.store.q.select().from(h.store.t.lease)).toEqual([]);
     },
   ],
   [
@@ -235,7 +235,7 @@ describe("an injected host", () => {
     expect(f.sends).toHaveLength(0);
     expect((await messages(h.store))[0]).toMatchObject({ read_at: null, read_by: null });
     expect(await runs(h.store)).toEqual([]);
-    // The allowed machine's delivery then takes it.
+
     expect((await deliverToRole(backend("omarchy"), storeInboxBackend(h.store), async () => f.seam, "t", "sentinel")).kind).toBe("started");
     expect((await messages(h.store))[0]!.read_by).toBe("role-run-1");
   });

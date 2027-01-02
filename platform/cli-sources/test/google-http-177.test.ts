@@ -149,7 +149,7 @@ describe("HttpGoogleClient HTTP (177)", () => {
   });
 });
 
-// --- OB-1916: missing expiry, 401 refresh-and-retry, single flight, rotation -----------------------------
+
 
 const TOKEN_URI = "https://oauth2.googleapis.com/token";
 type Call = { url: string; method: string; auth: string | null; body: string | null };

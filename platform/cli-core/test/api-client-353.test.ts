@@ -21,12 +21,12 @@ import { LOCAL_ONLY_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { redactToken } from "../../../apps/cli/src/api/client.ts";
 
-// ob 353 — `ob` routes through ob 352's API, and it does so on the LAN as well as off it.
-//
-// Everything here runs against a STUBBED transport: the suite reaches no network, needs no token file and
-// touches no database. The facts worth pinning are the ones that cost real time when they go wrong: a
-// command that should never reach HTTP does not, a flag with no endpoint behind it REFUSES instead of
-// being dropped, and the token never leaves the Authorization header.
+
+
+
+
+
+
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -37,14 +37,14 @@ interface Stub {
 }
 
 function stub(given: Record<string, unknown>): Stub {
-	// `ob next`, `ob status` and every guarded command read the good-night lock; it is off unless a test says so.
+
 	const answers: Record<string, unknown> = { "GET /night": { lock: null, recorded: null }, ...given };
 	const calls: ApiRequest[] = [];
 	const transport: ApiTransport = async (req) => {
 		calls.push(req);
 		const suffix = req.url.slice((BASE + OB_API_PREFIX).length);
-		// An answer keyed on the query wins over the path's (1226): a test can pin what a queried read is
-		// told while every other read of the same path keeps answering as it always did.
+
+
 		const key = `${req.method} ${suffix}`;
 		const fallback = `${req.method} ${suffix.split("?")[0]!}`;
 		const chosen = key in answers ? key : fallback;
@@ -101,7 +101,7 @@ describe("the API client's configuration (353)", () => {
 	});
 
 	test("the client reads the SAME token file the server authenticates against (352's token.ts)", () => {
-		// One definition of where the credential lives, shared by both ends.
+
 		expect(missingApiTokenMessage(tokenPath(), null)).toContain(tokenPath());
 	});
 
@@ -112,7 +112,7 @@ describe("the API client's configuration (353)", () => {
 		expect(msg).toContain("printf");
 		expect(msg).toContain(API_TOKEN_ENV);
 		expect(msg).toContain(OB_API_TOKEN_FILE_ENV);
-		// It must NOT send a reader to the secret store: that lives inside the database the API fronts.
+
 		expect(msg).toContain("NOT an 'ob secret'");
 	});
 
@@ -158,7 +158,7 @@ describe("routing: one data path, or a loud refusal (353, map decision D2/D3)", 
 			expect(r.code).toBe(1);
 			expect(r.err).toContain(`'ob ${command}' is a LOCAL command`);
 			expect(r.err).toContain(spec.reason);
-			// The point of the class: it does not half-run, and it does not ask the API to do it either.
+
 			expect(s.calls).toEqual([]);
 		}
 	});
@@ -167,7 +167,7 @@ describe("routing: one data path, or a loud refusal (353, map decision D2/D3)", 
 		const s = stub({});
 		const r = await runCli(freshDbPath(), ["daemon", "status"], api(s));
 		expect(r.code).toBe(0);
-		// The client jobs are role-tick (OS-67) and settle-sweep (OS-288), so the answer is their local units, never a server unit.
+
 		expect(r.out).toContain("role-tick");
 		expect(r.out).toContain("role tick");
 		expect(r.out).toContain("settle-sweep");
@@ -194,12 +194,12 @@ describe("the working loop over HTTP (353)", () => {
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("42");
 		expect(r.out).toContain("ship the api client");
-		// The worklist, and the good-night lock for the line that opens it.
+
 		expect(s.calls.map((c) => c.url.replace(BASE + OB_API_PREFIX, "")).sort()).toEqual(["/next", "/night"]);
 		const call = s.calls.find((c) => c.url.endsWith("/next"))!;
 		expect(call.url).toBe(`${BASE}${OB_API_PREFIX}/next`);
 		expect(call.headers.authorization).toBe(`Bearer ${TOKEN}`);
-		// The token is in exactly one place, and the url is not it.
+
 		expect(call.url).not.toContain(TOKEN);
 	});
 
@@ -340,14 +340,14 @@ describe("the working loop over HTTP (353)", () => {
 			const r = await runCli(freshDbPath(), argv, api(s));
 			expect(r.code).toBe(2);
 			expect(r.err).toContain("is not available through the ob API");
-			// Nothing was written, on either side: close reads the good-night lock first, and that is all.
+
 			expect(s.calls.map((c) => `${c.method} ${c.url.replace(BASE + OB_API_PREFIX, "")}`)).toEqual(argv[0] === "close" ? ["GET /night"] : []);
 		}
 	});
 
-	// 352b: `ob agent active` USED to be on the refusal list above, because the liveness count had no
-	// endpoint. StayAwake polls it on a timer, so a refusal there does not annoy a person, it lets the
-	// machine sleep in the middle of a build. It now goes over the wire like everything else.
+
+
+
 	test("`ob agent active` asks the endpoint and renders the server's verdict", async () => {
 		const s = stub({ "GET /agents/active": { active: true, count: 2, within_min: 20 } });
 		const r = await runCli(freshDbPath(), ["agent", "active"], api(s));
@@ -355,14 +355,14 @@ describe("the working loop over HTTP (353)", () => {
 		expect(r.out.trim()).toBe("active (2 within 20m)");
 		expect(s.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET ${BASE}${OB_API_PREFIX}/agents/active`]);
 
-		// `--within` is carried, not dropped, and the server's echoed window is what gets printed.
+
 		const s2 = stub({ "GET /agents/active": { active: false, count: 0, within_min: 5 } });
 		const r2 = await runCli(freshDbPath(), ["agent", "active", "--within", "5"], api(s2));
 		expect(r2.code).toBe(0);
 		expect(r2.out.trim()).toBe("dormant (none within 5m)");
 		expect(s2.calls[0]!.url).toBe(`${BASE}${OB_API_PREFIX}/agents/active?within_min=5`);
 
-		// A window that cannot mean anything is refused HERE, before a request is made.
+
 		const s3 = stub({});
 		const r3 = await runCli(freshDbPath(), ["agent", "active", "--within", "0"], api(s3));
 		expect(r3.code).toBe(2);
@@ -424,13 +424,13 @@ describe("the working loop over HTTP (353)", () => {
 		expect(s.calls.some((c) => c.url.includes("/items/42/close"))).toBe(true);
 	});
 
-	// ---------------------------------------------------------------------------------------------------
-	// 1163 / 1226 — settle-on-close joins the ROW to the ITEM, and the join is decided where the STORE is.
-	// Row 591 was dispatched as "1124" while its ob mirror is item 1134; and ref "1133" is both an item's
-	// id (the strip's mirror) and the wayfinder number of another ticket (mirror item 1135). A client holds
-	// T3 and no database, so it asks one read — `POST /spinoffs/serving` — rather than matching two
-	// namespaces itself, which is what bound the wrong row and told the wrong thread it had landed.
-	// ---------------------------------------------------------------------------------------------------
+
+
+
+
+
+
+
 
 	function settleSeam(
 		settled: string[],
@@ -460,8 +460,8 @@ describe("the working loop over HTTP (353)", () => {
 				queue.actions?.push(`send ${threadId}`);
 			},
 			wait: async () => ({ runId: null, status: "completed", timedOut: false }),
-			// 1205: a close also withdraws a readying note still HELD by the architect thread. Empty by default
-			// (nothing held), with the held set and the withdrawals injectable for the test that needs them.
+
+
 			queue: async () => ({ items: queue.held ?? [], complete: true }),
 			interrupt: async () => {},
 			pin: async () => {},
@@ -517,20 +517,20 @@ describe("the working loop over HTTP (353)", () => {
 		try {
 			const s = stub({
 				"POST /items/1134/close": closed1134,
-				// the SERVER's answer for item 1134: row 591, dispatched under the WAYFINDER number, item_id
-				// NULL (queued before 0032). The item's record names that ref; this machine cannot read it.
+
+
 				"POST /spinoffs/serving": { spinoffs: [{ id: 591, ticket_ref: "1124", branch: "1124", worktree: "/home/owner/dev/acme.1124", status: "merged", t3_thread_id: "mcp:row591", item_id: null }] },
 			});
 			const r = await runCli(freshDbPath(), ["close", "1134"], api(s));
 			expect(r.code).toBe(0);
 			expect(settled).toEqual(["mcp:row591"]);
 			expect(r.out).toContain("t3 thread mcp:row591 settled");
-			// The ONE read asks the question; nothing reads the item's record any more, because resolving the
-			// row's ref against its ticket path is the store's job.
+
+
 			expect(s.calls.map((c) => `${c.method} ${c.url.replace(BASE + OB_API_PREFIX, "")}`)).toEqual([
-				// an id in the BODY, never in the url: a url is logged by every proxy in front (357). OB-1993 reads it
-				// once BEFORE the close too, so the client can send the token counts it read for the rows. The good-night
-				// lock is read before either.
+
+
+
 				"GET /night",
 				"POST /spinoffs/serving",
 				"POST /items/1134/close",
@@ -548,13 +548,13 @@ describe("the working loop over HTTP (353)", () => {
 		try {
 			const s = stub({
 				"POST /items/1133/close": { ...closed1134, id: "1133" },
-				// Item 1133 is the STRIP's mirror, and its own row was dispatched under its wayfinder number
-				// 1121. The readying-note row (ref "1133") is absent on purpose: that ref names item 1135's
-				// ticket path, so it serves 1135 — and `ob close 1133` must not tell its builder it landed.
+
+
+
 				"POST /spinoffs/serving": {
 					spinoffs: [{ id: 600, ticket_ref: "1121", branch: "1121", worktree: "/w", status: "merged", t3_thread_id: "mcp:strip", item_id: "1133" }],
-					// A candidate the SERVER could not settle travels with the answer by name, and the close
-					// says so rather than letting an absent row read as "nothing to settle".
+
+
 					unresolved: [{ id: 596, ticket_ref: "1133" }],
 				},
 			});
@@ -581,9 +581,9 @@ describe("the working loop over HTTP (353)", () => {
 			const r = await runCli(freshDbPath(), ["close", "1134"], api(s));
 			expect(r.code).toBe(0);
 			expect(settled).toEqual(["mcp:row591"]);
-			// Only serving reads (OB-1993 adds one before the close, for the tokens), and no item read: the unfiltered
-			// LIST is only asked for when there is nothing to settle and the close owes the human a sentence about why.
-			// OS-163 adds the config read that resolves each row's checkout for its merged PR.
+
+
+
 			expect(s.calls.filter((c) => c.url.includes("/spinoffs") && !c.url.endsWith("/spinoffs/config")).map((c) => c.url.endsWith("/spinoffs/serving"))).toEqual([true, true]);
 			expect(s.calls.some((c) => c.method === "GET" && c.url.includes("/items/1134"))).toBe(false);
 			expect(r.err).toBe("");
@@ -598,9 +598,9 @@ describe("the working loop over HTTP (353)", () => {
 		try {
 			const s = stub({
 				"POST /items/1134/close": closed1134,
-				// The server could not settle this candidate (a ref two items both name), and nothing else
-				// serves 1134. The close names the row — and does NOT go on to say "no spinoff row serves it",
-				// which is the line an empty resolved set would otherwise earn.
+
+
+
 				"POST /spinoffs/serving": { spinoffs: [], unresolved: [{ id: 596, ticket_ref: "1124" }] },
 			});
 			const r = await runCli(freshDbPath(), ["close", "1134"], api(s));
@@ -608,7 +608,7 @@ describe("the working loop over HTTP (353)", () => {
 			expect(settled).toEqual([]);
 			expect(r.err).toContain("spinoff #596 (ref '1124')");
 			expect(r.err).not.toContain("no spinoff row serves it");
-			// and it stopped there: no unfiltered list, no item read (the two reads are the token read and the settle's)
+
 			expect(s.calls.filter((c) => c.url.includes("/spinoffs")).map((c) => c.url.endsWith("/spinoffs/serving"))).toEqual([true, true]);
 		} finally {
 			restore();
@@ -620,10 +620,10 @@ describe("the working loop over HTTP (353)", () => {
 		try {
 			const s = stub({
 				"POST /items/1134/close": closed1134,
-				// the serving read is EMPTY — no row serves 1134, the old silent no-op …
+
 				"POST /spinoffs/serving": { spinoffs: [] },
-				// … while the row table shows a thread exists on this machine, so silence would read as
-				// "nothing to settle". The item's record is what names the ref to have looked for.
+
+
 				"GET /spinoffs": { spinoffs: [{ id: 1, ticket_ref: "9999", branch: "9999", worktree: "/w", status: "launched", t3_thread_id: "mcp:other", item_id: null }] },
 				"GET /items/1134": { item: mirror1134 },
 			});
@@ -644,8 +644,8 @@ describe("the working loop over HTTP (353)", () => {
 		try {
 			const s = stub({
 				"POST /items/1134/close": closed1134,
-				// the same shape as above, but the item cannot be read at all (no stub ⇒ the transport 404s):
-				// "could not tell" is not "nothing there", and the close must say which one it hit.
+
+
 				"POST /spinoffs/serving": { spinoffs: [] },
 				"GET /spinoffs": { spinoffs: [{ id: 1, ticket_ref: "9999", branch: "9999", worktree: "/w", status: "launched", t3_thread_id: "mcp:other", item_id: null }] },
 			});
@@ -660,9 +660,9 @@ describe("the working loop over HTTP (353)", () => {
 	});
 
 	test("a serving row with NO builder thread id still gets its held sentinel note withdrawn (1205)", async () => {
-		// The withdrawal needs the ARCHITECT's thread, not a builder's, so it must not sit behind the
-		// no-thread-id return that skips the settle and the land reply (the 1142 field-drop case) — that
-		// return would otherwise leave exactly the stale note this guard exists to withdraw.
+
+
+
 		const settled: string[] = [];
 		const cancelled: Array<{ threadId: string; queuedRunId: string }> = [];
 		const restore = settleSeam(settled, {
@@ -673,14 +673,14 @@ describe("the working loop over HTTP (353)", () => {
 			const s = stub({
 				"POST /items/1134/close": { id: "1134", status: "done", issue: null, issue_url: null, issue_state: null, already: null, skipped: "no-link", issue_error: null },
 				"POST /spinoffs/serving": { spinoffs: [{ id: 7, ticket_ref: "1134", branch: "1134", worktree: "/w", status: "merged", t3_thread_id: null, item_id: "1134", launcher: "t3", repo: "/tmp/acme" }] },
-				// OB-2255: the held note's thread is the ticket's team's (project acme, team acme, no sentinel)
+
 				"GET /items/1134": { item: { id: "1134", project: "acme", tags: [] } },
 				"GET /projects": { projects: [{ id: "acme", name: "acme", kind: "side", git_remote: null, created_at: "x", key: "OB", icon: null, display_name: null, stage: null, team_name: "acme" }] },
 				"GET /agents": { agents: [{ id: "sentinel-acme", session_id: "sentinel-thread-1", launcher: "t3", status: "idle" }] },
 			});
 			const r = await runCli(freshDbPath(), ["close", "1134"], api(s));
 			expect(r.code).toBe(0);
-			expect(settled).toEqual([]); // nothing to settle: that row recorded no builder thread
+			expect(settled).toEqual([]);
 			expect(cancelled).toEqual([{ threadId: "sentinel-thread-1", queuedRunId: "run:stale" }]);
 			expect(r.out).toContain("withdrew a queued readying note for 1134");
 		} finally {
@@ -689,11 +689,11 @@ describe("the working loop over HTTP (353)", () => {
 	});
 
 	test("a legacy row is joined even when a stamped row serves the same item too (1205)", async () => {
-		// Rows queued before 0032 carry `item_id` NULL, so a ref the item's own record names is the only link
-		// — and a fleet mid-migration has BOTH shapes for one ticket. Reading those refs only when nothing
-		// matched (which is what 1163 did) missed the legacy row whenever a stamped one joined first, leaving
-		// its queued note to arrive after the land. 1226 moved that resolution to the host with the store: the
-		// serving answer carries both rows, and this client acts on exactly what it is told.
+
+
+
+
+
 		const settled: string[] = [];
 		const cancelled: Array<{ threadId: string; queuedRunId: string }> = [];
 		const restore = settleSeam(settled, {
@@ -709,7 +709,7 @@ describe("the working loop over HTTP (353)", () => {
 						{ id: 8, ticket_ref: "1124", branch: "1124", worktree: "/w", status: "merged", t3_thread_id: null, item_id: null, launcher: "t3", repo: "/tmp/acme" },
 					],
 				},
-				// OB-2255: the held note's thread is the ticket's team's (project acme, team acme, no sentinel)
+
 				"GET /items/1134": { item: { id: "1134", project: "acme", tags: [] } },
 				"GET /projects": { projects: [{ id: "acme", name: "acme", kind: "side", git_remote: null, created_at: "x", key: "OB", icon: null, display_name: null, stage: null, team_name: "acme" }] },
 				"GET /agents": { agents: [{ id: "sentinel-acme", session_id: "sentinel-thread-1", launcher: "t3", status: "idle" }] },
@@ -718,8 +718,8 @@ describe("the working loop over HTTP (353)", () => {
 			expect(r.code).toBe(0);
 			expect(cancelled).toEqual([{ threadId: "sentinel-thread-1", queuedRunId: "run:legacy" }]);
 			expect(settled).toEqual(["mcp:builder"]);
-			// the client acts on the serving answer as given: it never re-resolves the legacy row's ref (the one item
-			// read is the ticket's project, for the team thread, OB-2255)
+
+
 			expect(s.calls.some((c) => c.method === "GET" && c.url.includes("/items/1124"))).toBe(false);
 		} finally {
 			restore();
@@ -727,13 +727,13 @@ describe("the working loop over HTTP (353)", () => {
 	});
 
 	test("a failed serving read keeps what a RESOLUTION joined, and names what it cannot check (1205+1226)", async () => {
-		// A failed resolution must not discard a row it can still vouch for: `item_id !== ticket_ref` is path
-		// evidence (dispatch stamps the ref itself only when no item names that ticket path), so that row's
-		// withdrawal, land reply and settle still happen. 1226 narrows this deliberately: a row whose ref IS
-		// its own id may carry the OLD bare-id stamp — the collision this ticket fixes — and the resolution
-		// that would correct it is exactly what failed, so such a row is left ALONE and named, as is a legacy
-		// row (no `item_id`, joined only by the item's record this read needed). A missed settle self-heals;
-		// a wrong land reply costs a real builder turn.
+
+
+
+
+
+
+
 		const settled: string[] = [];
 		const cancelled: Array<{ threadId: string; queuedRunId: string }> = [];
 		const restore = settleSeam(settled, {
@@ -743,19 +743,19 @@ describe("the working loop over HTTP (353)", () => {
 		try {
 			const s = stub({
 				"POST /items/1134/close": { id: "1134", status: "done", issue: null, issue_url: null, issue_state: null, already: null, skipped: "no-link", issue_error: null },
-				// No `POST /spinoffs/serving` answer: that read 404s. The rows a RESOLUTION had joined are
-				// still usable; the ones only a record or a coincidence points at are not.
+
+
 				"GET /spinoffs": {
 					spinoffs: [
-						// a resolution chose this identity (ref 1124 → item 1134): withdrawn, told, settled
+
 						{ id: 7, ticket_ref: "1124", branch: "1124", worktree: "/w", status: "merged", t3_thread_id: "mcp:builder", item_id: "1134", launcher: "t3", repo: "/tmp/acme" },
-						// a row whose ref IS its own id: it may be an old bare-id stamp, so it is left alone
+
 						{ id: 8, ticket_ref: "1134", branch: "1134", worktree: "/w", status: "merged", t3_thread_id: "mcp:unchecked", item_id: "1134", launcher: "t3", repo: "/tmp/acme" },
-						// a legacy row: only the item's record joins it, and that is what just failed
+
 						{ id: 9, ticket_ref: "1150", branch: "1150", worktree: "/w", status: "merged", t3_thread_id: "mcp:legacy", item_id: null, launcher: "t3", repo: "/tmp/acme" },
 					],
 				},
-				// OB-2255: the held note's thread is the ticket's team's (project acme, team acme, no sentinel)
+
 				"GET /items/1134": { item: { id: "1134", project: "acme", tags: [] } },
 				"GET /projects": { projects: [{ id: "acme", name: "acme", kind: "side", git_remote: null, created_at: "x", key: "OB", icon: null, display_name: null, stage: null, team_name: "acme" }] },
 				"GET /agents": { agents: [{ id: "sentinel-acme", session_id: "sentinel-thread-1", launcher: "t3", status: "idle" }] },
@@ -866,8 +866,8 @@ describe("the working loop over HTTP (353)", () => {
 		const r = await runCli(freshDbPath(), ["agents"], api(s));
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("build-353");
-		// 1189: the split path joins the two vocabularies the same way the local path does — ob's word, then
-		// T3's run — so `ob agents` reads the same on a client as it does on the host.
+
+
 		expect(r.out).toContain("working · running");
 	});
 
@@ -1017,7 +1017,7 @@ describe("the working loop over HTTP (353)", () => {
 		const r = await runCli(freshDbPath(), ["lease", "status"], api(s));
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("ticket:353\theld\tme");
-		// OB-1922: this stub predates the sweep (404), and status still reads
+
 		expect(r.err).toContain("expired leases not swept");
 	});
 
@@ -1198,7 +1198,7 @@ describe("`ob issue` over HTTP (169: the pairing half; 389 serves landed/drift/r
 		expect(r.out).toContain("ob 369 <-> issue #166");
 		expect(JSON.parse(s.calls[0]!.body!)).toEqual({ item_id: "369", number: 166, repo: null });
 
-		// A URL carries its own repo; a bare number leaves it null for the server to default.
+
 		const s2 = stub({
 			"POST /issues/link": { id: "369", issue: 166, repo: "owner/acme", url: "https://github.com/owner/acme/issues/166" },
 		});
@@ -1237,7 +1237,7 @@ describe("an API client opens no database (353, map decision D2)", () => {
 	});
 
 	test("the base url is what makes a machine a client, on the LAN and off it: there is no second mode", () => {
-		// The whole of D2 in one assertion: nothing in the resolver asks where the machine is.
+
 		const prev = process.env[API_BASE_ENV];
 		process.env[API_BASE_ENV] = BASE;
 		try {

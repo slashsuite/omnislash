@@ -48,7 +48,7 @@ async function appointed(store: Store, directory: StaffDirectory, releaseId: str
   return actor?.email === email && actor.roles.includes("fallback_owner");
 }
 
-// Callers authorize the release. These facts depend on current appointments and are for live checks only.
+
 export async function readScopingPlans(store: Store, releaseId: string, directory: StaffDirectory) {
   const f = await latest(store, releaseId, "fallback");
   const i = await latest(store, releaseId, "incident");

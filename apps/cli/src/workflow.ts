@@ -111,15 +111,15 @@ export async function transitionTo(db: Database | Store, id: string, to: string,
   id = it.id;
   await assertTransition(db, it.id, to);
   const from = it.status;
-  // OS-172: a block carries a reason, and transitionTo takes none, so a block goes through blockItem.
+
   if (to === "blocked" && from !== "blocked") throw blockNeedsReason(it);
   await moveAtomically(db, id, from, to, async (tx, occurrence) => {
     await setStatus(tx, id, from, to);
-    // OB-1928: any close takes the item out of the triage inbox, after the move is validated and written,
-    // so a refused close leaves the flag set.
+
+
     if (to === "done") await clearTriage(tx, id);
-    // 1515: a move to the status it is already in (a retried `close`) is not a decision, and recording it
-    // would turn every idempotent re-run into a `done -> done` line on the trail.
+
+
     if (from !== to) await recordDecision(tx, id, from, to, moveDecision(decision, occurrence));
   });
 }
@@ -179,10 +179,10 @@ export async function blockItem(
   id = it.id;
   if (it.status === "blocked") throw new AppError(`item '${id}' is already blocked`);
   await assertTransition(db, id, "blocked");
-  // OS-172: the block's guard. A block with no reason is a blocked item nobody can act on.
+
   if (!reason?.trim()) throw blockNeedsReason(it);
   const from = it.status;
-  // OS-26: the owner rides on the transition, so who a block waited on survives the block being cleared.
+
   const extra = owner ? { ...decision.extra, block_owner: owner } : decision.extra;
   await moveAtomically(db, id, from, "blocked", async (tx) => {
     await setBlocked(tx, id, from, reason, owner);
@@ -197,8 +197,8 @@ export async function blockItem(
  */
 async function statusBeforeBlock(db: Database | Store, id: string): Promise<string | null> {
   const s = asStore(db);
-  // The payload is JSON text on both engines; the LIKE narrows to candidate rows and the parse below is
-  // the real check (a note can never match, since its quotes are escaped in the JSON).
+
+
   const rows = (await s.q
     .select()
     .from(s.t.event)
@@ -242,7 +242,7 @@ export async function unblockItem(
     (prior && prior !== "done" && isValidStatus(prior, it.type, kind) && machineAllows(it.type, kind, "blocked", prior)
       ? prior
       : "open");
-  // A legacy blocked row of a type with no `open` (a decision, say) is refused by name, never written open.
+
   await assertTransition(db, id, target);
   await moveAtomically(db, id, "blocked", target, async (tx, occurrence) => {
     await clearBlock(tx, id, "blocked", target);
@@ -314,7 +314,7 @@ export async function repairItem(
   const from = it.status;
   if (from === to) throw new AppError(`item '${it.ref ?? id}' is already ${to}: nothing to repair`);
   await moveAtomically(db, id, from, to, async (tx) => {
-    // Leaving `blocked` clears the block fields with the same guarded write an unblock uses.
+
     if (from === "blocked") await clearBlock(tx, id, from, to);
     else await setStatus(tx, id, from, to);
     await recordDecision(tx, id, from, to, { ...decision, note: decision.note?.trim() ? `repair: ${reason}; ${decision.note.trim()}` : `repair: ${reason}`, extra: { ...decision.extra, repair: true } });
@@ -330,9 +330,9 @@ export async function setTodayRank(db: Database | Store, id: string, rank?: numb
     if (!Number.isInteger(rank)) throw new AppError(`invalid rank '${rank}'`);
     n = rank;
   } else {
-    // COALESCE, not IFNULL (337): IFNULL is a SQLite builtin Postgres does not have. readNumber because
-    // MAX over an integer arrives from Postgres as a string, and `"3" + 1` is "31", not 4 -- which would
-    // hand out a today-rank of 31 with no error anywhere.
+
+
+
     const rows = (await s.q
       .select({ n: sql<number>`COALESCE(MAX(${s.t.item.today_rank}), 0) + 1` })
       .from(s.t.item)
@@ -390,9 +390,9 @@ export async function setQueueOrder(
   id = moved.id;
   if (!moved.project_id) throw new AppError(`${moved.ref ?? id} has no project: a queue is per project (ob edit ${moved.ref ?? id} --project <slug>)`);
   const projectId = moved.project_id;
-  // One transaction for the reads, the priority write and the renumber. On sqlite BEGIN IMMEDIATE already
-  // serialises writers; on Postgres (READ COMMITTED) the project row lock makes two orders in one project queue
-  // up instead of both numbering the band from the same stale read.
+
+
+
   return s.txn("order the queue", async (tx) => {
     if (tx.kind === "postgres") {
       await (tx.q as unknown as { select: (f: unknown) => { from: (t: unknown) => { where: (w: unknown) => { for: (m: string) => Promise<unknown> } } } })
@@ -402,11 +402,11 @@ export async function setQueueOrder(
         .for("update");
     }
     const focusProject = await getFocusProject(tx);
-    // OS-216: the band is the effective priority `ob next` shows, a dependency raise included.
+
     const raises = await dependencyRaises(tx, focusProject);
     const effOf = (r: { id: string; priority: number | null; project_id: string | null }) =>
       effectivePriority({ priority: r.priority, projectId: r.project_id, focusProject, raised: raises.get(r.id)?.priority });
-    // `open` is "not done", which still admits an archived roadmap or an accepted decision: those are closed.
+
     const open = (await queryItems(tx, { open: true, projectId })).filter((r) => !isClosedStatus(r.type, r.status));
     const me = open.find((r) => r.id === id);
     if (!me) throw new AppError(`${moved.ref ?? id} is not open: only an open item has a place in the queue`);
@@ -433,9 +433,9 @@ export async function setQueueOrder(
       anchor = { id: target.id, after: "after" in move };
     }
 
-    // The priority becomes the band's, set explicitly, when the move crosses into another band, or when
-    // --top --priority names a priority the item does not store yet (an unset item in the focus project already
-    // sits in the high band, but --priority high asks for it to be written). A plain same-band move writes nothing.
+
+
+
     const priorityChanged = band !== effOf(me) || (explicit && me.priority !== band);
     if (priorityChanged) await editItem(tx, id, { priority: band }, decision);
 
@@ -449,8 +449,8 @@ export async function setQueueOrder(
     }
     order.splice(at, 0, id);
 
-    // Only queue_rank is written (and updated_at on the moved item): a neighbour that shifts down a place has
-    // not been edited, so its recency (`ob list`, `ob show`) stays as it was.
+
+
     const current = new Map(rows.map((r) => [r.id, r.queue_rank]));
     for (let i = 0; i < order.length; i++) {
       const rowId = order[i]!;
@@ -466,7 +466,7 @@ export async function setQueueOrder(
 
 /** The valid next statuses for an item (excluding its current one) — drives which drawer buttons enable. */
 export function validNextStatuses(type: string, kind: Kind | null, from: string): string[] {
-  // statusVocab is the universe of statuses this type/kind can hold; the machine gates each edge. An unknown
-  // stored status has no moves (decide refuses it), so the list is empty.
+
+
   return statusVocab(type, kind).filter((s) => s !== from && machineAllows(type, kind, from, s));
 }

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { weekdayElapsedPercent, type PacingSource } from "../../../apps/cli/src/commands/usage.ts";
 import { paceGate } from "../../../apps/cli/src/usage-gate.ts";
 
-// The share of the week gone counts weekday time only, in local time, so it holds still over a weekend.
-// Set before the describe bodies run, since they build their dates while the file is collected.
+
+
 const savedTz = process.env.TZ;
 process.env.TZ = "Africa/Johannesburg";
 afterAll(() => {
@@ -17,7 +17,7 @@ afterAll(() => {
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi);
 
 describe("weekdayElapsedPercent", () => {
-  // Tue 24 Nov 03:00 to Tue 1 Dec 03:00 holds 120 weekday hours.
+
   const start = at(2026, 11, 24, 3);
   const end = at(2026, 12, 1, 3);
 
@@ -64,7 +64,7 @@ describe("weekdayElapsedPercent", () => {
 });
 
 describe("paceGate", () => {
-  // Read at Tue 14:30 in the window above, 9.6% of the week is gone.
+
   const now = at(2026, 11, 24, 14, 30);
   function cache(usedPercent: number): string {
     const dir = mkdtempSync(join(tmpdir(), "ob-pace-round-"));

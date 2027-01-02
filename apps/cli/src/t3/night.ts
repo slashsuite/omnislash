@@ -5,10 +5,10 @@ import { broadcast, type BroadcastReport } from "./broadcast.ts";
 import { T3Error, type T3ScheduledTask } from "./client.ts";
 import { t3Seam, type T3Seam } from "./dispatch.ts";
 
-// -----------------------------------------------------------------------------
-// The good-night lock's T3 half: `ob t3 night` tells every active thread to stop, and `ob night start` lists
-// the scheduled T3 tasks that would still run before the lock ends. Both run on the machine beside T3.
-// -----------------------------------------------------------------------------
+
+
+
+
 
 /** How long `ob night start` waits on T3 for the scheduled list: an unreachable T3 never stalls the lock. */
 const SCHEDULED_TIMEOUT_MS = 5_000;
@@ -71,7 +71,7 @@ function dueBefore(tasks: Array<T3ScheduledTask & { project: string }>, until: s
   for (const t of tasks) {
     if (!t.enabled || seen.has(t.scheduledTaskId)) continue;
     const nextRunAt = unreadableNextRun(t) ? null : t.nextRunAt;
-    // Written so that an absent or unparseable time (NaN) is skipped too.
+
     if (!unreadableNextRun(t) && !(Date.parse(nextRunAt ?? "") < end)) continue;
     seen.add(t.scheduledTaskId);
     out.push({ id: t.scheduledTaskId, title: t.title, project: t.project, nextRunAt });

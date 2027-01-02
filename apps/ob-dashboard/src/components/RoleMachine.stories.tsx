@@ -2,9 +2,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { busy, onePerson, useReplay } from "./role-tickets.fixture.ts";
 import { RoleMachine } from "./RoleMachine.tsx";
 
-// OS-187, OS-308: the role state machine (platform/state-machine, through fromXState) drawn by uislash's StateMachine,
-// with tickets on it. Each look has a light and a dark story, so both are one click (and one screenshot) away. Replay
-// walks real OmniSlash tickets along the path a landed ticket took, so the dots move between states.
+
+
+
 
 function Replay() {
   return <RoleMachine tickets={useReplay()} />;

@@ -1,11 +1,11 @@
-// The after-deploy proof for ob 1657: report ONE deliberate error as a daemon would, then say what it was
-// reported as. Run on the API host, as the `ob` user, from the checkout the daemon runs from:
-//
-//   cd /opt/omnislash && OMNISLASH_SENTRY_ENVIRONMENT=live bun apps/cli/src/sentry/selftest.ts web|bridge
-//
-// It goes through the same `startSentry` the daemons use (same secret, same release, same scrub), so the event
-// that lands in Sentry carries the sha and environment a real error from that daemon would. Exits 1 when no
-// DSN is configured, since a self-test that sent nothing has proved nothing.
+
+
+
+
+
+
+
+
 import { getStore } from "../db/store.ts";
 import { flushSentry, reportError, SENTRY_DAEMONS, startSentry, type SentryDaemon } from "./report.ts";
 

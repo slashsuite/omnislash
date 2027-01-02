@@ -1,8 +1,8 @@
-// OS-311: scheduled jobs (slice 2). Due evaluation claims each due job once (a compare-and-set on next_run_at), a role
-// job's prompt lands in its team role's inbox and `ob role tick` delivers it (architect, sentinel, muse), a command job is
-// claimed for its host and run by the tick on that machine, never by the API server, and its outcome is recorded with
-// a bounded tail. The good-night lock skips a repeating job and holds a `once` job. Fresh SQLite files, the in-process
-// API, the fake T3 seam; one case over the API on a real Postgres store.
+
+
+
+
+
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -55,7 +55,7 @@ let prevHome: string | undefined;
 const paths: string[] = [];
 
 beforeEach(() => {
-  // The night lock is read from $HOME: every case gets an empty home, so the desktop's own lock never leaks in.
+
   prevHome = process.env.HOME;
   home = mkdtempSync(join(scratch, "home-"));
   process.env.HOME = home;
@@ -110,8 +110,8 @@ async function runsOf(s: Store, name: string) {
 }
 
 describe("due evaluation (OS-311)", () => {
-  // The race across connections (separate machines' ticks) is proven on Postgres in platform/cli-db
-  // (scheduled-jobs-pg-os311.test.ts): bun:sqlite blocks the one JS thread on a second connection's lock.
+
+
   test("a due role job: one unread inbox message from schedule, keyed on job and due time, a succeeded run naming it", async () => {
     const s = await store();
     const job = await due(s, { name: "sweep", prompt: "Sweep the open items" });
@@ -130,7 +130,7 @@ describe("due evaluation (OS-311)", () => {
   test("a once job fires and is disabled; an interval job moves to now + interval; a cron job to its next time after now", async () => {
     const s = await store();
     await due(s, { name: "one", schedule_kind: "once", schedule_expr: "2026-12-01T00:00:00.000Z" });
-    // Due three hours ago: one firing, never a catch-up storm, and the next run is counted from now.
+
     await due(s, { name: "every", schedule_kind: "interval", schedule_expr: "15m" }, new Date(NOW.getTime() - 180 * MIN).toISOString());
     await due(s, { name: "nightly", schedule_kind: "cron", schedule_expr: "0 3 * * *" });
     const r = await tickScheduledJobs(s, { host: HOST, now: NOW });
@@ -166,7 +166,7 @@ describe("due evaluation (OS-311)", () => {
     expect(r.commands).toEqual([]);
     expect(await runsOf(s, "every")).toMatchObject([{ status: "skipped", output_tail: "good night: skipped" }]);
     expect(await getScheduledJob(s, "every")).toMatchObject({ last_status: "skipped", next_run_at: "2026-11-28T10:15:00.000Z" });
-    // The held once job writes nothing and is still due; it fires on the first pass after the lock.
+
     expect(await runsOf(s, "once")).toEqual([]);
     expect(await getScheduledJob(s, "once")).toMatchObject({ enabled: true, next_run_at: once.next_run_at });
     expect((await messages(s)).map((m) => m.body)).toEqual([expect.stringContaining("'loud'")]);
@@ -176,7 +176,7 @@ describe("due evaluation (OS-311)", () => {
 
   test("a role job nobody can receive (a muse not bound) fails once per window: a failed run, the error kept, moved on", async () => {
     const s = await store();
-    // Made when a muse was bound; the muse has gone since, so the message cannot be stored.
+
     const job = await due(s, { name: "muse-job" });
     await s.q.update(s.t.scheduledJob).set({ role: "muse" }).where(eq(s.t.scheduledJob.id, job.id));
     const r = await tickScheduledJobs(s, { host: HOST, now: NOW });
@@ -211,7 +211,7 @@ describe("due evaluation (OS-311)", () => {
     const r = await tickScheduledJobs(flaky, { host: HOST, now: NOW });
     expect(r.commands.map((c) => c.name)).toEqual(["aaa-cmd"]);
     expect(r.failed).toMatchObject([{ name: "zzz-cmd", error: "statement timeout" }]);
-    // The one whose claim failed is still due.
+
     expect((await tickScheduledJobs(s, { host: HOST, now: NOW })).commands.map((c) => c.name)).toEqual(["zzz-cmd"]);
   });
 
@@ -273,7 +273,7 @@ async function goneSoon(pid: number): Promise<boolean> {
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "ESRCH" || (code === "ENOENT" && existsSync("/proc/self/stat"))) return false;
-      return true; // no /proc (macOS): a live pid counts as alive until reaped
+      return true;
     }
   };
   for (let i = 0; i < 40 && alive(); i++) await Bun.sleep(50);
@@ -353,7 +353,7 @@ describe("stale runs, skips and the claim race", () => {
     const lost = commands.find((c) => c.name === "lost")!;
     const done = commands.find((c) => c.name === "done")!;
     await finishScheduledJobRun(s, done.run_id, { status: "succeeded", exit_code: 0, output_tail: "" }, new Date(NOW.getTime() + MIN));
-    // Paused, so the later ticks only reap: neither job comes due again.
+
     for (const name of ["lost", "done"]) await updateScheduledJob(s, name, { enabled: false }, NOW);
     const early = await tickScheduledJobs(s, { host: HOST, now: new Date(NOW.getTime() + STALE_RUN_MS - MIN) });
     expect(early.reaped).toEqual([]);
@@ -491,7 +491,7 @@ describe("/schedules/tick and /schedules/runs/:id/finish (OS-311)", () => {
     const claimed = (await res.json()) as ScheduleTickResult;
     expect(claimed.fired.map((f) => f.name)).toEqual(["sweep"]);
     expect(claimed.commands).toMatchObject([{ name: "touch", command: `touch ${marker}`, cwd: null }]);
-    // The server returned the command; it did not run it.
+
     await Bun.sleep(100);
     expect(existsSync(marker)).toBe(false);
 
@@ -505,7 +505,7 @@ describe("/schedules/tick and /schedules/runs/:id/finish (OS-311)", () => {
   });
 });
 
-// --- `ob role tick` end to end ---
+
 
 interface Harness {
   run(args: string[]): Promise<CliResult>;
@@ -554,7 +554,7 @@ async function dueNow(s: Store, input: Partial<ScheduledJobInput> & { name: stri
 const endToEnd = async (h: Harness) => {
   const out = join(scratch, `out-${Math.random().toString(36).slice(2)}`);
   mkdirSync(out);
-  // Whether the command job had run yet, seen at each run the delivery opened.
+
   const ranAtLaunch: boolean[] = [];
   const f = (fake = installFakeT3([REPO], () => void ranAtLaunch.push(existsSync(join(out, "here.txt")))));
   await dueNow(h.store, { name: "arch-sweep", prompt: "Sweep the board" });
@@ -571,10 +571,10 @@ const endToEnd = async (h: Harness) => {
   expect(res.out).toContain(`role tick schedule: ran here on ${HOST}: succeeded (exit 0, run `);
   expect(res.out).toContain(`role tick schedule: ran broken on ${HOST}: failed (exit 4, run `);
   expect(res.out).not.toContain("elsewhere");
-  // The commands run after the teams' delivery, so a slow one never holds a delivery up.
+
   expect(lines.findIndex((l) => l.startsWith("role tick schedule: ran "))).toBeGreaterThan(lines.findIndex((l) => l.startsWith("role tick t sentinel: run 2 opened")));
   expect(lines.findIndex((l) => l.startsWith("role tick schedule: fired "))).toBeLessThan(lines.findIndex((l) => l.startsWith("role tick t architect: ")));
-  // The same pass delivers both: each role's run opens with its prompt in the start brief.
+
   expect(res.out).toContain("role tick t architect: run 1 opened");
   expect(res.out).toContain("role tick t sentinel: run 2 opened");
   expect(f.launches).toHaveLength(2);
@@ -591,7 +591,7 @@ const endToEnd = async (h: Harness) => {
   expect(await getScheduledJob(h.store, "broken")).toMatchObject({ last_status: "failed", last_error: "exit 4: bad" });
   expect(await runsOf(h.store, "elsewhere")).toEqual([]);
 
-  // Nothing due: the next pass prints no schedule line, and --json carries the teams and the schedule pass.
+
   const json = await h.run(["role", "tick", "--json"]);
   expect(json.code).toBe(0);
   const parsed = JSON.parse(json.out) as { teams: Array<{ team: string }>; schedules: { host: string; fired: unknown[]; commands: unknown[] } };

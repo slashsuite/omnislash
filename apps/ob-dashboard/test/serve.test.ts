@@ -1,5 +1,5 @@
-// OB-2205: the BUILT OB dashboard behind serve-handler.ts, on a real Bun.serve with a sidecar on a temp
-// SQLite store. moon's ob-dashboard:test depends on ob-dashboard:build, so dist/ is there.
+
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,13 +20,13 @@ let server: ReturnType<typeof Bun.serve>;
 let sidecar: SidecarMount;
 let base: string;
 const sidecarCalls: string[] = [];
-// OB-2207: the fixture the Alerts page reads: two blocked items with no movement for 10 days (rule 4).
+
 let ackId: string;
 let snoozeId: string;
 let priorFrontier: string | undefined;
 
 beforeAll(async () => {
-  // The snapshot the socket sends reads the frontier from GitHub unless it is disabled; keep it local.
+
   priorFrontier = process.env.OMNISLASH_DISABLE_FRONTIER;
   process.env.OMNISLASH_DISABLE_FRONTIER = "1";
   const ssr = (await import(join(APP, "dist", "server", "server.js"))).default;
@@ -39,10 +39,10 @@ beforeAll(async () => {
     await setBlocked(db, id, "open", "waiting on infra", "ops");
     db.query("UPDATE item SET updated_at = ? WHERE id = ?").run(tenDaysAgo, id);
   }
-  // The server functions in the built bundle read this, never the live store (serve.ts provides the real one).
+
   provideStore(async () => store);
   const real = createSidecar({ store, pollMs: 60_000 });
-  // Record every path the handler hands the sidecar, so a test can say which paths never reach it.
+
   sidecar = {
     ...real,
     fetch: (req, upgrade) => {
@@ -73,9 +73,9 @@ describe("the built OB dashboard (OB-2205)", () => {
     expect(html).toContain('rel="manifest"');
   });
 
-  // OB-2261: the deploy reads this to prove what it restarted is what serves. Nothing of it renders. With
-  // BUILD_COMMIT set (the moon test task, the deploy) the build carries exactly that; a build without it
-  // names a SHA, which may be older than HEAD.
+
+
+
   test("names its build commit in a head meta that nothing renders", async () => {
     const html = await (await fetch(`${base}/`)).text();
     const head = html.slice(0, html.indexOf("</head>"));
@@ -139,8 +139,8 @@ describe("the built OB dashboard (OB-2205)", () => {
   });
 });
 
-// OB-2207: a server function's id, read from the built server bundle by its name. The client calls
-// POST /_serverFn/<id> with a seroval-encoded `{ data }`, which is what `callServerFn` sends.
+
+
 function serverFnId(name: string): string {
   const dir = join(APP, "dist", "server", "assets");
   for (const f of readdirSync(dir)) {
@@ -165,7 +165,7 @@ describe("Alerts on the OB dashboard (OB-2207)", () => {
     const html = await res.text();
     expect(html).toContain("waiting on the ack");
     expect(html).toContain("waiting on the snooze");
-    // The bell: an icon link to /alerts, labelled by the count (0 until the socket's first push).
+
     expect(html).toMatch(/<a[^>]*href="\/alerts"[^>]*aria-label="No alerts"|<a[^>]*aria-label="No alerts"[^>]*href="\/alerts"/);
   });
 
@@ -200,8 +200,8 @@ describe("Alerts on the OB dashboard (OB-2207)", () => {
   });
 });
 
-// OS-214: this store has items but no projects, as a fresh SQLite tracker does. Every page must render; /queue and
-// /timeline used to answer 500 because the group scope refused a store with no projects.
+
+
 describe("every ob page renders on a store with no projects (OS-214)", () => {
   for (const path of ["/", "/queue", "/alerts", "/tokens", "/models", "/timeline", "/machine", "/overview"]) {
     test(`GET ${path} is 200`, async () => {

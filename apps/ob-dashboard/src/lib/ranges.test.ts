@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { draftsOf, mergeNext, rangesOf, splitAt, type DraftRange } from "./ranges.ts";
 
-// OS-176: the range editor's split and merge, before anything is sent to the server.
+
 
 const rows: DraftRange<string>[] = draftsOf(
   [

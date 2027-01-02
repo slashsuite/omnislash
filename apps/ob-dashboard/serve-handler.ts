@@ -1,11 +1,11 @@
 import { cliSignIn } from "./cli-sign-in.ts";
-// OB-2205: the OB dashboard's request handling, kept apart from serve.ts so a test can drive it with its
-// own sidecar and a temp store. serve.ts opens the store, starts Sentry and calls Bun.serve; this file
-// opens nothing.
-//
-// The order is apps/dashboard/serve.ts's, with less in it: no consent pages and no ob API (the API is its
-// own server, createObApi), and of the sidecar's three paths only the realtime socket. `/api/whatsapp/*`
-// is never handed to the sidecar here, so they fall through to SSR's 404.
+
+
+
+
+
+
+
 import type { Server } from "bun";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
@@ -53,7 +53,7 @@ export function createObHandler({ clientDir, ssr, sidecar, swSource, jasperAuth 
         sidecar.websocket.message();
       },
     },
-    // `undefined` is an upgraded socket, which has no Response (Bun's contract for an upgrade).
+
     async fetch(req: Request, srv: Server<undefined>): Promise<Response | undefined> {
       const url = new URL(req.url);
       if (url.pathname === "/projects/cli-sign-in") return cliSignIn(req);

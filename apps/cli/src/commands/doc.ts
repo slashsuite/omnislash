@@ -8,11 +8,11 @@ import { createItem, editDocument, getItem, queryItems, referenceVersionCount, r
 import { getProject } from "../project.ts";
 import { print, printRaw } from "../output.ts";
 
-// ob doc (OB-2004): living reference documents. A reference is an item of type `reference`: a titled body of
-// text that is not work (no queue, no status to move, nothing to close), filed under a project, searchable
-// with `ob search`, and versioned: every change to its title or body keeps the text it replaced (items.ts,
-// `keepReferenceVersion`). The functions here are the whole behaviour; the local command, the API handlers
-// and the API client all call or render the same ones.
+
+
+
+
+
 
 /** One reference as `ob doc list` shows it. */
 export interface DocRow {
@@ -56,7 +56,7 @@ export async function docList(db: Database | Store, project?: string): Promise<D
 }
 
 export async function docRead(db: Database | Store, row: ItemRow): Promise<DocDetail> {
-  // Count first so a racing save can only leave the number behind the text.
+
   const version = (await referenceVersionCount(db, row.id)) + 1;
   const versions = await referenceVersions(db, row.id);
   const fresh = requireDoc(await getItem(db, row.id), row.id);
@@ -158,7 +158,7 @@ export function emitDoc(ctx: { mode: string }, doc: DocDetail, version?: Referen
   } else if (ctx.mode === "quiet") {
     print(doc.ref ?? doc.id);
   } else if (version) {
-    // An earlier version is the text itself, byte for byte: no header, no newline added.
+
     printRaw(version.body);
   } else {
     print(renderDocShow(doc));

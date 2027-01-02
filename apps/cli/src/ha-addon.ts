@@ -2,11 +2,11 @@ import { AppError } from "./errors.ts";
 import type { Store } from "./db/store.ts";
 import { haCall } from "./notify.ts";
 
-// -----------------------------------------------------------------------------
-// Whether the Home Assistant Cloudflared add-on has an update to install, read from its update entity
-// (`update.cloudflared_update`, state "on" when one is available). The Supervisor's own add-on route needs an
-// admin token and refuses the `ha` token with 401, so the entity is the route.
-// -----------------------------------------------------------------------------
+
+
+
+
+
 
 const ADDON_UPDATE_ENTITY = "update.cloudflared_update";
 

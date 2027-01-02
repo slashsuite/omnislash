@@ -1,6 +1,6 @@
-// OS-312: the Schedules page, each test from a reseeded store, against the built app (e2e/serve.ts). The world
-// (e2e/world.ts SCHEDULES): db-copy has failed its last two runs, morning-sync succeeded once. Each write is read
-// back through the CLI, so it is in the store and not just on the page.
+
+
+
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -107,22 +107,22 @@ test("run now makes the job due and runs nothing on the page", async ({ page }) 
   const after = job(FAILING)!.next_run_at!;
   expect(after).not.toBe(before);
   expect(Math.abs(Date.parse(after) - clicked)).toBeLessThan(60_000);
-  // OS-315: the page reads it as a time a person reads, the ISO in its title.
+
   const next = card(page, FAILING).locator(`time[datetime="${after}"]`);
   await expect(next).toHaveAttribute("title", after);
   await expect(next).toHaveText(/^(due now|just now|in 1 min|overdue by 1 min), \d\d:\d\d$/);
-  // No run was started: run history is still the seeded two.
+
   await expect(card(page, FAILING).getByRole("button", { name: "Recent runs (2)" })).toBeVisible();
 });
 
-// OS-315: on a 390px phone the action buttons squeezed the job name until it broke mid-word ("deploy-/check").
+
 test("no job name breaks mid-word, and the buttons sit under the title", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, "/schedules");
   for (const name of [FAILING, HEALTHY]) {
     const heading = card(page, name).getByRole("heading", { name, exact: true });
     await expect(heading).toBeVisible();
-    // Each word of the title is one box: a word split over two lines has two.
+
     const split = await heading.evaluate((h) => {
       const out: string[] = [];
       const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
@@ -160,7 +160,7 @@ test("a run's output keeps its indentation and long lines whole on desktop, at 1
   });
   expect(style.ws).toBe("pre-wrap");
   expect(style.px).toBeGreaterThanOrEqual(14);
-  // Three lines of tail, the longest well over 72 characters: no line wraps on a desktop card.
+
   expect(style.lines).toBe(SCHEDULE_FAILED_TAIL.split("\n").length);
 });
 

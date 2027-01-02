@@ -10,16 +10,16 @@ import { MIGRATIONS_FOLDER, openDb, openReadOnly } from "./db.ts";
 import { schemaFingerprintHash } from "./db/fingerprint.ts";
 import type { RemoteExec } from "./remote.ts";
 
-// -----------------------------------------------------------------------------
-// The local read replica (ticket 183). A whole-file copy of the server's database,
-// produced there with VACUUM INTO (the only consistent way to copy a live WAL DB;
-// never copy the .sqlite/-wal files by hand) and opened HERE read-only.
-//
-// The read-only handle is the backstop that makes a classification mistake loud:
-// a misclassified write raises SQLITE_READONLY at the point of the mistake instead
-// of landing in a file the next refresh silently overwrites. Silent write loss is
-// the one failure that would end trust in the tracker.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
 
 /** How old a replica may be before every read says so on stderr. */
 export const STALE_AFTER_S = 120;
@@ -199,7 +199,7 @@ export function gunzip(bytes: Uint8Array<ArrayBufferLike>): Uint8Array<ArrayBuff
   return Bun.gunzipSync(bytes as Uint8Array<ArrayBuffer>) as Uint8Array<ArrayBuffer>;
 }
 
-// --- the change token --------------------------------------------------------
+
 
 /**
  * The server's cheap "has anything changed" token: size plus nanosecond mtime of the database AND its
@@ -222,7 +222,7 @@ export function replicaToken(dbPath: string): string {
   return parts.join("/");
 }
 
-// --- the schema-skew guard ---------------------------------------------------
+
 
 /** A cheap identity for THIS client's migration chain: the journal plus every migration's SQL. */
 function migrationChainHash(): string {
@@ -246,13 +246,13 @@ export function expectedFingerprint(dbPath: string): string {
       const cached = JSON.parse(readFileSync(cache, "utf8")) as { chain?: string; fingerprint?: string };
       if (cached.chain === chain && cached.fingerprint) return cached.fingerprint;
     } catch {
-      // a corrupt cache is recomputed, never trusted
+
     }
   }
   const scratch = join(tmpdir(), `ob-schema-${randomUUID()}.sqlite`);
   try {
-    // deliberateSqlite (337): a throwaway file whose only purpose is to be migrated so its SQLITE schema
-    // can be fingerprinted. It is never the tracker, so the two-live-stores guard does not apply.
+
+
     const db = openDb(scratch, { create: true, deliberateSqlite: true });
     const fingerprint = schemaFingerprintHash(db);
     db.close();
@@ -264,7 +264,7 @@ export function expectedFingerprint(dbPath: string): string {
   }
 }
 
-// --- opening the replica -----------------------------------------------------
+
 
 /**
  * The read-only handle. Read-only is not a convention here, it is the enforcement: every write path in
@@ -315,8 +315,8 @@ export function retryOnReplacement<T>(open: () => T, attempts = REPLICA_REOPEN_A
     try {
       return open();
     } catch (err) {
-      // An AppError is this module's own deterministic refusal (no replica, wrong schema) and never
-      // becomes true on a retry, so it propagates on the first attempt exactly as before.
+
+
       if (err instanceof AppError || !isLostReplicaRace(err) || attempt >= attempts) throw err;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * attempt);
     }
@@ -370,10 +370,10 @@ function releaseWhenClosed(db: Database, hold: FileHold): Database {
 
 function openReplicaOnce(dbPath: string, lock: AcquireOptions = {}): Database {
   const path = replicaPath(dbPath);
-  // Gate first (so a waiting swap goes ahead of this reader), then the replica itself, which is held
-  // until the handle closes. A refusal on either means a swap is in flight and would not clear inside
-  // the budget; reading anyway is the pre-308 behaviour and the right degrade, since a command that
-  // could be answered is answered.
+
+
+
+
   const gate = acquireFileLock(replicaSwapGatePath(dbPath), "shared", { waitMs: REPLICA_READ_WAIT_MS, ...lock });
   const hold = acquireFileLock(replicaLockPath(dbPath), "shared", { waitMs: REPLICA_READ_WAIT_MS, ...lock });
   gate?.release();
@@ -401,7 +401,7 @@ function openReplicaOnce(dbPath: string, lock: AcquireOptions = {}): Database {
   }
 }
 
-// --- the server half ---------------------------------------------------------
+
 
 /**
  * VACUUM INTO a temp file, gzip it to stdout, delete the temp. Keeps the whole protocol inside `ob` and
@@ -426,7 +426,7 @@ export async function dumpReplica(
   return gz.byteLength;
 }
 
-// --- the client half ---------------------------------------------------------
+
 
 export interface RefreshOutcome {
   refreshed: boolean;
@@ -461,8 +461,8 @@ export function refreshReplica(input: {
   const { dbPath, host, exec, force } = input;
   const now = input.now ?? Date.now;
   const meta = readMeta(dbPath);
-  // OB-1931: the dirty generation this refresh can vouch for. A mark that lands after this point bumps
-  // the generation, and the success paths below then leave `dirty` set.
+
+
   const seenSeq = meta.dirty_seq;
   const cleared = (m: ReplicaMeta): Pick<ReplicaMeta, "dirty"> => ({ dirty: m.dirty_seq === seenSeq ? false : m.dirty });
   const failed = (error: string) =>
@@ -488,7 +488,7 @@ export function refreshReplica(input: {
   const token = tokenResult.stdout.trim();
 
   if (!force && token.length > 0 && token === meta.token && existsSync(target)) {
-    // The server confirmed this replica current, so its age restarts now (OB-1931).
+
     updateMeta(dbPath, (m) => ({
       ...m,
       ...cleared(m),
@@ -499,8 +499,8 @@ export function refreshReplica(input: {
     return { refreshed: false, skipped: true, deferred: false, reachable: true, token, bytes: 0, error: null };
   }
 
-  // OB-1931: a dump that failed the skew check will fail it again until the server deploys or this
-  // checkout updates, so a ~59MB download is not repeated on every read inside the backoff.
+
+
   if (!force && meta.skew_at) {
     const until = skewBackoffUntil(meta, expectedFingerprint(dbPath), now());
     if (until) {
@@ -552,9 +552,9 @@ export function refreshReplica(input: {
         expected,
       );
     }
-    // 308, THE SWAP WINDOW. The rename is atomic for the directory entry and still fatal to a reader
-    // that has the old inode open, so it may only land when no reader holds the replica. Taken AFTER the
-    // transfer and the verification, so readers wait on a rename rather than on a 59MB download.
+
+
+
     const gate = acquireFileLock(replicaSwapGatePath(dbPath), "exclusive", {
       waitMs: REPLICA_SWAP_WAIT_MS,
       ...input.lock,
@@ -567,7 +567,7 @@ export function refreshReplica(input: {
       });
     if (!swap) {
       gate?.release();
-      // Only the deferral is recorded (OB-1931): `dirty` stays as it is, so the next command refreshes.
+
       updateMeta(dbPath, (m) => ({ ...m, last_deferred_at: new Date(now()).toISOString() }));
       return { refreshed: false, skipped: false, deferred: true, reachable: true, token, bytes: 0, error: null };
     }

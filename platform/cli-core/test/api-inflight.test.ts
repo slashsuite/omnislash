@@ -1,7 +1,7 @@
-// `ob inflight` over the API: a scoped token sees only its granted projects' builders and leases, because
-// GET /spinoffs, GET /leases and GET /projects are already cut to them; the admin token sees every project.
-// A real Postgres store behind the real API handler, reached through the CLI's own client over an in-process
-// transport: no network.
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { Store } from "../../../apps/cli/src/db/store.ts";
@@ -69,7 +69,7 @@ describe("ob inflight over the API", () => {
         expect(narrowed.rows.map((r) => r.ticket)).toEqual([be]);
         expect(narrowed.leases.every((l) => l.project === "BE")).toBe(true);
 
-        // Beta is not among the scoped token's projects, so it is unknown to it.
+
         const refused = await inflight(api, alice.bearer, ["--project", "beta"]);
         expect(refused.code).toBe(2);
         expect(refused.err).toContain("no project 'beta'");

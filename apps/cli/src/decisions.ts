@@ -5,11 +5,11 @@ import { and, eq, sql } from "./db/orm.ts";
 import type { Ctx } from "./ctx.ts";
 import { priorityName } from "./priority.ts";
 
-// The decision trail (ob 1515): every status change can carry a note saying WHY, and every status change
-// leaves a record whether or not it did. A record is one `event` row (source "ob", type "transition")
-// keyed to the item, so it needs no new table, works on both engines, and `ob show` reads it back with
-// the same call that already feeds its activity block. `ob note` appends free text to the item body;
-// that has no actor, no from -> to and no way to be listed on its own, which is what a decision needs.
+
+
+
+
+
 
 export const DECISION_SOURCE = "ob";
 export const DECISION_TYPE = "transition";
@@ -105,7 +105,7 @@ export async function recordPriorityChange(
   opts: DecisionOpts = {},
 ): Promise<void> {
   const note = cleanNote(opts.note);
-  // Unset and `none` (0) both print as `none`; between the two, unset is named `unset` so the line is not `none → none`.
+
   const name = (p: number | null, other: number | null) => (p === null && other === 0 ? "unset" : priorityName(p));
   const payload: Record<string, unknown> = { ...opts.extra, from: name(from, to), to: name(to, from) };
   if (note) payload.note = note;

@@ -76,7 +76,7 @@ interface SearchResp {
   };
 }
 
-// --- pure, unit-testable helpers -------------------------------------------
+
 
 /** Branch age = (mergedAt − first commit) in days, or null if not merged / no commit. */
 export function branchAgeDays(
@@ -168,17 +168,17 @@ interface StoreCommentInput {
  */
 async function storeComment(store: Store, c: StoreCommentInput): Promise<void> {
   if (!c.id || !c.body || c.body.trim().length === 0) return;
-  // INSERT ... ON CONFLICT(id) DO NOTHING: only maintain FTS when a NEW row lands.
-  // The insert reports no row-count, so check existence first (safe — the caller runs this in a txn).
+
+
   const existing = (await store.q
     .select({ id: store.t.prComment.id })
     .from(store.t.prComment)
     .where(eq(store.t.prComment.id, c.id))
     .limit(1)) as Array<{ id: string }>;
   if (existing.length > 0) return;
-  // `after_ready` and `bot` are plain `integer` on BOTH engines (ob 321 kept them so), not
-  // `{ mode: "boolean" }` columns, so the 0/1 here is the literal stored value on either side and there
-  // is nothing for `store.bool` to encode.
+
+
+
   await store.q.insert(store.t.prComment).values({
     id: c.id,
     pr: c.pr,
@@ -192,15 +192,15 @@ async function storeComment(store: Store, c: StoreCommentInput): Promise<void> {
     bot: c.bot ? 1 : 0,
     createdAt: c.createdAt,
   });
-  // SQLITE ONLY: pr_comment_fts is a plain fts5 virtual table with no triggers, so SQLite maintains it
-  // here by hand. On Postgres ob 322 declared `search_vec` GENERATED ALWAYS on pr_comment itself, so the
-  // insert above already recomputed it and calling this would be an error, not a no-op.
+
+
+
   if (store.kind === "sqlite") {
     await store.q.run(sql`INSERT INTO pr_comment_fts(id, body) VALUES(${c.id}, ${c.body})`);
   }
 }
 
-// --- ingestion --------------------------------------------------------------
+
 
 export async function syncGithub(
   db: Database | Store,
@@ -210,7 +210,7 @@ export async function syncGithub(
   const token = await readGithubToken(store);
   const login = await settingFor(store, "github_login");
   const since = await resolveSince(store, "github_prs_since", opts.since, opts.backfill ?? false);
-  const sinceDate = since.slice(0, 10); // YYYY-MM-DD
+  const sinceDate = since.slice(0, 10);
   const q = `is:pr author:${login} updated:>=${sinceDate}`;
 
   let after: string | null = null;
@@ -233,7 +233,7 @@ export async function syncGithub(
       const windowStart = readyWindowStart(n.timelineItems?.nodes, createdAt, n.isDraft);
 
       await store.txn("record the pull request", async (tx) => {
-        // pr_synced — the canonical PR facts. ts = createdAt.
+
         if (createdAt) {
           await recordEventFor(tx, {
             ts: createdAt,
@@ -244,7 +244,7 @@ export async function syncGithub(
               title: n.title ?? null,
               url: n.url ?? null,
               repo: n.repository!.nameWithOwner,
-              head_ref: n.headRefName ?? null, // the branch (070/071)
+              head_ref: n.headRefName ?? null,
               additions: n.additions ?? 0,
               deletions: n.deletions ?? 0,
               changed_files: n.changedFiles ?? 0,
@@ -258,7 +258,7 @@ export async function syncGithub(
           events++;
         }
 
-        // ready_for_review — the latest explicit ready event (window start for #1).
+
         if (readyExplicit) {
           await recordEventFor(tx, {
             ts: readyExplicit,
@@ -269,7 +269,7 @@ export async function syncGithub(
           events++;
         }
 
-        // review — PullRequestReview timeline items (exclude PENDING, self, bots).
+
         for (const t of n.timelineItems?.nodes ?? []) {
           if (!t || t.__typename !== "PullRequestReview") continue;
           if (!t.submittedAt) continue;
@@ -307,7 +307,7 @@ export async function syncGithub(
           });
         }
 
-        // review_comment — line comments on review threads (exclude self, bots).
+
         for (const thread of n.reviewThreads?.nodes ?? []) {
           for (const c of thread?.comments?.nodes ?? []) {
             if (!c || !c.createdAt) continue;
@@ -344,10 +344,10 @@ export async function syncGithub(
           }
         }
 
-        // note: `review_given` (reviews YOU gave on OTHERS' PRs, for review-throughput)
-        // is NOT derivable here — this search is scoped to `author:<login>`, so it only
-        // returns your own PRs and the reviews others left on them. Emitting it needs a
-        // separate `reviewedBy:<login>`/contributions query; deferred.
+
+
+
+
       });
     }
     after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;

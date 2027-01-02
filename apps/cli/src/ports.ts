@@ -1,11 +1,11 @@
-// OB-2041: `ob ports`, the LAN dev-port range an iPad can reach, and which of its ports are free, leased or in use.
-//
-// Three facts meet here and none of them is the whole answer:
-//   - the lease table says who has CLAIMED `port:<n>` (shared across machines and sessions, over the ob API);
-//   - `ss` (Linux) or `lsof` (macOS) says what is actually LISTENING on this machine, and on which address;
-//   - the ufw rules say whether the range is open to the LAN at all.
-// Everything below the seams is pure, so the states are tested from fixtures with no live network.
-// This module never runs sudo and never changes the firewall: when the rule is missing it prints the line.
+
+
+
+
+
+
+
+
 import { readFileSync } from "node:fs";
 import { UsageError } from "./errors.ts";
 import { print, warn } from "./output.ts";
@@ -56,7 +56,7 @@ export function parseSs(text: string): Listener[] {
     const line = raw.trim();
     if (!line) continue;
     const cols = line.split(/\s+/);
-    // With -H the columns are: State Recv-Q Send-Q Local Peer [Process]. Tolerate a header-less or headed dump.
+
     const at = cols.findIndex((c) => c === "LISTEN");
     if (at < 0) continue;
     const local = cols[at + 3];
@@ -133,7 +133,7 @@ export type FirewallState = "present" | "missing" | "unknown";
  * Fields: action proto dport dst-ip sport src-ip direction.
  */
 export function parseUfwRules(text: string, cidr: string): FirewallState {
-  // Any address in the LAN's /16 counts as the LAN.
+
   const lanPrefix = `${cidr.split(".").slice(0, 2).join(".")}.`;
   for (const line of text.split("\n")) {
     const m = line.match(/^###\s*tuple\s*###\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+(\S+))?/);
@@ -142,8 +142,8 @@ export function parseUfwRules(text: string, cidr: string): FirewallState {
     if (direction !== undefined && direction !== "in") continue;
     if (proto !== "tcp" && proto !== "any") continue;
     if (dst !== "0.0.0.0/0" || sport !== "any") continue;
-    // ufw evaluates rules in order, so a deny or reject written before the allow decides: it blocks the LAN
-    // when its ports touch the range and its source is everyone or any address in the LAN's /16.
+
+
     if (action !== "allow") {
       if ((action === "deny" || action === "reject") && overlapsRange(dport!) && (src === "0.0.0.0/0" || src!.startsWith(lanPrefix))) return "missing";
       continue;
@@ -309,9 +309,9 @@ export function formatReport(report: PortsReport, all: boolean): string {
   return lines.join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// The seams. Each source degrades on its own.
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface PortsIo {
   /** All lease rows; throws when the lease API cannot be read. */
@@ -366,7 +366,7 @@ export function machineIoFor(platform: string = process.platform, spawn: SpawnRa
       listeners: () => {
         const r = spawn(["lsof", "-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN"]);
         if (r && r.exitCode === 0) return { tool: "lsof", list: parseLsof(r.stdout) };
-        // lsof exits 1 when nothing matched.
+
         if (r && r.exitCode === 1 && !r.stdout.trim()) return { tool: "lsof", list: [] };
         return { tool: "lsof", list: null };
       },
@@ -468,9 +468,9 @@ export async function claimNext(
   throw new Error(`no free port in ${DEV_PORT_FIRST}-${DEV_PORT_LAST}: every port is leased or in use (see 'ob ports')`);
 }
 
-// ---------------------------------------------------------------------------
-// The command, shared by the local handler and the API-mode handler.
-// ---------------------------------------------------------------------------
+
+
+
 
 export interface PortsCommand {
   args: string[];
@@ -487,8 +487,8 @@ export async function runPorts(cmd: PortsCommand, io: PortsIo): Promise<void> {
   if (sub === "next") {
     const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
     const ticket = str(cmd.flags.ticket);
-    // The holder is what the lease table and the listing show. A builder's id is its ticket ref as `refKey`
-    // writes it, so `--ticket OB-2041` with no --holder holds the port as `ob-2041` and `#42` as `issue-42`.
+
+
     const holder = str(cmd.flags.holder) ?? (ticket ? refKey(ticket) : io.defaultHolder());
     let ttlS = PORT_LEASE_TTL_S;
     if (cmd.flags.ttl !== undefined) {

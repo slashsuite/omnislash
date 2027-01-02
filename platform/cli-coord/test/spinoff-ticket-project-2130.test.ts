@@ -1,8 +1,8 @@
-// OB-2130: with no --repo, `ob spinoff <ref>` builds in the ticket's own project checkout, whatever the cwd.
-// Seen on SS-3 to SS-11: a slashslash ticket dispatched from the omnislash checkout got an omnislash row, an
-// `ss-5` branch and an empty omnislash.ss-5 worktree. Every path is covered here on fakes: the local enqueue
-// (the store in hand), the split client's argv rewrite, and the API client (a stubbed transport). No network,
-// no live DB, no real T3, no real git.
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -111,7 +111,7 @@ describe("the local enqueue builds in the ticket's project (OB-2130)", () => {
     expect(existsSync(`${w.omnislash}.ss-1`)).toBe(false);
     expect(existsSync(`${w.omnislash}.ship-the-pricing-page`)).toBe(false);
 
-    // ... and the clean-repo builder can record its verdict on that row (no "is an omnislash build" refusal).
+
     const state = await inDir(w.omnislash, w.dbPath, ["spinoff", "state", w.ssRef, "landable", "--gate", "green"]);
     expect(state.err).not.toContain("is an omnislash build");
     expect(state.code).toBe(0);
@@ -121,7 +121,7 @@ describe("the local enqueue builds in the ticket's project (OB-2130)", () => {
   test("a project checkout with no T3 project is refused at enqueue: no row, no worktree", async () => {
     const w = await world();
     stubGit();
-    const t3 = installFakeT3([w.omnislash]); // T3 knows omnislash, not slashslash
+    const t3 = installFakeT3([w.omnislash]);
     cleanup.push(t3.restore);
     const r = await inDir(w.omnislash, w.dbPath, ["spinoff", w.ssRef, ...NO_CHECK]);
     expect(r.code).not.toBe(0);
@@ -180,7 +180,7 @@ describe("the local enqueue builds in the ticket's project (OB-2130)", () => {
     expect(r.code).toBe(0);
     expect(r.err).toContain("is a slashslash ticket");
     const out = JSON.parse(r.out) as { ticket: string; branch: string; brief: string };
-    expect(out.branch).toBe("ship-the-pricing-page"); // slashslash's clean-repo branch, not omnislash's `ss-1`
+    expect(out.branch).toBe("ship-the-pricing-page");
     expect(out.brief.split("\n\n")[0]).toBe("SS-1 · Ship the pricing page");
   });
 });
@@ -193,7 +193,7 @@ describe("the resolution helpers (OB-2130)", () => {
     expect(ticketProjectRepoWith(map, "SS-5", "slashslash", ob)?.repo).toBe(ss);
     expect(ticketProjectRepoWith(map, "SS-5", "slashslash", ob)?.notice).toBe(`SS-5 is a slashslash ticket: building in ${ss}`);
     expect(ticketProjectRepoWith(map, "OB-1", "omnislash", ob)).toBeNull();
-    // a worktree of the project's checkout counts as that repo
+
     const wt = `${ob}.ob-1`;
     mkdirSync(join(wt, ".git"), { recursive: true });
     expect(ticketProjectRepoWith(map, "OB-1", "omnislash", wt)).toBeNull();
@@ -214,7 +214,7 @@ describe("the resolution helpers (OB-2130)", () => {
       mode: "human",
       flags: { "no-check": "a test fixture" },
       args: [w.ssRef],
-      // the server's answer is beside the point: the argv it was sent is what this proves
+
       remote: { write: (argv: string[]) => (sent.push(argv), { ok: false, message: "test server stops here" }) },
     } as unknown as Ctx;
     const prev = process.cwd();
@@ -242,7 +242,7 @@ describe("the resolution helpers (OB-2130)", () => {
     const rewritten = rewriteSpinoffRepoArgv({ argv, command: "spinoff", args: ["queue", w.ssRef], flags: {}, db, cwd: w.omnislash, ticketRepo: fromProject?.repo ?? null });
     expect(rewritten.error).toBeNull();
     expect(rewritten.argv).toEqual([...argv, "--repo", "slashslash"]);
-    // an OB ticket from the omnislash cwd: nothing from the project, so the cwd's slug as before
+
     expect(await ticketProjectRepoFor(db, w.obRef, w.omnislash)).toBeNull();
     const asBefore = rewriteSpinoffRepoArgv({ argv: ["spinoff", w.obRef], command: "spinoff", args: [w.obRef], flags: {}, db, cwd: w.omnislash });
     expect(asBefore.argv).toEqual(["spinoff", w.obRef, "--repo", "omnislash"]);
@@ -250,7 +250,7 @@ describe("the resolution helpers (OB-2130)", () => {
   });
 });
 
-// --- the API client, the path this desktop takes ------------------------------------------------------------
+
 
 const BASE = "https://ob.example.test";
 

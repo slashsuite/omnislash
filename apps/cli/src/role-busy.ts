@@ -1,4 +1,4 @@
-// Whether a role run's thread may be disturbed: `ob role tick` ends only a run whose thread is quiet.
+
 import { T3_LIVE_STATUSES, type T3Thread } from "./t3/client.ts";
 
 /** Why a live thread may not be disturbed, or null when it is idle. Pure. */

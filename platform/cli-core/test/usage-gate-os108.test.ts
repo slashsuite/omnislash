@@ -1,6 +1,6 @@
-// OS-108: `ob next` answers to the weekly Claude usage. At 98% or more, until the window resets, it lists only
-// critical items after one line saying why; a missing, windowless or stale cache says "usage unknown" once and
-// never blocks. In-process against fresh SQLite databases and usage-cache fixtures (`OB_USAGE_T3_CACHE`).
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -109,7 +109,7 @@ describe("the gate's reading (OS-108)", () => {
   });
 
   test("the line names the usage and the reset in local weekday and HH:MM", () => {
-    const at = new Date(2026, 10, 24, 3, 0); // a Tuesday, 03:00 local
+    const at = new Date(2026, 10, 24, 3, 0);
     expect(resetWhen(at.toISOString())).toBe("Tue 03:00");
     expect(criticalOnlyLine({ usedPercent: 99, resetsAt: at.toISOString() })).toBe("Weekly Claude usage is 99% (resets Tue 03:00): critical only.");
     expect(criticalOnlyLine({ usedPercent: 99, resetsAt: at.toISOString(), provider: "claude" })).toBe("Weekly Claude usage is 99% (resets Tue 03:00): critical only.");
@@ -170,7 +170,7 @@ describe("OS-129: active models profile pacing (Antigravity vs Claude)", () => {
     const caches = join(dir, ".t3", "caches");
     mkdirSync(caches, { recursive: true });
     const now = Date.now();
-    // Put low usage in claudeAgent.json and high usage in antigravity.json to prove antigravity.json is read
+
     writeFileSync(
       join(caches, "claudeAgent.json"),
       JSON.stringify({
@@ -201,7 +201,7 @@ describe("OS-129: active models profile pacing (Antigravity vs Claude)", () => {
     expect(human.out).toContain("item critical");
     expect(human.out).not.toContain("item urgent");
 
-    // Top-level checkedAt fallback when usageLimits.checkedAt is absent
+
     writeFileSync(
       join(caches, "antigravity.json"),
       JSON.stringify({
@@ -213,7 +213,7 @@ describe("OS-129: active models profile pacing (Antigravity vs Claude)", () => {
     );
     expect(criticalOnlyGate(new Date(now))).toMatchObject({ unknown: false, active: true, usedPercent: 99, provider: "antigravity" });
 
-    // Missing gemini-weekly window reads as unknown (never blocks)
+
     resetUsageUnknownWarning();
     writeFileSync(
       join(caches, "antigravity.json"),
@@ -230,7 +230,7 @@ describe("OS-129: active models profile pacing (Antigravity vs Claude)", () => {
     expect(missingWin.err).toContain("usage unknown");
     expect(missingWin.err).toContain("gemini-weekly");
 
-    // Malformed models file never throws from `ob next` and falls back to Claude
+
     writeFileSync(modelsPath, "{ not json");
     resetUsageUnknownWarning();
     const malformed = await runCli(dbPath, ["next", "--json"]);

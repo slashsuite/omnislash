@@ -6,7 +6,7 @@ export function TicketMarkdown({ body, ticketHref }: {
   body: string;
   ticketHref?: ((ref: string) => string) | undefined;
 }) {
-  // Only link plain prose. Existing links, code and other elements keep their own children.
+
   function prose(children: ReactNode) {
     if (!ticketHref) return children;
     return Children.map(children, (child) => {

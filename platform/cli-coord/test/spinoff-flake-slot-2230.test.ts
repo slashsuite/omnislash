@@ -1,7 +1,7 @@
-// OB-2230: `ob spinoff` runs one flake fix at a time on the whole machine (the `flake:slot` lease) and tells a
-// flake builder to test inside `flake-box`. In-process against fresh SQLite databases, a fake T3 and a faked
-// shell: no network, no live store, no real box. That the box itself enforces its cpuset and memory is not ob's
-// code and was checked live by the architect.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,8 +55,8 @@ async function ticket(db: Parameters<typeof createItem>[0], priority: number, ti
   return id;
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Dispatch, through the real `ob spinoff <ref>` handler.
+
+
 
 async function cliTicket(dbPath: string, priority: number): Promise<string> {
   const db = openDb(dbPath);
@@ -124,7 +124,7 @@ describe("one flake fix at a time (OB-2230)", () => {
     expect(r.code).toBe(0);
     expect(r.launches).toHaveLength(1);
     expect(await rowCount(dbPath)).toBe(2);
-    // the plain build neither took nor touched the slot
+
     expect(await slotHolder(dbPath)).toBe(`build-${flake}`);
   });
 
@@ -174,8 +174,8 @@ describe("one flake fix at a time (OB-2230)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// The claim, and every path that frees the slot.
+
+
 
 function storeFixture(): { db: ReturnType<typeof freshDb>; repo: string } {
   seams();
@@ -216,7 +216,7 @@ describe("the claim takes flake:slot (OB-2230)", () => {
     const b = await queue(db, repo, second);
     const out = await claimSpinoffRow(db, b.id);
     expect(out.error).toContain(`flake:slot held by ${a.branch} for ${a.ticket_ref}; one flake fix at a time`);
-    // atomic with ticket:/worktree:, so the refused row took none of its own keys
+
     expect(await liveHold(db, `ticket:${second.toLowerCase()}`)).toBeNull();
   });
 
@@ -270,7 +270,7 @@ describe("the slot is released so the next flake dispatches (OB-2230)", () => {
     await expect(markSpinoffSentBack(db, handed)).rejects.toThrow(`flake:slot held by ${b.branch} for ${b.ticket_ref}; one flake fix at a time`);
     expect((await listSpinoffs(db)).find((r) => r.id === a.id)?.status).toBe("ready-for-gate");
 
-    await finishAgent(db, b.branch); // B is abandoned or closed: its leases go
+    await finishAgent(db, b.branch);
     const back = await markSpinoffSentBack(db, handed);
     expect(back.status).toBe("launched");
     expect((await liveHold(db, FLAKE_SLOT_KEY))?.holder).toBe(a.branch);
@@ -325,8 +325,8 @@ describe("the API's enqueue refuses a held slot on the server (OB-2230)", () => 
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// The launch prompt.
+
+
 
 describe("a flake row's launch prompt carries the flake-box paragraph (OB-2230)", () => {
   test("before the skill directive, with no lease and no time cap inside the box", async () => {
@@ -396,8 +396,8 @@ describe("a flake row's launch prompt carries the flake-box paragraph (OB-2230)"
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// The heartbeat a flake builder relies on to keep the slot.
+
+
 
 describe("ob agent heartbeat moves the expiry of every lease the agent holds (OB-2230)", () => {
   test("a 900 s lease read before and after the beat", async () => {
@@ -428,8 +428,8 @@ describe("ob agent heartbeat moves the expiry of every lease the agent holds (OB
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// The docs.
+
+
 
 describe("the docs name flake:slot and --no-flake-slot (OB-2230)", () => {
   test("ob --help and the README", () => {

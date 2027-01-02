@@ -1,14 +1,14 @@
-// ob 337j: the connection url is now the FIRST thing a fresh machine has to get right.
-//
-// Postgres became the built-in default once the cutover finished, so nothing stands between a new shell
-// and this code path. Two failures live here, and both were paid for in real time during the cutover:
-// there is no url file at all, and there is a url whose password was not percent-encoded (`openssl rand
-// -base64` emits +, / and =, every one of which is url syntax). Bun's driver reports the second as a flat
-// "cannot be parsed as a URL" that names no field, no character and no fix.
-//
-// So these assert the two messages TEACH rather than complain -- and that neither one prints the url,
-// because an error is the single most likely thing to be pasted into a chat window and that one carries
-// a password.
+
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, test, afterEach } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,9 +53,9 @@ describe("ob 337j: the missing-url refusal is a setup guide", () => {
 		expect(message).toContain("0600");
 		expect(message).toContain("chmod");
 		expect(message).toContain("printf");
-		// the trap that cost the cutover real time
+
 		expect(message).toContain("PERCENT-ENCODE");
-		// and the way out, so a machine with no cluster reachable is not simply stuck
+
 		expect(message).toContain(`${STORE_ENV}=sqlite`);
 	});
 
@@ -92,7 +92,7 @@ describe("ob 337j: an unencoded password fails with its own diagnosis, not the d
 		}
 		expect(message).not.toContain(SECRET);
 		expect(message).not.toContain("postgres://ob:");
-		// it still names the SOURCE, which is what a human needs in order to go and fix it
+
 		expect(message).toContain(path);
 	});
 

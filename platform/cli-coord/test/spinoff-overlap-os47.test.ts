@@ -1,7 +1,7 @@
-// OS-47: before a parallel dispatch, the ticket's declared files (its go check's sheets, directories and globs kept)
-// are compared with every live spinoff row in the same repo: that row's declared files plus what its pushed branch
-// already touched. An overlap prints one line per row, records one `overlap` decision and launches anyway.
-// In-process against a fresh SQLite database, a fake T3 and the `sh` seam: no network, no live store, no real git.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -112,7 +112,7 @@ async function world(pushed: Record<string, string[]> = {}) {
   const rowOf = (id: string) => rows.find((r) => r.item_id === id)!;
   store.query("UPDATE spinoff SET repo = ? WHERE id = ?").run(elsewhere, rowOf(ids.other).id);
   store.query("UPDATE spinoff SET status = 'merged' WHERE id = ?").run(rowOf(ids.landed).id);
-  store.query("UPDATE spinoff SET status = 'ready-for-gate' WHERE id = ?").run(rowOf(ids.b).id); // handed off is live
+  store.query("UPDATE spinoff SET status = 'ready-for-gate' WHERE id = ?").run(rowOf(ids.b).id);
   store.close();
   return { dbPath, repo, ids, rowA: rowOf(ids.a), rowB: rowOf(ids.b) };
 }
@@ -242,7 +242,7 @@ describe("the dispatch overlap warning (OS-47)", () => {
   });
 });
 
-// --- the API client: rows and declared files over the API, diffs from this machine's checkout ---------------------
+
 
 const BASE = "https://ob.example.test";
 

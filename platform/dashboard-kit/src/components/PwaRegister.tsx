@@ -2,9 +2,9 @@ import { Button, Callout } from "@slashsuite/ui-react";
 import { useEffect, useState } from "react";
 import { registerServiceWorker } from "../lib/registerSw.ts";
 
-// ob 1693: registers the service worker once the page is on the client, and shows an "update available"
-// notice above the home indicator when a deploy has replaced it. Reloading picks up the new build.
-// `appName` is the app the notice names (OB-2205): the personal dashboard is "OmniSlash", the OB dashboard "OB".
+
+
+
 export function PwaRegister({ appName = "OmniSlash" }: { appName?: string } = {}) {
   const [updated, setUpdated] = useState(false);
   useEffect(() => {

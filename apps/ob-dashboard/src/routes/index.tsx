@@ -9,10 +9,10 @@ import type { AgentRow } from "../../../../platform/dashboard-kit/src/lib/types.
 import { getHome, getItem, setTodayRank, transitionItem } from "../server/items.ts";
 import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 
-// OS-24 (OB-2199 step 8): the OB dashboard's home. "To review" is the live snapshot's needs_review (the builders
-// parked on a human), each row opening its ticket in the shared item drawer; the focus list is the snapshot's
-// ranked focus (items with a today rank), each row opening that item. The loader gives the first paint; a live
-// push replaces both lists. The drawer's start / close / rank go through src/server/items.ts.
+
+
+
+
 
 export const Route = createFileRoute("/")({
   validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/")({
 function ReviewRow({ a, onOpen }: { a: AgentRow; onOpen: (id: string) => void }) {
   const label = <Text as="span" lines={1}>{a.note ?? a.branch ?? a.id}</Text>;
   const leading = <Pill tone="warn">{a.ticket ?? a.id}</Pill>;
-  // A builder registered without a ticket has nothing to open; its row still shows.
+
   if (!a.ticket) return <ListRow size="sm" leading={leading}>{label}</ListRow>;
   const ticket = a.ticket;
   return (
@@ -42,7 +42,7 @@ function Home() {
   const router = useRouter();
   const [openId, setOpenId] = useState<string | null>(null);
   const needsReview = team ? s.needs_review.filter((a) => a.team === team) : s.needs_review;
-  // buildStatus already ranks focus (today_rank ascending, ranked items only).
+
   const focus = team ? s.focus.filter((item) => item.team === team) : s.focus;
 
   return (
@@ -104,7 +104,7 @@ function Home() {
         itemId={openId}
         onClose={() => {
           setOpenId(null);
-          // A drawer write changes the lists; re-read them so the page is right even with the live socket down.
+
           void router.invalidate();
         }}
         getItem={getItem}

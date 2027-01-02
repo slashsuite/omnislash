@@ -1,7 +1,7 @@
-// `ob t3 team …` and `ob t3 architect|sentinel|muse …`. A team is one or more projects whose roles run as
-// role runs (see ../team.ts and ./role.ts). One procedure serves the store and the API client: each passes a
-// `TeamBackend`, and the T3 half (unpin) runs here, where T3 is. `ob t3 <role>` is kept as a deprecated alias of
-// `ob role start`, and with `--thread` adopts that thread as the role's open run.
+
+
+
+
 import { spawnSync } from "node:child_process";
 import { basename } from "node:path";
 import type { Flags } from "../ctx.ts";
@@ -223,7 +223,7 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
     return;
   }
   if (sub === "move") {
-    // `ob t3 team move <project> <team>`: the project first, as in "move this project to that team".
+
     const project = ctx.args[2];
     const team = ctx.args[3];
     if (!project || !team || ctx.args.length > 4) throw new UsageError("t3 team move requires <project> <team>");
@@ -234,7 +234,7 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
     return;
   }
   if (sub === "leave") {
-    // A project always belongs to a team: leave is refused (the backend names `ob t3 team move`) and changes nothing.
+
     const projects = ctx.args.slice(2);
     if (projects.length === 0) throw new UsageError("t3 team leave requires <project>...");
     await backend.leave(projects);
@@ -280,7 +280,7 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
   if (sub === "rm") {
     if (!name) throw new UsageError("t3 team rm requires a <name>");
     const force = ctx.flags.force === true;
-    // Read the bound threads first, so the ones the removal lets go of are unpinned after it.
+
     const bound = force ? ((await backend.show(name))?.threads.map((t) => t.thread_id) ?? []) : [];
     const res = await backend.remove(name, force);
     await unpinTeamThreads(bound, warnLine);
@@ -325,7 +325,7 @@ export async function runRole(ctx: TeamRunCtx, backend: TeamBackend, role: TeamR
       threadId = ended.thread_id;
       removed = true;
     } else {
-      // No open run: a row left from before role runs is dropped and its thread unpinned.
+
       threadId = team.threads.find((x) => x.role === role)?.thread_id ?? null;
       removed = await backend.dropRow(agentId);
       if (removed && threadId) await unpinTeamThreads([threadId], warnLine, seam);
@@ -346,7 +346,7 @@ export async function runRole(ctx: TeamRunCtx, backend: TeamBackend, role: TeamR
       throw new AppError(`no ob project for ${repoPath}, so there is no team to take; name one (\`ob t3 architect <team>\`) or register the project (\`ob project add <name> --kind <k> --team <team>\`)`);
     }
     if (!project.team_name) {
-      // A project always belongs to a team, so the command makes none: the project joins one first.
+
       throw new AppError(`project '${project.id}' is in no team; put it in one first: ob t3 team join <team> ${project.id}`);
     }
     team = await requireTeam(backend, project.team_name);

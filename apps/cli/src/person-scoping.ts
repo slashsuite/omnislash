@@ -28,7 +28,7 @@ function decode(token: unknown): unknown {
     try {
       const value: unknown = JSON.parse(Buffer.from(token, "base64url").toString());
       if (encode(value) === token) return value;
-    } catch { /* malformed token */ }
+    } catch {  }
   }
   throw new UsageError("Use the version from ob project scoping");
 }
@@ -50,7 +50,7 @@ export async function personScoping(s: Store, person: { personId: number }, body
     if (!view) throw new UsageError("Release not found");
     const { measure, plans, conditions, cost, overlap, pack, staffRules } = view;
     const roles = await measureAccess(s, directory, initiative + "/" + release, person.personId);
-    // Bind the intended signature at read time. Retrying a PM save must never sign as owner.
+
     const signAs = roles.owner && (!roles.pm || measure!.pm) ? "business_owner" : roles.pm ? "pm" : null;
     const access = await scopingAccess(s, directory, person.personId, target);
     const records = access.error ? undefined : await editableRecords(s, initiative, release);

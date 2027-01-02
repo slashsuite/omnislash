@@ -8,18 +8,18 @@ import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 
-// SQLITE-BACKED STORE, deliberately, and the only file in the connector port that is. `sendWhatsapp` and
-// `ingestJustSentMessage` take a Store like everything else -- what this file needs is a store that can
-// be created a dozen times in one file cheaply. The Postgres form (a database per test, chain applied,
-// dropped) hangs this file from its seventh test onward and the cause is not yet found; WhatsApp is
-// deprioritised, so it is recorded rather than chased. The MODULE is Postgres-only either way; this is
-// only where the test's rows live.
+
+
+
+
+
+
 import { sendWhatsapp } from "../src/whatsapp/send.ts";
 import { syncWhatsapp } from "../src/ingest/whatsapp.ts";
 import { eventsBetweenFor, parsePayload } from "../../../apps/cli/src/events.ts";
 
-// NO live bridge / NO network: the transport is injected. Each test points whatsapp_bridge_token_path
-// at a throwaway token file (or a nonexistent path, for the missing-token case).
+
+
 
 const TO = "27000000003@s.whatsapp.net";
 const TOKEN = "test-bridge-token-abc123";
@@ -151,9 +151,9 @@ describe("sendWhatsapp — confirmation gate + bridge POST (101)", () => {
           fetch: transport,
         }),
       ).rejects.toThrow(/no explicit confirmation|confirm === true/);
-      expect(calls).toHaveLength(0); // transport NEVER called — nothing left the machine
+      expect(calls).toHaveLength(0);
     }
-    // and no 'sent' event recorded for any of the refused attempts
+
     expect(await eventsBetweenFor(db, { source: "whatsapp", type: "sent" })).toHaveLength(0);
     handle.close();
   });
@@ -174,7 +174,7 @@ describe("sendWhatsapp — confirmation gate + bridge POST (101)", () => {
 
     expect(calls).toHaveLength(1);
     const call = calls[0]!;
-    expect(call.url).toBe("http://127.0.0.1:8080/api/send"); // localhost only
+    expect(call.url).toBe("http://127.0.0.1:8080/api/send");
 
     const headers = call.init!.headers as Record<string, string>;
     expect(headers.authorization).toBe(`Bearer ${TOKEN}`);
@@ -207,7 +207,7 @@ describe("sendWhatsapp — confirmation gate + bridge POST (101)", () => {
     const payload = parsePayload<{ chat_jid: string; body_preview: string; length: number }>(events[0]!);
     expect(events[0]!.actor).toBe(TO);
     expect(payload.chat_jid).toBe(TO);
-    expect(payload.body_preview).toHaveLength(80); // first 80 chars only
+    expect(payload.body_preview).toHaveLength(80);
     expect(payload.length).toBe(200);
     handle.close();
   });
@@ -223,8 +223,8 @@ describe("sendWhatsapp — confirmation gate + bridge POST (101)", () => {
       sendWhatsapp(db, { to: TO, body: "hi", confirm: true, fetch: transport }),
     ).rejects.toThrow(/no session/);
 
-    expect(calls).toHaveLength(1); // it did attempt the POST
-    expect(await eventsBetweenFor(db, { source: "whatsapp", type: "sent" })).toHaveLength(0); // but recorded nothing
+    expect(calls).toHaveLength(1);
+    expect(await eventsBetweenFor(db, { source: "whatsapp", type: "sent" })).toHaveLength(0);
     handle.close();
   });
 
@@ -254,7 +254,7 @@ describe("sendWhatsapp — confirmation gate + bridge POST (101)", () => {
       sendWhatsapp(db, { to: TO, body: "hi", confirm: true, fetch: mockTransport(calls) }),
     ).rejects.toThrow(/cannot read WhatsApp bridge token/);
 
-    expect(calls).toHaveLength(0); // token read fails before any POST
+    expect(calls).toHaveLength(0);
     expect(await eventsBetweenFor(db, { source: "whatsapp", type: "sent" })).toHaveLength(0);
     handle.close();
   });
@@ -278,18 +278,18 @@ describe("sendWhatsapp — persists the sent message at send time (#120)", () =>
       bridge,
     });
 
-    expect(res.id).toBe("BRIDGE_ID_1"); // the real bridge id, not a locally-minted one
+    expect(res.id).toBe("BRIDGE_ID_1");
     const rows = storedMessages(handle, TO);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.id).toBe("BRIDGE_ID_1");
     expect(rows[0]!.content).toBe("on my way");
-    expect(rows[0]!.is_from_me).toBe(1); // renders as outbound, like every other sent message
-    expect(rows[0]!.sender_jid).toBe("27000000011"); // straight off the bridge row, as sync does
-    expect(rows[0]!.chat_name).toBe("Alice"); // joined from the bridge's chats table, as sync does
-    expect(rows[0]!.ts).toBe(now.toISOString().replace(/\.\d{3}Z$/, ".000Z")); // bridge ts → ISO-8601
+    expect(rows[0]!.is_from_me).toBe(1);
+    expect(rows[0]!.sender_jid).toBe("27000000011");
+    expect(rows[0]!.chat_name).toBe("Alice");
+    expect(rows[0]!.ts).toBe(now.toISOString().replace(/\.\d{3}Z$/, ".000Z"));
 
-    // Searchability is asserted in whatsapp.test.ts against the real tsvector column; there is no shadow
-    // table to check here any more, and this store is SQLite (see the note at the top of the file).
+
+
 
     bridge.close();
     handle.close();
@@ -306,13 +306,13 @@ describe("sendWhatsapp — persists the sent message at send time (#120)", () =>
     await sendWhatsapp(db, { to: TO, body: "see you at six", confirm: true, fetch: mockTransport([]), bridge });
     expect(storedMessages(handle, TO)).toHaveLength(1);
 
-    // the 60s launchd sync re-reads the very same bridge row: a no-op, not a second bubble
+
     const synced = await syncWhatsapp(db, { bridge, backfill: true });
-    expect(synced.messages).toBe(1); // it did read the row
-    expect(synced.ingested).toBe(0); // and landed nothing new
+    expect(synced.messages).toBe(1);
+    expect(synced.ingested).toBe(0);
     expect(storedMessages(handle, TO)).toHaveLength(1);
 
-    // the DB-level guarantee behind that: (chat_jid, id) is unique
+
     expect(() =>
       handle
         .query(
@@ -330,8 +330,8 @@ describe("sendWhatsapp — persists the sent message at send time (#120)", () =>
     const db = sqliteStoreFor(handle);
     await withToken(db);
     const ts = bridgeTs(new Date());
-    // two identical outbound messages to the same chat inside the window: which one is "the" send is
-    // unknowable, and attributing the wrong id is worse than waiting for the sync
+
+
     const bridge = fixtureBridge([
       { id: "DUP_A", chat_jid: TO, sender: "27000000011", content: "ok", timestamp: ts, is_from_me: 1 },
       { id: "DUP_B", chat_jid: TO, sender: "27000000011", content: "ok", timestamp: ts, is_from_me: 1 },
@@ -339,9 +339,9 @@ describe("sendWhatsapp — persists the sent message at send time (#120)", () =>
 
     const res = await sendWhatsapp(db, { to: TO, body: "ok", confirm: true, fetch: mockTransport([]), bridge });
 
-    expect(res.ok).toBe(true); // the send itself SUCCEEDED — the pickup is best-effort
+    expect(res.ok).toBe(true);
     expect(res.id).toBeNull();
-    expect(storedMessages(handle, TO)).toHaveLength(0); // nothing stored; the sync backfills it as before
+    expect(storedMessages(handle, TO)).toHaveLength(0);
     bridge.close();
     handle.close();
   });
@@ -350,7 +350,7 @@ describe("sendWhatsapp — persists the sent message at send time (#120)", () =>
     const handle = freshDb();
     const db = sqliteStoreFor(handle);
     await withToken(db);
-    // the only matching content is 10 minutes old, so it is NOT the message we just sent
+
     const stale = new Date(Date.now() - 10 * 60 * 1000);
     const bridge = fixtureBridge([
       { id: "OLD_ID", chat_jid: TO, sender: "27000000011", content: "same words", timestamp: bridgeTs(stale), is_from_me: 1 },
@@ -368,7 +368,7 @@ describe("sendWhatsapp — persists the sent message at send time (#120)", () =>
     expect(storedMessages(handle, TO)).toHaveLength(0);
     bridge.close();
 
-    // and with NO readable bridge DB at all (withToken points whatsapp_db_path at a nonexistent file)
+
     const noBridge = await sendWhatsapp(db, {
       to: TO,
       body: "no bridge db here",
@@ -416,7 +416,7 @@ describe("sendWhatsapp — persists the sent message at send time (#120)", () =>
     await sendWhatsapp(db, { to: TO, body: "two events", confirm: true, fetch: mockTransport([]), bridge });
 
     const events = await eventsBetweenFor(db, { source: "whatsapp", type: "sent" });
-    expect(events).toHaveLength(2); // the send audit event + the ingest mirror (which carries the id)
+    expect(events).toHaveLength(2);
     const withId = events
       .map((e) => parsePayload<{ id?: string; chat_jid: string }>(e))
       .find((p) => p.id === "BRIDGE_ID_3");

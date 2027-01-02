@@ -1,10 +1,10 @@
-// ob 353: the HTTP transport, and the one place a bearer token is ever attached to a request.
-//
-// Every path, the prefix, the header name and the error envelope come from ob 352's shared contract, so
-// this file cannot drift from the server by so much as a spelling. The token goes in the Authorization
-// header and nowhere else -- not in the url, not in a query parameter, not in argv, and not in any message
-// this module produces. `redactToken` is the backstop for the last of those: a transport error from fetch
-// can carry the request back with it, so every error text goes through it before it reaches stderr.
+
+
+
+
+
+
+
 import { grantId, type staffAdmin } from "../staff-admin.ts";
 import type { CapabilityInput, capabilityWrites, listCapabilities, showCapability } from "../capabilities.ts";
 import { closeSync, openSync, renameSync, rmSync } from "node:fs";
@@ -522,15 +522,15 @@ export const path = {
 	leases: "/leases",
 	lease: (resource: string) => `/leases/${encodeURIComponent(resource)}`,
 	leasesSweep: "/leases/sweep",
-	// 357: no `:name` anywhere below. A secret's NAME travels in a POST body so it stays out of access
-	// logs, and there is nothing to percent-encode, which is the ob 352 malformed-escape class gone too.
+
+
 	secrets: "/secrets",
 	secretRead: "/secrets/read",
 	secretRemove: "/secrets/remove",
   creds: "/creds",
   credsCheck: "/creds/check",
   config: "/config",
-  // 1305: the hosted Google auth half. Server-side state mint; the client just prints the URL.
+
   googleAuthUrl: "/google/auth-url",
 	issues: "/issues",
 	issueLink: "/issues/link",
@@ -588,13 +588,13 @@ export const path = {
 	peopleSet: "/people/set",
 	peopleRm: "/people/rm",
 	whois: "/whois",
-	// OB-2271: persona tournaments.
+
 	tournaments: "/tournaments",
-	// OB-2276: CI on main and the GitHub hooks.
+
 	ciMain: "/ci/main",
 	ciMainNotify: "/ci/main/notify",
 	githubHooks: "/github/hooks",
-	// OB-2097: the overnight decision log.
+
 	overnightStart: "/overnight/start",
 	overnightDecide: "/overnight/decide",
 	overnightSummary: "/overnight/summary",
@@ -614,8 +614,8 @@ export const path = {
 	testUsersShow: "/test-users/show",
 	testUsersCheck: "/test-users/check",
 	sync: "/sync",
-	// 360: the spinoff queue. No `:id` anywhere -- a row id, a holder and a branch travel in POST bodies,
-	// for the same reason a secret's name does: a path is logged in places a body is not.
+
+
 	spinoffs: "/spinoffs",
 	spinoffServing: "/spinoffs/serving",
 	spinoffCheck: "/spinoffs/check",
@@ -709,7 +709,7 @@ export class ApiClient {
 		let res: ApiRawResponse;
 		try {
 			res = await this.retrying(() => {
-				// A fresh controller per attempt: an aborted one would cancel the retry before it was sent.
+
 				const abort = new AbortController();
 				return withDeadline(
 					`${method} ${route}`,
@@ -726,16 +726,16 @@ export class ApiClient {
 				);
 			}, method === "GET", base);
 		} catch (err) {
-			// A hang is not "could not reach": the host took the request and never answered (1616). Say which
-			// call and for how long, so the journal line is the diagnosis.
+
+
 			if (err instanceof CallTimeoutError) {
 				throw new ApiError(
 					scrub(`the ob API at ${base} did not answer ${err.call} within ${err.ms}ms (timed out, not unreachable)`),
 					0,
 				);
 			}
-			// "could not reach the host" and "it ran and failed" need opposite reactions, so they are never
-			// reported as the same thing -- the same rule the deleted ssh split had for a failed connection.
+
+
 			throw new ApiError(
 				[
 					`could not reach the ob API at ${base}: ${scrub((err as Error).message)}`,
@@ -748,7 +748,7 @@ export class ApiClient {
 		if (res.status < 200 || res.status >= 300) {
 			const error = this.serverError(res);
 			const code = typeof error?.code === "string" ? error.code : null;
-			// A scoped refusal names the reason. Only a bare 403 suggests a rejected token.
+
 			if (res.status === 401 || (res.status === 403 && !error?.message?.trim())) {
 				throw new ApiError(
 					[
@@ -777,8 +777,8 @@ export class ApiClient {
 
 	private authHeaders(): Record<string, string> {
 		const headers: Record<string, string> = { [OB_API_AUTH_HEADER]: `Bearer ${this.token}` };
-		// Cloudflare Access (ob 354) gates the tunnel in front of the API and needs its own pair. Absent
-		// on the LAN, where there is no Access to satisfy, so this is additive rather than a second mode.
+
+
 		const access = this.access === undefined ? resolveAccessCredentials() : this.access;
 		if (access) {
 			headers["CF-Access-Client-Id"] = access.id;
@@ -812,7 +812,7 @@ export class ApiClient {
 		let abort = new AbortController();
 		let res: Response;
 		try {
-			// OB-2160: a refused connection only. A reset mid-download is not retried here.
+
 			res = await this.retrying(() => {
 				abort = new AbortController();
 				const signal = abort.signal;
@@ -834,15 +834,15 @@ export class ApiClient {
 			const error = this.serverError(raw);
 			throw new ApiError(scrub(this.explain(raw, base, error)), res.status, { code: typeof error?.code === "string" ? error.code : null });
 		}
-		// Every file this returns is binary. A web page with a 200 is a sign-in page from something in front of the
-		// API, and saving it as a dump would report success for a file that is not one.
+
+
 		if ((res.headers.get("content-type") ?? "").includes("text/html")) {
 			await res.body?.cancel();
 			throw new ApiError(`the ob API at ${base} answered ${route} with a web page, not a file: is Cloudflare Access asking to sign in?`, res.status);
 		}
 		const part = `${dest}.part`;
 		try {
-			// The mode is set before any byte lands, so a dump is never readable by others part way through.
+
 			rmSync(part, { force: true });
 			closeSync(openSync(part, "wx", 0o600));
 			const bytes = await Bun.write(part, res);
@@ -851,7 +851,7 @@ export class ApiClient {
 		} catch (err) {
 			rmSync(part, { force: true });
 			const why = scrub((err as Error).message);
-			// A failed write on this disk names its system call; a body that broke off does not.
+
 			const cutOff = (err as NodeJS.ErrnoException).syscall === undefined ? why : null;
 			throw new ApiError(`the download from the ob API at ${base} did not finish: ${why}`, 0, { cutOff });
 		}
@@ -1024,7 +1024,7 @@ export class ApiClient {
 		return this.call("POST", path.secretRemove, body);
 	}
 
-	// A shared project's secrets. The project is the only path parameter; the NAME goes in the body.
+
 
 	/** NAMES, versions and who wrote them. The response type has no field a value could arrive in. */
 	projectSecrets(project: string): Promise<ProjectSecretsResponse> {
@@ -1061,7 +1061,7 @@ export class ApiClient {
 		return this.call("POST", path.credsCheck, body);
 	}
 
-	// --- the config table ---------------------------------------------------------------------------
+
 
 	config(key?: string): Promise<ConfigResponse> {
 		return this.call("GET", key ? `${path.config}?key=${encodeURIComponent(key)}` : path.config);
@@ -1071,7 +1071,7 @@ export class ApiClient {
     return this.call("POST", path.config, body);
   }
 
-  // --- the ob<->issue pairs (169) ---------------------------------------------------------------------
+
 
   issueLinks(): Promise<IssuesResponse> {
     return this.call("GET", path.issues);
@@ -1121,7 +1121,7 @@ export class ApiClient {
     return this.call("POST", path.focus, body);
   }
 
-  // --- the triage inbox (375) ------------------------------------------------------------------------
+
 
   triage(): Promise<TriageResponse> {
     return this.call("GET", path.triage);
@@ -1135,9 +1135,9 @@ export class ApiClient {
     return this.call("POST", path.triageReject(id), body);
   }
 
-  // --- ingested WhatsApp (366) -----------------------------------------------------------------------
-  //
-  // Ingested messages, then the rest of `ob whatsapp` (OB-1809). `sync` is a host job; `bridge` is never served.
+
+
+
 
   whatsappSearch(q: string, limit?: number): Promise<WhatsappSearchResponse> {
     return this.call("GET", `${path.whatsappSearch}${queryString({ q, limit })}`);
@@ -1164,10 +1164,10 @@ export class ApiClient {
     return this.call("GET", `${path.whatsappPrefs}/${list}`);
   }
 
-  // --- ingested Gmail + Calendar (415) ----------------------------------------------------------------
-  //
-  // Store reads plus sync ON THE HOST. `ob google auth` never reaches these (420: persist is POST /secrets);
-  // `ob google auth-url` (1305) is its own endpoint, above.
+
+
+
+
 
   gmailSearch(q: string, limit?: number, account?: string): Promise<GmailSearchResponse> {
     return this.call("GET", `${path.gmailSearch}${queryString({ q, limit, account })}`);
@@ -1236,10 +1236,10 @@ export class ApiClient {
     return this.call("POST", path.calSync, body);
   }
 
-	// --- the spinoff queue (360) ----------------------------------------------------------------------
-	//
-	// The DATA half of `ob spinoff`. Nothing below opens a tab, creates a worktree or probes a process
-	// table: those happen on this machine, in the client handler, between the claim and the stamp.
+
+
+
+
 
 	spinoffConfig(): Promise<SpinoffConfigResponse> {
 		return this.call("GET", path.spinoffConfig);
@@ -1346,7 +1346,7 @@ export class ApiClient {
 		return this.call("POST", path.spinoffCleanupGuard, body);
 	}
 
-	// --- 416: already-servable commands ----------------------------------------------------------------
+
 
 	projects(): Promise<ProjectsResponse> {
 		return this.call("GET", path.projects);
@@ -1368,7 +1368,7 @@ export class ApiClient {
 		return this.call("DELETE", `${path.projects}/${encodeURIComponent(name)}${queryString({ force: force ? "true" : undefined })}`);
 	}
 
-	// --- OB-2255: teams ---
+
 
 	teams(): Promise<TeamsResponse> {
 		return this.call("GET", path.teams);
@@ -1402,7 +1402,7 @@ export class ApiClient {
 		return this.call("DELETE", `${path.teams}/${encodeURIComponent(name)}${queryString({ force: force ? "true" : undefined })}`);
 	}
 
-	// --- role runs (`ob role`) ---
+
 
 	roleRuns(name: string, role?: string): Promise<RoleRunsResponse> {
 		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/runs${queryString({ role })}`);
@@ -1416,7 +1416,7 @@ export class ApiClient {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${id}`, { ...body, role_client: ROLE_CLIENT_LEVEL });
 	}
 
-	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
+
 
 	async dependencyReleases(name: string): Promise<DependencyReleaseResponse> {
 		const response = await this.call<DependencyReleaseResponse>("POST", `${path.teams}/${encodeURIComponent(name)}/tick/dependency-releases`, {});
@@ -1448,7 +1448,7 @@ export class ApiClient {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${runId}/note-shown`, {});
 	}
 
-	// --- a role's planned next steps (`ob role next`) ---
+
 
 	roleActivity(name: string): Promise<RoleActivityResponse> {
 		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/activity?role=architect`);
@@ -1470,7 +1470,7 @@ export class ApiClient {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/steps/${id}`, body);
 	}
 
-	// --- a team role's inbox (`ob send`, `ob inbox`) ---
+
 
 	roleMessageSend(name: string, body: RoleMessageRequest): Promise<RoleMessageResponse> {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/inbox`, body);
@@ -1679,7 +1679,7 @@ export class ApiClient {
 	whois(handle: string): Promise<WhoisResponse> {
 		return this.call("GET", `${path.whois}${queryString({ handle })}`);
 	}
-	// --- OB-2276: CI on main and the GitHub hooks ---
+
 	ciMain(query: { project?: string | undefined } = {}): Promise<CiMainResponse> {
 		return this.call("GET", `${path.ciMain}${queryString({ project: query.project })}`);
 	}
@@ -1689,7 +1689,7 @@ export class ApiClient {
 	githubHooks(apply: boolean): Promise<GithubHooksResponse> {
 		return apply ? this.call("POST", path.githubHooks, {}) : this.call("GET", path.githubHooks);
 	}
-	// --- OB-2271: persona tournaments ---
+
 	tournamentList(query: { repo?: string | undefined } = {}): Promise<TournamentListResponse> {
 		return this.call("GET", `${path.tournaments}${queryString({ repo: query.repo })}`);
 	}
@@ -1729,7 +1729,7 @@ export class ApiClient {
 	reviewMissAdd(body: ReviewMissAddRequest): Promise<ReviewMissAddResponse> {
 		return this.call("POST", path.reviewMisses, body);
 	}
-	// --- scheduled jobs (`ob schedule`, OS-310) ---
+
 
 	schedules(all: boolean): Promise<SchedulesResponse> {
 		return this.call("GET", `${path.schedules}${queryString({ all: all ? "true" : undefined })}`);

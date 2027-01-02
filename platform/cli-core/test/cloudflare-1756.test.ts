@@ -1,4 +1,4 @@
-// ob 1756: `ob cloudflare zones | dns list|add|rm`. A fake fetch stands in for Cloudflare: no live network.
+
 import { describe, expect, test } from "bun:test";
 import { qualify, runCloudflare, type CloudflareDeps } from "../../../apps/cli/src/cloudflare.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
@@ -235,10 +235,10 @@ describe("through the CLI (API client, stubbed transport + fetch)", () => {
   });
 });
 
-// --- ob 1643: `cloudflare tunnels` -----------------------------------------------------------------
-// The versions live on GET /accounts/<acct>/cfd_tunnel/<id>/connections (result[].version and
-// result[].conns[].client_version); the list's own `conns` is deliberately returned EMPTY by the fake,
-// so a regression that reads it sees no version at all.
+
+
+
+
 
 const ACCT = "acct-1643";
 
@@ -282,7 +282,7 @@ const tdeps = (f: { fetch: typeof fetch }, secrets: Record<string, string> = { "
 const tunnelsOut = (f: { fetch: typeof fetch }, flags: Record<string, unknown> = {}, mode: "human" | "json" = "human") =>
   capture(() => runCloudflare(["tunnels"], flags, mode, tdeps(f)));
 
-// The live fleet on 2026-10-26: ob-api one patch ahead of two tunnels that are FINE.
+
 const LIVE: FakeTunnel[] = [
   { id: "t1", name: "ob-api", clients: [{ version: "2026.10.4" }] },
   { id: "t2", name: "homeassistant", clients: [{ version: "2026.10.3" }] },
@@ -312,7 +312,7 @@ describe("tunnels (1643)", () => {
       err = e;
     }
     expect(out).toContain("ob-api-old\thealthy\t1 connector\t2026.8.2\tSTALE");
-    expect(out).toContain("ob-api\thealthy"); // fresh ones still listed
+    expect(out).toContain("ob-api\thealthy");
     expect(out).toContain("fix: upgrade that host's cloudflared");
     expect(String(err)).toContain("ob-api-old at 2026.8.2");
     expect(String(err)).not.toContain("homeassistant at");

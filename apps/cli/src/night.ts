@@ -1,11 +1,11 @@
-// The good-night lock (skills/ob-good-night). While it is on, ob refuses the commands that start or land work
-// (`close`, `deploy run`, `spinoff drain`, `spinoff queue <ref>`, `spinoff <ref>`) until its end time, on every
-// machine: the lock is a `night_lock` row in the store (served as `GET /night` to API clients), so a lock started
-// on the laptop holds a builder on a server too. `~/.cache/ob-good-night` is this machine's mirror of it for older
-// readers: `ob night start` writes it and `ob night end --urgent` deletes it, and nothing else touches it.
-//
-// Everything that reads or writes the row goes through this module, so the local command, the API handlers and the
-// guards cannot disagree about what "locked" means.
+
+
+
+
+
+
+
+
 import type { Database } from "bun:sqlite";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -94,8 +94,8 @@ export async function startNight(db: Db, input: { until: string; host: string; n
   return s.txn("night start", async (tx) => {
     const current = lockOf(await nightRow(tx), now);
     if (current && until <= Date.parse(current.until)) {
-      // The end goes out as ISO, not a wall time: this may run on the API host, and `runNight` prints it in the
-      // reader's own timezone, as `night status` does.
+
+
       throw new AppError(
         `good night already runs until ${current.until}; it can only move later. End it early with: ob night end --urgent "<why>"`,
       );
@@ -149,7 +149,7 @@ export function nextUntil(hhmm: string, now: Date = new Date()): string {
   const at = new Date(now.getTime());
   at.setHours(h, min, 0, 0);
   if (at.getTime() <= now.getTime()) {
-    // Move the date first and set the wall time again, so a DST change in between lands on the same wall time.
+
     at.setDate(at.getDate() + 1);
     at.setHours(h, min, 0, 0);
   }
@@ -291,7 +291,7 @@ function serverNightUntil(exec: Pick<RemoteExec, "capture">, host: string): stri
     if (body.locked === true && typeof body.until === "string") return body.until;
     if (body.locked === false) return null;
   } catch {
-    // an unreachable or older server: the replica or the file decides
+
   }
   return undefined;
 }

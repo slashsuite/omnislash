@@ -1,7 +1,7 @@
-// `ob role tick` ends idle role runs and quiet sentinel or muse runs at the context cap (200k),
-// after asking it for its successor note. `endCheck` is tested as a table on a fixed clock; `contextTokens` against a
-// temp sqlite file shaped like T3's state db; the end pass against a throwaway SQLite store and the fake T3 seam, with an
-// injected clock and sleep (the sleep is where the run "writes" its note).
+
+
+
+
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -57,7 +57,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-// --- endCheck ---------------------------------------------------------------------------------------------------
+
 
 const QUIET: EndCheckInput = {
   role: "sentinel",
@@ -100,7 +100,7 @@ describe("endCheck", () => {
   });
 });
 
-// --- contextTokens -----------------------------------------------------------------------------------------------
+
 
 describe("contextTokens", () => {
   const T3_TABLE = "create table orchestration_v2_projection_provider_turns (thread_id text, payload_json text)";
@@ -160,7 +160,7 @@ test("roleNoteRequestMessage names the reason and the note command", () => {
   expect(roleNoteRequestMessage("t", "sentinel", "context")).toContain("passed 200k tokens");
 });
 
-// --- the end pass ------------------------------------------------------------------------------------------------
+
 
 interface Harness {
   run(args: string[]): Promise<CliResult>;
@@ -417,7 +417,7 @@ describe("the end pass", () => {
     let sendsAtFirstSleep = null as number | null;
     const c = clock(async (elapsed) => {
       sendsAtFirstSleep ??= fake!.sends.length;
-      // The sentinel writes its note five minutes in; the architect never does.
+
       if (elapsed === 5 * MIN) await writeRoleNote(h.store, "t", "sentinel", "s\n");
     });
     const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(c));
@@ -443,8 +443,8 @@ describe("the end pass", () => {
   });
 });
 
-// --- a send that meets an end ------------------------------------------------------------------------------------
-// The first two are the model's two traces of the code before the hold (platform/state-machine/model/README.md).
+
+
 
 describe("a send that meets the tick's end", () => {
   const CONTEXT = { contextTokens: () => 200_000 };
@@ -464,7 +464,7 @@ describe("a send that meets the tick's end", () => {
       send: async (input) => {
         await before.send?.();
         await f.seam.send(input);
-        // The note request is taken by the turn the tick waits for; an inbox message stays queued.
+
         if (input.clientRequestId?.startsWith("ob-role-msg-")) f.queued.set(input.threadId, [...(f.queued.get(input.threadId) ?? []), { id: input.clientRequestId } as never]);
       },
       settle: async (id) => {
@@ -622,7 +622,7 @@ describe("a send that meets the tick's end", () => {
     expect((await recover())?.handoff.failure).toBeTruthy();
     expect(fake!.launches).toHaveLength(0);
     await startRoleRun(b, "t", "sentinel", s);
-    // The fake list omits dates, while a header read can still date this old, settled non-seat.
+
     const old = { ...fake!.threads[0]!, threadId: "old", title: "earlier run", settled: true };
     fake!.threads.push(old);
     const page = await list({ projectId: "proj-0" });
@@ -818,7 +818,7 @@ describe("a send that meets the tick's end", () => {
     expect(await allRuns(h.store)).toMatchObject([{ end_reason: "manual" }]);
   });
 
-  // --- the hold itself ---
+
 
   const KEY = "role-delivery:t:architect";
   /** Another process's hold, last beaten `agoMs` ago. */
@@ -975,7 +975,7 @@ describe("ob role tick runs the end pass", () => {
     const leasesBefore = await architectLeases();
     expect(leasesBefore.map((lease) => lease.resource).sort()).toEqual(["role:t:architect", "role:u:architect"]);
     const c = clock(async () => {
-      // If a tick requests a note, let it reach settlement.
+
       for (const { run } of [first, second]) await writeRoleNote(h.store, run.team, "architect", "saved");
     });
     const ctx = { mode: "quiet" as const, flags: {}, exit: 0 };
@@ -1008,7 +1008,7 @@ describe("ob role tick runs the end pass", () => {
     for (let i = 0; i < 3; i++) {
       await runRoleTick(ctx, storeTickBackend(h.store), () => t3Seam(), { now: c.now, sleep: c.sleep, contextTokens: () => 200_000 });
       expect(ctx.exit).toBe(0);
-      expect(fake!.launches).toHaveLength(1); // Only the explicit start on u.
+      expect(fake!.launches).toHaveLength(1);
       for (const team of ["t", "u"]) expect(await openRoleRuns(h.store, team)).toHaveLength(0);
     }
     expect(await allRuns(h.store)).toMatchObject([

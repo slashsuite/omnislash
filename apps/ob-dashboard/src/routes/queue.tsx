@@ -8,13 +8,13 @@ import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealt
 import type { QueueBand, QueueRow } from "../../../../platform/dashboard-kit/src/server/queue.ts";
 import { getItem, getQueue, setPriority, setQueueOrder, setTodayRank, transitionItem } from "../server/items.ts";
 
-// OS-25: the execution queue, next task on top. OS-185: it opens on a group (a team, `?team=`) with the group's
-// projects merged and each row naming its project, and narrows to one project with `?project=`: its open items in `ob next --project` order, under one
-// heading per priority band (each with its count, an empty one shown as a drop row). A drag inside a band changes
-// the order only; a drag into another band takes that band's priority and places the item there (setQueueOrder,
-// the core `ob order` runs), and a drop on an empty band puts it first with that priority. The row's priority
-// Select sets the priority alone. The ref opens the item in the shared drawer. An `ob order` or `ob edit` from the
-// CLI moves the live snapshot's itemsStamp, and the page re-reads.
+
+
+
+
+
+
+
 
 export const Route = createFileRoute("/queue")({
   validateSearch: (s: Record<string, unknown>): GroupSearch & { ticket?: string } => ({
@@ -90,9 +90,9 @@ function Queue() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // A push whose itemsStamp differs from the one this view was read at means an item changed somewhere (this
-  // page, the CLI, another tab): re-read. Seeded from the loader, so a change between the read and the socket's
-  // first push is not taken as the baseline.
+
+
+
   const seen = useRef(view.itemsStamp);
   useEffect(() => {
     seen.current = view.itemsStamp;
@@ -116,8 +116,8 @@ function Queue() {
 
   const bandOf = new Map(view.bands.map((b) => [b.name, b.priority]));
   const onReorder = (m: SortableMove) => {
-    // A queue's order is per project (setQueueOrder refuses a neighbour from another project), so the merged group
-    // view takes only a band change, as a priority change; ordering inside a band needs one project picked.
+
+
     if (view.project === null) {
       const from = view.bands.find((b) => b.items.some((i) => i.id === m.id))?.priority;
       const to = m.section === undefined ? undefined : bandOf.get(m.section);

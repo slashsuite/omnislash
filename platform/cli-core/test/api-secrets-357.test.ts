@@ -1,18 +1,18 @@
-// ob 357: `ob secret` and `ob creds` over the API.
-//
-// This is the one endpoint family where a SECRET VALUE crosses the wire, so the bar here is higher than
-// anywhere else in this API and it is written as NEGATIVE assertions. A test that a listing returns the
-// right names would pass just as happily if the listing also returned every value, which is the single
-// worst bug available on this path -- so what is asserted below is what must NOT be there:
-//
-//   - a listing carries no value, checked over the SERIALISED body rather than field by field;
-//   - no url the client ever builds carries a value OR a name;
-//   - an error that arrives carrying a value is redacted before it reaches stderr;
-//   - 401 covers every new endpoint, and answers before the store is touched.
-//
-// Every value below is synthetic and generated per-run. No real token appears in this file, and the
-// master key is an in-memory one: the real provider refuses under a test runner (`realKeychainBlocked`)
-// precisely so a suite can never contend for the developer's login Keychain.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -108,7 +108,7 @@ async function withApi(
   }
 }
 
-// --- the server ---------------------------------------------------------------------------------------
+
 
 describe("GET /secrets lists NAMES and never a value (357)", () => {
   test(
@@ -129,13 +129,13 @@ describe("GET /secrets lists NAMES and never a value (357)", () => {
           "ha",
           "linear",
         ]);
-        // Over the WHOLE serialised response, not field by field: a value smuggled in under any key, at
-        // any depth, in any future field, fails here. That is the assertion this endpoint exists for.
+
+
         for (const value of Object.values(values)) expect(res.text).not.toContain(value);
-        // Nor the ciphertext, iv or auth tag -- the encrypted form is still the secret, just in a coat.
+
         expect(res.text).not.toContain("ciphertext");
         expect(res.text).not.toContain("auth_tag");
-        // And the row has exactly the two fields the contract names, so nothing can drift in unnoticed.
+
         for (const row of res.body.secrets) expect(Object.keys(row).sort()).toEqual(["name", "updated_at"]);
       });
     },
@@ -152,14 +152,14 @@ describe("reading and writing one secret (357)", () => {
         const set = await call("/secrets", { body: { name: "linear", value } });
         expect(set.status).toBe(200);
         expect(set.body).toEqual({ name: "linear", set: true, updated_at: expect.any(String) });
-        // The write's own response carries no value: what comes back is the row, not the thing.
+
         expect(set.text).not.toContain(value);
 
         const read = await call("/secrets/read", { body: { name: "linear" } });
         expect(read.status).toBe(200);
         expect(read.body).toEqual({ name: "linear", value });
 
-        // Read back through the STORE as well, so this proves a real encrypted row rather than an echo.
+
         const rows = await listSecrets(store);
         expect(rows.map((r) => r.name)).toEqual(["linear"]);
       });
@@ -208,8 +208,8 @@ describe("reading and writing one secret (357)", () => {
           expect((res.body as ObApiErrorBody).error.code).toBe("invalid_request");
           expect((res.body as ObApiErrorBody).error.message).toContain("'value'");
         }
-        // A validation message that echoed the value back would put it in the client's stderr and in the
-        // server's own error rendering. Prove the rejected shape is described, never quoted.
+
+
         const withValue = await call("/secrets", { body: { name: "", value } });
         expect(withValue.status).toBe(400);
         expect(withValue.text).not.toContain(value);
@@ -254,15 +254,15 @@ describe("auth runs before anything else on the secret path (357, map D5)", () =
           const wrong = await call(path, { ...opts, token: OTHER_TOKEN });
           expect(missing.status).toBe(401);
           expect(wrong.status).toBe(401);
-          // Byte for byte the same: whether the token was absent or merely wrong is not the caller's
-          // business, and telling them apart tells a guesser their guess had the right shape.
+
+
           expect(missing.text).toBe(wrong.text);
-          // A 401 says nothing about the store, so it cannot leak the value it was reaching for.
+
           expect(missing.text).not.toContain(value);
           expect(missing.text).not.toContain("linear");
         }
-        // The store is untouched by all of that: the refused `set` did not write, the refused `remove`
-        // did not delete. Auth ran before the path was parsed, which is the point of the ordering.
+
+
         const rows = await listSecrets(store);
         expect(rows.map((r) => r.name)).toEqual(["linear"]);
       });
@@ -347,35 +347,35 @@ describe("GET /creds and POST /creds/check (357)", () => {
   );
 });
 
-// --- the served surface -------------------------------------------------------------------------------
+
 
 describe("the shape of the surface itself (357)", () => {
   test("NO secret or creds route has a `:param` segment: a name never appears in a url", () => {
-    // The GET-vs-POST decision, made mechanical. `GET /secrets/:name` would put the inventory of which
-    // tokens exist into Cloudflare's access logs, the tunnel's logs and every proxy between -- none of
-    // which this repo controls, and all of which outlive the request. This test is what keeps it out.
+
+
+
     const guarded = OB_API_ROUTES.filter((r) => r.path.startsWith("/secrets") || r.path.startsWith("/creds"));
     expect(guarded.length).toBeGreaterThan(0);
     for (const route of guarded) expect(route.path).not.toContain(":");
-    // And every route that NAMES one is a POST, so the name is in a body.
+
     for (const route of guarded) {
-      if (route.path === "/secrets" && route.method === "GET") continue; // the listing names nothing
+      if (route.path === "/secrets" && route.method === "GET") continue;
       if (route.path === "/creds" && route.method === "GET") continue;
       expect(route.method).toBe("POST");
     }
   });
 
   test("every project secret route has `:p` as its only parameter, and names a secret only in a POST body", () => {
-    // The same rule for a shared project's secrets: the project is in the path, the secret's name never is.
+
     const projectSecrets = OB_API_ROUTES.filter((r) => r.path.startsWith("/projects/:p/secrets"));
     expect(projectSecrets.length).toBeGreaterThan(0);
     for (const route of projectSecrets) {
       const params = route.path.split("/").filter((s) => s.startsWith(":"));
       expect(params, `${route.method} ${route.path}`).toEqual([":p"]);
-      if (route.path === "/projects/:p/secrets" && route.method === "GET") continue; // the listing names nothing
+      if (route.path === "/projects/:p/secrets" && route.method === "GET") continue;
       expect(route.method, `${route.method} ${route.path}`).toBe("POST");
     }
-    // A secrets route spelled with another parameter name would slip past the filter above, so none may exist.
+
     expect(OB_API_ROUTES.filter((r) => /^\/projects\/:[^/]+\/secrets/.test(r.path) && !r.path.startsWith("/projects/:p/secrets"))).toEqual([]);
   });
 
@@ -385,10 +385,10 @@ describe("the shape of the surface itself (357)", () => {
   });
 });
 
-// --- the client -----------------------------------------------------------------------------------
-//
-// Stubbed transport: no network, no token file, no database. What matters here is what the client PUTS on
-// the wire and what it prints when things go wrong.
+
+
+
+
 
 const BASE = "https://ob.example.test";
 const CLIENT_TOKEN = "test-token-do-not-log";
@@ -454,7 +454,7 @@ describe("`ob secret` over the API (357)", () => {
     const s = stub({ "POST /secrets/read": { name: "linear", value } });
     const r = await runCliRaw(["secret", "get", "linear"], api(s));
     expect(r.code).toBe(0);
-    // Verbatim and newline-terminated: `$(ob secret get linear)` must be the same string it is locally.
+
     expect(r.raw).toBe(`${value}\n`);
     const call = s.calls[0]!;
     expect(call.url).toBe(`${BASE}${OB_API_PREFIX}/secrets/read`);
@@ -467,7 +467,7 @@ describe("`ob secret` over the API (357)", () => {
   test("`ob secret set` sends the value in the BODY only, and prints no part of it", async () => {
     const value = fakeValue("client-set");
     const s = stub({ "POST /secrets": { name: "ha", set: true, updated_at: "2026-08-19T00:00:00.000Z" } });
-    // stdin is the only way in: the value must never be in argv, where a shell history would keep it.
+
     const original = Bun.stdin.text;
     (Bun.stdin as unknown as { text: () => Promise<string> }).text = async () => `${value}\n`;
     try {
@@ -512,10 +512,10 @@ describe("`ob secret` over the API (357)", () => {
     expect(r.code).toBe(2);
     expect(r.err).toContain("'ob secret import' is not available through the ob API");
     expect(r.err).toContain("the SERVER's files");
-    // OB-1809: it says which files, so the refusal can be judged rather than taken on trust.
+
     expect(r.err).toContain("~/.google_token");
     expect(r.err).toContain("~/.ha_token");
-    // A command that ran, exited 0 and imported the wrong machine's tokens is the failure being avoided.
+
     expect(s.calls).toEqual([]);
   });
 
@@ -530,8 +530,8 @@ describe("`ob secret` over the API (357)", () => {
 describe("a value never reaches stderr, however it comes back (357)", () => {
   test("a TRANSPORT error whose message carries the value is redacted before it is printed", async () => {
     const value = fakeValue("transport-error");
-    // fetch failures can carry the request back with them, and `secret set` puts the value in that
-    // request. This is the leak that would otherwise print a live token into a terminal and a log.
+
+
     const s = stub({}, (req) => {
       throw new Error(`socket hang up while sending ${req.body}`);
     });
@@ -553,8 +553,8 @@ describe("a value never reaches stderr, however it comes back (357)", () => {
     const calls: ApiRequest[] = [];
     const transport: ApiTransport = async (req) => {
       calls.push(req);
-      // A proxy or a framework error page that quotes what it was given. It is not this API's shape, so
-      // the client falls through to the raw-snippet branch -- which is the branch that must be scrubbed.
+
+
       return { status: 500, body: `upstream rejected the payload ${req.body}` };
     };
     const original = Bun.stdin.text;
@@ -573,7 +573,7 @@ describe("a value never reaches stderr, however it comes back (357)", () => {
     const a = fakeValue("a");
     const b = fakeValue("b");
     expect(redactSecrets(`${a} and ${a} and ${b}`, [a, b])).toBe("<redacted> and <redacted> and <redacted>");
-    // An empty string would otherwise match between every character and destroy the message entirely.
+
     expect(redactSecrets("nothing to hide", [""])).toBe("nothing to hide");
   });
 });
@@ -611,7 +611,7 @@ describe("`ob creds` over the API (357)", () => {
     expect(r.out).toContain("linear");
     expect(JSON.parse(all.calls[0]!.body!)).toEqual({ all: true });
 
-    // 1655: a FAILED verdict exits 1, the same contract as the local command.
+
     const one = stub({ "POST /creds/check": { checks: [{ name: "ha", checked_at: "t", ok: false, detail: "no" }] } });
     const r2 = await runCliRaw(["creds", "check", "ha"], api(one));
     expect(r2.code).toBe(1);

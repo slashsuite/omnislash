@@ -1,7 +1,7 @@
-// A shared project's secrets over the API. A token reaches them with the `env` family plus the project:
-// inside its grant it sets, reads, rotates and removes; outside, the project is the unknown-project 404; without
-// `env`, 403. Every read and change is an audit event naming who did it and never the value. Real Postgres, an
-// in-memory master key and an injected clock, so the 24-hour window of a retired version is crossed without sleeping.
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { eventsBetweenFor, parsePayload } from "../../../apps/cli/src/events.ts";
@@ -80,7 +80,7 @@ async function scenario(teamServer: boolean): Promise<void> {
       expect(forbidden.status, forbidden.text).toBe(403);
       expect((await call(secrets("alpha"), { token: noEnv.bearer })).status).toBe(403);
 
-      // bob's refused rotate changed nothing, and only alice's one read was recorded.
+
       expect(ok(await post(call, alice.bearer, `${secrets("alpha")}/read`, { name: "STRIPE_KEY" }), "alice re-reads").value).toBe(VALUE);
       const reads = await eventsBetweenFor(store, { type: "project_secret.read" });
       expect(reads.map((e) => e.actor)).toEqual(["alice", "alice"]);
@@ -97,7 +97,7 @@ async function scenario(teamServer: boolean): Promise<void> {
         expect(personal.status).toBe(404);
         expect(personal.body.error.message).toBe("personal route, not served on a team server");
       }
-      // The personal store never sees a project secret.
+
       if (!teamServer) expect(ok(await call("/secrets", { token: ADMIN_TOKEN }), "admin GET /secrets").secrets).toEqual([]);
     },
     deps,
@@ -157,7 +157,7 @@ describe("project secrets", () => {
           expect(gone.status, gone.text).toBe(404);
           expect(ok(await post(call, alice.bearer, `${secrets("alpha")}/read`, { name: "STRIPE_KEY" }), "still current").value).toBe(NEXT_VALUE);
 
-          // The next rotate prunes the version retired over 24 hours ago, and keeps the one it just retired.
+
           ok(await post(call, alice.bearer, `${secrets("alpha")}/rotate`, { name: "STRIPE_KEY", value: "third" }), "rotate again");
           const t = store.t.projectSecret;
           const versions = ((await store.q.select({ version: t.version }).from(t)) as Array<{ version: number }>).map((r) => r.version).sort((a, b) => a - b);
@@ -200,7 +200,7 @@ describe("project secrets", () => {
           const removes = await eventsBetweenFor(store, { type: "project_secret.remove" });
           expect(removes.map((e) => [e.actor, parsePayload(e)])).toEqual([["alice", { project: "alpha", name: "K", version: null, reader: "alice" }]]);
 
-          // A version that is not a positive integer is a 400 naming the field.
+
           const badVersion = await post(call, alice.bearer, `${secrets("alpha")}/read`, { name: "K", version: "1" });
           expect(badVersion.status).toBe(400);
         },

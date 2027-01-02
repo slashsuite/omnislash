@@ -1,16 +1,16 @@
-// `ob role tick [--team <t>[,<t>...]]` (OS-67): one pass of the 15 minute client job. For each team whose checkout is on
-// this machine it writes the store's findings into the architect's inbox (see ../role-tick.ts), then delivers the
-// architect's unread messages with `deliverToRole`. No unread messages after the writes is one line and no T3 call.
-// Then it ends idle role runs and quiet sentinel or muse runs at the context cap, each leaving a note.
-// OS-213: a building builder whose thread is past the same cap is one architect message asking for its relaunch.
-// OS-48: before delivering, it test-merges the team's running branches here; each conflicting pair goes to the sentinel.
-// OS-259: the pair's loser is paused, and told to go on once its winner has landed.
-// OS-311: first of all it claims the due scheduled jobs (`ob schedule`): a role job's prompt lands in the team role's
-// inbox and is delivered by the same pass (architect, sentinel or muse). A command job claimed for this host runs here
-// after every team's delivery, so a slow one never holds a delivery up: `sh -c`, all of them at once, each outcome
-// recorded back on its run. A failing job never stops the rest of the tick.
-//
-// One procedure serves the store and the API client: each passes a `TickBackend` for the data. T3 is the caller's.
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { homedir, hostname } from "node:os";
 import type { ClaimedCommand, ScheduleTickResult } from "../scheduled-jobs.ts";
 import { runClaimedCommand, type CommandOutcome } from "../schedule-run.ts";
@@ -152,7 +152,7 @@ function teamCheckout(team: Pick<TeamView, "members">, checkouts: Record<string,
       const resolved = resolveRepoWith(checkouts, id, home);
       return worktreeRepoOf(resolved) ?? resolved;
     } catch {
-      // not on this machine: try the next member
+
     }
   }
   return null;
@@ -187,7 +187,7 @@ async function tickConflicts(backend: TickBackend, result: TickTeamResult, sourc
   const open = openYields(sentinel);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const warnOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-  // A winner is gone once its row stopped running, or its branch landed on origin/main or left origin (deleted on merge).
+
   const stillRunning = (id: number): boolean => {
     const r = byId.get(id);
     return !!r && IN_FLIGHT.has(r.status) && !check.landed.some((l) => l.row === id) && !check.unpushed.some((u) => u.row === id);
@@ -202,11 +202,11 @@ async function tickConflicts(backend: TickBackend, result: TickTeamResult, sourc
     let told = false;
     if (thread) {
       try {
-        // The request id names the thread: T3 dedups ids across every thread, and row ids restart in each store (OS-212).
+
         await (await seam()).send({ threadId: thread, message: resumeMessage(row.ticket_ref, refs), mode: "queue", clientRequestId: `ob-resume-${thread}-${loser}-${[...winners].sort((x, y) => x - y).join("-")}-${pause}` });
         told = true;
       } catch (e) {
-        // The notice says to resume it by hand, so a thread that never takes the message is not retried forever.
+
         result.conflict_warnings.push(`conflicts: resume of ${row.ticket_ref} failed: ${warnOf(e)}`);
       }
     }
@@ -215,9 +215,9 @@ async function tickConflicts(backend: TickBackend, result: TickTeamResult, sourc
     if (created) result.resumed.push({ id: message.id, line: `resume: ${row.ticket_ref} after ${refs.join(", ")}` });
   }
   for (const c of check.conflicts) {
-    // OS-263: a pair still being handled, or unchanged since it was posted, is not posted again.
+
     if (pairHandled(c, sentinel, open)) continue;
-    // A priority that cannot be read decides nothing: the pair waits for the next tick rather than rank it as none.
+
     let pa: number | null, pb: number | null;
     try {
       [pa, pb] = await Promise.all([source.priority(c.a), source.priority(c.b)]);
@@ -232,12 +232,12 @@ async function tickConflicts(backend: TickBackend, result: TickTeamResult, sourc
     else if (loser.thread) {
       try {
         const s = await seam();
-        // Stop the turn it is in, best effort: an idle thread has nothing to stop. The message is what pauses it.
+
         await s.interrupt(loser.thread).catch(() => {});
         await s.send({ threadId: loser.thread, message: yieldMessage(c, winner, loser, pw, pl), mode: "queue", clientRequestId: `ob-yield-${loser.thread}-${loser.row}-${winner.row}-${pairHeads(c).replace(":", "-")}` });
         pause = "paused";
       } catch (e) {
-        // The pair is still posted, saying the pause did not reach the thread, so someone is told to pause it by hand.
+
         result.conflict_warnings.push(`conflicts: pause of ${loser.ref} failed: ${warnOf(e)}`);
         pause = "unreached";
       }
@@ -254,7 +254,7 @@ async function tickConflicts(backend: TickBackend, result: TickTeamResult, sourc
     if (!created) continue;
     open.set(loser.row, [...(open.get(loser.row) ?? []), winner.row]);
     result.conflicts.push({ id: message.id, line: `${renderConflict(c)}; ${loser.ref} gives way to ${winner.ref}` });
-    // The message is the record; a note that cannot be written (no such item) is a warning, never a lost second note.
+
     for (const side of ["a", "b"] as const) {
       try {
         await source.note(c[side], conflictNote(c, side, loser));
@@ -288,7 +288,7 @@ async function tickSteps(backend: TickBackend, team: string, seam: () => Promise
   for (const role of STEP_ROLES) {
     const steps = open.filter((s) => s.role === role);
     if (steps.length === 0) continue;
-    // One role's failure (T3 out of reach, a role no longer bound) is a warning, so the team's findings still go out.
+
     try {
       if (role === TICK_ROLE && await pendingHandoff(backend.role, team)) continue;
       const wake = await stepWake(backend, team, role, steps, seam, now, host, local);
@@ -317,7 +317,7 @@ async function stepWake(
     if (runPlace(run, host, local) === "elsewhere" || !run.thread_id) return null;
     const s = await seam();
     const read = await readThread(s, run.thread_id);
-    // A thread T3 no longer knows, or one already settled, is the end pass's to record; the next tick starts a run.
+
     if (!read || read.thread.settled || read.thread.archived) return null;
     if (busyReason(read.thread, await queuedCount(s, run.thread_id)) !== null) return null;
     const last = Date.parse(newestCompletedAt(read.recentRuns ?? []) ?? run.started_at);
@@ -334,7 +334,7 @@ async function stepWake(
     body: stepWakeMessage(team, role, due),
     clientKey: stepWakeKey(team, role, due, run?.id ?? null),
   });
-  // A message stored and read before is not a new wake: the delivery below has nothing to carry.
+
   if (!created && message.read_at !== null) return null;
   return { role, message_id: message.id, step_ids: due.map((st) => st.id), run_id: run?.id ?? null };
 }
@@ -366,8 +366,8 @@ async function tickTeam(
   now: () => number = Date.now,
 ): Promise<void> {
   const team = result.team;
-  // The team's spinoff rows, read once for the context check and the conflict check. Both are best-effort: a
-  // failure warns and never keeps the architect's other findings from being delivered.
+
+
   let source: ConflictSource | null = null;
   let rows: OverlapRow[] = [];
   try {
@@ -377,14 +377,14 @@ async function tickTeam(
     source = null;
     result.conflict_warnings.push(`conflicts: ${e instanceof Error ? e.message : String(e)}`);
   }
-  // OS-213: builder threads past the context cap, read from this machine's T3.
+
   let contextFindings: TickFinding[] = [];
   try {
     contextFindings = builderContextFindings(rows, readContext, ROLE_CONTEXT_END_TOKENS);
   } catch (e) {
     result.conflict_warnings.push(`builder context: ${e instanceof Error ? e.message : String(e)}`);
   }
-  // OS-259: a builder paused for a conflict is quiet by design, so it is not reported stale while it waits.
+
   let paused = new Set<string>();
   try {
     if (source) {
@@ -419,27 +419,27 @@ async function tickTeam(
     });
     if (created) result.written.push({ id: message.id, kind: f.kind, ref: f.ref });
   }
-  // The conflict check is best-effort: whatever fails in it (git, the rows, the inbox) warns and never keeps the
-  // architect's findings from being delivered. Under the night lock it writes, pauses and resumes nothing (OS-259).
+
+
   try {
     if (source && !nightUntil) await tickConflicts(backend, result, source, rows, seam);
   } catch (e) {
     result.conflict_warnings.push(`conflicts: ${e instanceof Error ? e.message : String(e)}`);
   }
-  // A planned next step is written before the unread count, so its message counts and is delivered below.
+
   if (!nightUntil) result.steps = await tickSteps(backend, team, seam, now, result.conflict_warnings);
   result.unread = (await backend.inbox.list(team, TICK_ROLE, false)).length;
   result.sentinel_unread = (await backend.inbox.list(team, CONFLICT_ROLE, false)).length;
   result.muse_unread = (await backend.inbox.list(team, MUSE_ROLE, false)).length;
   result.night_lock_until = nightUntil;
   if (result.unread + result.sentinel_unread + result.muse_unread === 0 || result.night_lock_until) return;
-  // With no team home, a run opens in the team's checkout, not the job's cwd (a timer runs from $HOME).
+
   const role: RoleBackend = { ...backend.role, team: { ...backend.role.team, cwdRepo: async () => checkout } };
   if (result.unread > 0 && !await pendingHandoff(role, team)) result.delivery = await deliverToRole(role, backend.inbox, seam, team, TICK_ROLE);
-  // OS-48: the sentinel's unread messages (a conflict, a held handoff) are delivered as the architect's are; this
-  // starts a sentinel when the team has none (OS-181).
+
+
   if (result.sentinel_unread > 0) result.sentinel_delivery = await deliverToRole(role, backend.inbox, seam, team, CONFLICT_ROLE);
-  // OS-311: a muse receives only what was sent to it (a scheduled prompt); it is delivered to its bound thread.
+
   if (result.muse_unread > 0) result.muse_delivery = await deliverToRole(role, backend.inbox, seam, team, MUSE_ROLE);
   await markStepsSent(backend, result);
 }
@@ -470,7 +470,7 @@ async function claimSchedules(schedules: ScheduleBackend, deps: ScheduleDeps = {
   summary.skipped = claim.skipped;
   summary.deferred = claim.deferred;
   summary.failed = claim.failed;
-  summary.reaped = claim.reaped ?? []; // a server from before the reaper sends none
+  summary.reaped = claim.reaped ?? [];
   return { summary, claimed: claim.commands };
 }
 
@@ -555,22 +555,22 @@ export async function runRoleTick(
   scheduleDeps: ScheduleDeps = {},
 ): Promise<void> {
   const named = teamNames(ctx.flags.team);
-  // The good-night lock, read once for the whole tick: the schedules, every team's delivery and the end pass.
+
   const nightUntil = await tickNightUntil(backend.night, warn);
-  // The scheduled jobs are claimed first, so a role job fired now is delivered by this same pass; the command
-  // jobs claimed for this host run after the teams, so a slow one never holds up a delivery.
+
+
   const scheduleOpts = { ...scheduleDeps, nightLocked: nightUntil !== null };
   const claim = backend.schedules ? await claimSchedules(backend.schedules, scheduleOpts) : null;
   if (claim) {
     if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderSchedules(claim.summary)) print(line);
     if (claim.summary.error) {
       warn(`role tick schedule: ${claim.summary.error}`);
-      ctx.exit = 1; // a claim that failed is the tick failing; the teams still run
+      ctx.exit = 1;
     }
   }
   const results: TickTeamResult[] = [];
   let schedules: ScheduleTickSummary | null = null;
-  // The commands claimed above run even when the team pass throws: a claimed run left behind is lost until the reaper.
+
   try {
     const views = await backend.teams();
     const checkouts = await backend.checkouts();
@@ -606,7 +606,7 @@ export async function runRoleTick(
         } catch (err) {
           r.error = [r.error, oneLine(err)].filter(Boolean).join("; ");
         }
-        // The end pass runs on every tick, whatever delivery did; the night lock is when ending runs matters most.
+
         try {
           const d = r.delivery;
           const justDelivered = new Set([d, r.sentinel_delivery, r.muse_delivery].flatMap((x) => (x && (x.kind === "queued" || x.kind === "started") ? [x.run.id] : [])));
@@ -618,7 +618,7 @@ export async function runRoleTick(
       }
       results.push(r);
       if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderTeam(r)) print(line);
-      for (const w of r.conflict_warnings) warn(`role tick ${name}: ${w}`); // a git failure warns; it never fails the tick
+      for (const w of r.conflict_warnings) warn(`role tick ${name}: ${w}`);
       if (r.error) {
         warn(`role tick ${name}: ${r.error}`);
         ctx.exit = 1;
@@ -637,9 +637,9 @@ export async function runRoleTick(
   if (schedules) {
     if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderCommands(schedules)) print(line);
     for (const c of schedules.commands) if (c.finish_error) warn(`role tick schedule: ${c.name} ran but its run ${c.run_id} was not recorded: ${c.finish_error}`);
-    // A record that failed is the tick failing; a command's own exit is its run's.
+
     if (schedules.commands.some((c) => c.finish_error)) ctx.exit = 1;
   }
-  // OS-311: the JSON is the teams and the schedule pass ({teams, schedules}); schedules is null with no schedule backend.
+
   if (ctx.mode === "json") print(JSON.stringify({ teams: results, schedules }, null, 2));
 }

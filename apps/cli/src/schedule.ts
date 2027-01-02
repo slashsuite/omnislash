@@ -1,9 +1,9 @@
-// OS-310: the schedule half of a scheduled job. `computeNextRunAt` reads a job's schedule kind and expression and
-// gives the next time it is due after a moment, or refuses the expression. Pure: no clock, no store.
-//
-// - `once`: an ISO timestamp with a date and a time; the job is due at that instant.
-// - `interval`: a whole number and a unit (`90s`, `15m`, `1h`, `6h`, `1d`), at least 60 seconds; due that long after `from`.
-// - `cron`: the standard five fields (minute hour day-of-month month day-of-week), read in UTC.
+
+
+
+
+
+
 import { AppError } from "./errors.ts";
 
 const SCHEDULE_KINDS = ["once", "interval", "cron"] as const;

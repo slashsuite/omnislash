@@ -1,6 +1,6 @@
-// `ob role start|status|end`: one run per team role, on a fake T3 seam that records every launch, pin and settle.
-// Every case runs twice: locally against a throwaway SQLite store through `runCli`, and over the API, where the CLI's
-// own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database).
+
+
+
 import { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { eq } from "drizzle-orm";
@@ -374,12 +374,12 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const both = await h.runTwo(["role", "start", "t", "architect"], ["role", "start", "t", "architect"]);
       expect(f.launches).toHaveLength(1);
       expect(both.codes).toContain(0);
-      // One run is open. Its id is not always 1: the start that lost the insert race can use up an id first.
+
       const open = await openRoleRuns(h.store, "t", "architect");
       expect(open).toHaveLength(1);
       const id = open[0]!.id;
       expect(both.out).toContain(`run ${id} opened, thread t3-1`);
-      // The other start either read the run after its thread was recorded (reused) or while it was launching (refused).
+
       const reported = both.out.includes(`run ${id} is open, thread t3-1`) || both.err.includes(`run ${id} for t architect has no thread yet`);
       expect(reported).toBe(true);
     },
@@ -476,7 +476,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(launch.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-opus-5-5" });
       expect("options" in launch.modelSelection).toBe(false);
       expect(launch.workspaceStrategy).toEqual({ type: "root" });
-      // OS-55: the role's skill, a blank line, then the start brief.
+
       expect(launch.message!.startsWith("/ob-sentinel\n\n# Brief for t sentinel\n")).toBe(true);
       expect(launch.message).toContain("## Note from the last run");
       expect(f.pinned).toEqual(["t3-1"]);
@@ -552,7 +552,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const f = t3();
       expect((await h.run(["role", "start", "t", "muse"])).code).toBe(0);
       await setMachine(h.store, 1, "other-laptop");
-      // This machine's T3 does not know the other machine's thread.
+
       f.threads.splice(0);
       const refusal = `run 1 was opened on other-laptop (T3 ${t3BaseUrl()}); this machine is ${hostname()}`;
       for (const args of [["role", "start", "t", "muse"], ["role", "status", "t", "muse"], ["role", "end", "t", "muse"]]) {
@@ -601,7 +601,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const f = t3();
       expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
       await setMachine(h.store, 1, null);
-      // This T3 knows only another live thread, not the run's own.
+
       f.threads.splice(0, 1, { ...f.threads[0]!, threadId: "t3-9" });
       const res = await h.run(["t3", "architect", "t", "--thread", "t3-9"]);
       expect(res.code).toBe(1);

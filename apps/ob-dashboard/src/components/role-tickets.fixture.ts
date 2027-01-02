@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { RoleTicket } from "../lib/role-machine.ts";
 
-// OS-308: the tickets the role machine's stories put on it, shared by the graph (RoleMachine.stories.tsx) and the
-// swimlanes (RoleSwimlanes.stories.tsx), so both draw the same world.
+
+
 
 export const busy: RoleTicket[] = [
   { ref: "OS-187", title: "RoleMachine diagram component", state: "building" },

@@ -18,12 +18,12 @@ import { certStatusReport, cmdCert, installMaterial, installPair } from "../../.
 import { backupTlsKeyPaths } from "../../../apps/cli/src/commands/db.ts";
 import { cmdWeb, type WebDeps } from "../../../apps/cli/src/commands/web.ts";
 
-// -----------------------------------------------------------------------------
-// OB-1933: one TLS path resolver, `ob cert status` that fails on a broken pair, the `ob web` expiry
-// warning and child exit code, and the key-first pair install. No network, no lego, no port bound:
-// real throwaway pairs come from openssl in a temp dir (skipped where openssl is absent), and `ob web`
-// runs against a fake spawn, so no port is bound.
-// -----------------------------------------------------------------------------
+
+
+
+
+
+
 
 const dirs: string[] = [];
 function tmpDir(): string {
@@ -91,7 +91,7 @@ describe("item 1: one resolver", () => {
       served: { certPath: "/f/c.pem", keyPath: "/f/k.pem" },
       servedSource: "flag",
     });
-    // webTlsPathsFor stays the served answer.
+
     expect(await webTlsPathsFor(store, {}, env)).toEqual({ certPath: "/env/c.pem", keyPath: "/env/k.pem" });
   });
 
@@ -105,7 +105,7 @@ describe("item 1: one resolver", () => {
     await setConfig(db, "tls_dir", "");
     const r = await tlsPathsFor(store, {}, {});
     expect(r.installed).toEqual({ certPath: "/etc/omnislash/tls/fullchain.pem", keyPath: "/etc/omnislash/tls/privkey.pem" });
-    // A laptop sees tls_domain too, but serves nothing: installed never becomes served.
+
     expect(r.served).toBeNull();
   });
 
@@ -116,7 +116,7 @@ describe("item 1: one resolver", () => {
     await setConfig(db, "web_tls_cert", "/rows/c.pem");
     await setConfig(db, "web_tls_key", "/rows/k.pem");
     expect(await backupTlsKeyPaths(store)).toEqual(["/rows/k.pem", "/etc/omnislash/tls/privkey.pem"]);
-    // Half a served pair: the backup does not fail, and still excludes the key half that was set.
+
     await setConfig(db, "web_tls_cert", "");
     expect(await backupTlsKeyPaths(store)).toEqual(["/rows/k.pem", "/etc/omnislash/tls/privkey.pem"]);
   });
@@ -248,11 +248,11 @@ describe.skipIf(!openssl)("item 4: crash-safe pair install", () => {
     const fresh = realPair(tmpDir(), 30);
     const dest = installedCertPaths(tmpDir());
     installPair(dest, readFileSync(oldPair.certPath, "utf8"), readFileSync(oldPair.keyPath, "utf8"));
-    // The crash: the key rename landed, the cert rename did not.
+
     installMaterial(dest.keyPath, readFileSync(fresh.keyPath, "utf8"), 0o600);
     expect(() => loadWebTls(dest)).toThrow(/does not belong to the certificate/);
     expect(() => loadWebTls(dest)).toThrow(/ob cert renew/);
-    // The next renew run: the key is unchanged, the cert differs and is rewritten.
+
     expect(installPair(dest, readFileSync(fresh.certPath, "utf8"), readFileSync(fresh.keyPath, "utf8"))).toEqual({
       keyChanged: false,
       certChanged: true,
@@ -272,7 +272,7 @@ describe("items 3 and 5: `ob web` warns on a near-expiry cert and exits with the
       spawn: (cmd) => {
         calls.push(cmd);
         if (cmd.join(" ") === "bun run build") return { exited: Promise.resolve(0), kill() {} };
-        // The serve child: either it crashes on its own, or a forwarded stop kills it.
+
         if (opts.stopFirst) {
           queueMicrotask(() => handlers.get("SIGTERM")?.());
         } else {

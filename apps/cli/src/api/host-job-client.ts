@@ -1,11 +1,11 @@
-// OB-1808: the client half of `ob db|backup|cert`, which the API host runs as a job (see host-jobs.ts).
-//
-// Two shapes, and each command is one or the other for a stated reason:
-//   FOLLOW (default): start, poll, print the child's output and pass its exit code through. For a command whose
-//     point is its answer: `cert status`, `db snapshot --list` and any `--dry-run`.
-//   KICK: start, say so and return, `--wait` follows instead. For a command whose point is its effect and which
-//     can take many minutes: `backup`, `db backup`, `db snapshot` (pg_dump) and `cert renew` (lego DNS-01).
-// Neither holds an HTTP request open: a poll is a short GET, and the job outlives a client that goes away.
+
+
+
+
+
+
+
+
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -76,7 +76,7 @@ function modeOptions(ctx: ApiCtx): HostJobOptions {
 
 async function start(ctx: ApiCtx, kind: HostJobKind, options: HostJobOptions): Promise<HostJobRow> {
 	const full = { ...options, ...modeOptions(ctx) };
-	// A bad option is exit 2 here, before any request, the same as a bad flag on the host.
+
 	hostJobArgv({ kind, options: full });
 	return (await ctx.client.hostJobStart({ kind, options: full })).job;
 }
@@ -125,16 +125,16 @@ export async function apiDb(ctx: ApiCtx): Promise<void> {
 	if (sub === "backup") return runKicked(ctx, "db-backup", dryRun(ctx));
 	if (sub === "fetch") return dbFetch(ctx);
 	if (sub === "inspect") return dbInspect(ctx);
-	// OS-222: not a host job. The container is reached from THIS machine (pct or ssh), or refused by name.
+
 	if (sub === "clone") return dbClone(ctx);
 	if (sub !== "snapshot") throw new UsageError(`unknown db subcommand '${sub ?? ""}' (backup, snapshot, fetch, clone, inspect)`);
-	// --dir names a path ON THE HOST that a snapshot would write to and PRUNE. A caller cannot see that directory,
-	// and rotation deleting from a path typed on another machine is not a thing to allow by accident.
+
+
 	if (ctx.flags.dir !== undefined) {
 		throw new UsageError("db snapshot --dir is not available through the ob API: it names a directory on the API host, which rotation prunes. The host's own snapshot directory is used.");
 	}
-	// Rotation prunes before it writes, so these would delete the host's real history from another machine, in a job
-	// nobody is watching. The host's own retention applies.
+
+
 	for (const flag of ["keep-hourly", "keep-daily", "max-bytes"] as const) {
 		if (ctx.flags[flag] !== undefined) {
 			throw new UsageError(`db snapshot --${flag} is not available through the ob API: it changes what rotation deletes on the API host. The host's own retention is used.`);

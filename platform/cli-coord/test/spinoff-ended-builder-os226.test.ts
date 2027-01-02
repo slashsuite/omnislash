@@ -1,7 +1,7 @@
-// OS-226: a building t3 row whose builder thread has ended (gone from T3, archived, settled or cancelled, with no run in
-// flight) and that was never handed off leaves 'building' on the next reconcile: it is abandoned with a note, and its
-// agent row is finished. A row whose builder committed a State: verdict, a spike, a live thread and a thread T3 cannot
-// read are all kept.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -183,7 +183,7 @@ describe("reconcile abandons a building row whose builder thread ended (OS-226)"
 
   test("a thread T3 cannot read (not a thread_not_found) keeps the row building", async () => {
     const db = freshDb();
-    fakeT3(); // the fake refuses an unknown thread without T3's thread_not_found code
+    fakeT3();
     const id = await seedBuilding(db, { threadId: "thread-unknown" });
     await reconcile(db);
     expect((await rowById(db, id)).status).toBe("launched");

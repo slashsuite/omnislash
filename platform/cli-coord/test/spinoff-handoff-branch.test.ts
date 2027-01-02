@@ -1,7 +1,7 @@
-// A ticket shipped as several PRs, one after another: the handoff of a later PR names its own branch (`--branch`,
-// or the branch the worktree has checked out), and a handed-off row is handed off afresh on it, so the sentinel
-// gates the new PR. Fresh SQLite file per test, a real git repo in a temp dir for the branch reads, and the `sh`
-// and T3 seams faked for the CLI path. No network.
+
+
+
+
 import { eventsForItemFor, parsePayload } from "../../../apps/cli/src/events.ts";
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -127,7 +127,7 @@ describe("markSpinoffReady on a later PR's branch", () => {
     const d = dbAt();
     const { id } = await seedHandedOff(d);
     const bads = ["-x", "--help", "main~0", "main^0", "part-1:x", "a..b", "a@{b", "a b", "a\tb", "a\x7fb", "a?b", "a*b", "a[b", "a\\b", "a//b", "x.lock", "x.lock/y", "x/", "/x", "x.", ".x", "x/.y", "@"];
-    // Git resolves these to another branch or to the checked-out commit, so refs/heads/main would pass for a branch that is not the trunk.
+
     const refs = ["refs/heads/main", "refs/heads/part-2", "heads/main", "HEAD"];
     for (const bad of [...bads, ...refs]) {
       await expect(markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, bad)).rejects.toThrow("is not a branch name");
@@ -284,7 +284,7 @@ describe("ob spinoff handoff --branch", () => {
     expect(second.code, second.err).toBe(0);
     expect(sends).toHaveLength(2);
     expect(sends[1]!.message).toContain("part-2");
-    // The second handoff read the CI of the PR on part-2, not part-1's.
+
     expect(prHeads.at(-1)).toBe("part-2");
     const row = (await getSpinoffRow(openDb(dbPath), id))!;
     expect([row.status, row.branch]).toEqual(["ready-for-gate", "part-2"]);

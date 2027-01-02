@@ -4,7 +4,7 @@ import { AppError } from "./errors.ts";
 import { UnknownTeamError } from "./project.ts";
 import { getTeam } from "./team.ts";
 
-// PostgreSQL integer is signed int4. Keep both stores in the same range.
+
 export const MAX_ARCHITECT_REVISION = 2_147_483_647;
 
 export function isArchitectRevision(value: unknown): value is number {
@@ -15,7 +15,7 @@ type Scope = { projectId: string; itemId?: string };
 type Hold = { start: string; end: string; exceptions?: readonly Scope[] };
 
 function validIdentifier(value: string) {
-  // In Unicode mode the surrogate category matches only unpaired UTF-16 surrogates.
+
   return typeof value === "string" && value.length > 0 && !/[\s*?\p{Cc}\p{Cs}]/u.test(value);
 }
 
@@ -36,8 +36,8 @@ function utc(value: string) {
   return canonical;
 }
 
-// Use the same membership predicates at write time and at decision time. Transfers
-// need no policy rewrite, and a ticket can never inherit its old project's scope.
+
+
 function membership({ q, t }: Store, team: string, scope: Scope) {
   const project = identifier(scope.projectId);
   const query = q.select({ id: t.project.id }).from(t.project);
@@ -51,7 +51,7 @@ function membership({ q, t }: Store, team: string, scope: Scope) {
 export async function architectScopeMatches(store: Store, team: string, scope: Scope, mode: "read" | "write") {
   if (!validIdentifier(scope.projectId) || (scope.itemId !== undefined && !validIdentifier(scope.itemId))) return false;
   const query = membership(store, team, scope);
-  // SQLite already holds the write lock through BEGIN IMMEDIATE.
+
   const rows = mode === "write" && store.kind === "postgres"
     ? await (query as unknown as { for(mode: "share"): Promise<unknown[]> }).for("share")
     : await query;
@@ -86,7 +86,7 @@ export async function updateArchitectPolicy(store: Store, team: string, patch: {
 
   await store.txn("update architect policy", async tx => {
     const { q, t } = tx;
-    // Take the team's row lock before replacing its exceptions.
+
     await q.insert(t.architectActivity).values({ team, ...changes })
       .onConflictDoUpdate({ target: t.architectActivity.team, set: changes });
     if (hold === undefined) return;
@@ -103,7 +103,7 @@ export async function automationRestriction(store: Store, team: string, role: st
   const { q, t } = store;
   const a = t.architectActivity;
   const e = t.architectException;
-  // One statement sees the window, membership and exceptions at the same snapshot.
+
   const [row] = await q.select({
     lock: a.restart_locked, start: a.hold_start, end: a.hold_end, exception: e.team,
   }).from(t.team).leftJoin(a, eq(a.team, t.team.name))
@@ -132,7 +132,7 @@ export async function reportArchitectIdle(store: Store, team: string, observed: 
     if (!(await getTeam(tx, team))) throw new UnknownTeamError(team);
     const { q, t } = tx;
     const a = t.architectActivity;
-    // An absent row is at revision zero. Only an observation of zero can create it.
+
     if (observed === 0) await q.insert(a).values({ team }).onConflictDoNothing();
     const updated = await q.update(a).set({ idle_revision: observed })
       .where(and(eq(a.team, team), eq(a.revision, observed))).returning({ revision: a.revision });

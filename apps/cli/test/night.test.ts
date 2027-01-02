@@ -6,10 +6,10 @@ import { UsageError } from "../src/errors.ts";
 import { guardedCommand, nextUntil, nightLine, nightReadWarning, nightRefusal, nightTime, refuseAtNight, tickNightUntil } from "../src/night.ts";
 import { nightLockPath } from "../src/role-deliver.ts";
 
-// The good-night lock's pure half: the end time a start writes, the line readers print, and which commands it refuses.
-// The wall-clock cases run in a fixed timezone so they mean the same on every machine.
 
-// Set at load, not in a hook: some cases build their dates while the file is collected.
+
+
+
 const savedTz = process.env.TZ;
 process.env.TZ = "Europe/Amsterdam";
 afterAll(() => {
@@ -43,7 +43,7 @@ describe("nextUntil", () => {
   });
 
   test("a night over the spring DST change still ends at 07:00 local wall time", () => {
-    // Europe/Amsterdam moves from +01:00 to +02:00 at 02:00 on Sunday 2026-03-29.
+
     const iso = nextUntil("07:00", local(2026, 3, 28, 23));
     const until = new Date(iso);
     expect([until.getDate(), until.getHours(), until.getMinutes()]).toEqual([29, 7, 0]);

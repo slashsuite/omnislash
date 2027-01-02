@@ -9,9 +9,9 @@ import {
 } from "./credentials.ts";
 import type { CredentialStatus } from "../../../cli/src/credentials.ts";
 
-// 219: the tokens page's view model. The distinction these tests exist to hold is "never checked" vs
-// "checked and bad". The page was built because four credentials looked fine while nothing had ever
-// asked them a question.
+
+
+
 
 const NOW = Date.parse("2026-08-16T12:00:00.000Z");
 
@@ -97,8 +97,8 @@ describe("refreshHint (219): refresh is not one action", () => {
     expect(refreshHint(row({ refresh: "oauth" }))).toContain("cannot be a paste");
   });
 
-  // 274: the one refresh a web page completes by SHOWING rather than by collecting, so its hint must send
-  // the reader to the pairing panel and to their phone — never to a paste box that cannot take a QR.
+
+
   it("sends the QR kind to the phone and the pairing panel, not to a terminal or a paste", () => {
     const hint = refreshHint(row({ refresh: "qr" }));
     expect(hint).toContain("phone");

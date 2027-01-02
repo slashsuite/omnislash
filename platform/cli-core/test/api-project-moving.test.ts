@@ -1,5 +1,5 @@
-// A project that is moving to another server refuses writes over the API, the admin token's included, with
-// 409 project_moving naming the move. Another project's writes and every read still answer.
+
+
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { ADMIN_TOKEN, withScopedApi } from "./scoped-api-harness.ts";
@@ -57,7 +57,7 @@ test("deleting its item, superseding its decision, or renaming or rekeying it is
 
 test("roadmap members, journal entries, docs, today ranks, team schedules, overnight runs, the good-night decision and a GitHub sync are refused for a moving project; its team's jobs wait", async () => {
   await withScopedApi([], async ({ store, call }) => {
-    // the harness registers alpha in team crew already
+
     const p = store.t.project;
     const item = await call("/items", { token: ADMIN_TOKEN, method: "POST", body: { type: "task", title: "moves", project: "alpha" } });
     const roadmap = await call("/items", { token: ADMIN_TOKEN, method: "POST", body: { type: "roadmap", title: "beta plan", project: "beta" } });

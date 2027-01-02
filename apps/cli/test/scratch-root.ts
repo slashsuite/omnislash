@@ -46,7 +46,7 @@ function mountedNoexec(dir: string): boolean {
   try {
     return noexecIn(readFileSync("/proc/self/mounts", "utf8"), dir);
   } catch {
-    return false; // no procfs: not Linux, and no /dev/shm tmpfs to pick either
+    return false;
   }
 }
 

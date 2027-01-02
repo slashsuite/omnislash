@@ -1,9 +1,9 @@
-// OB-2097: the overnight decision log lives in ob. `ob overnight start|decide|summary|show|list [--check]`, decision
-// items with doubt and undo, one run doc per project per night.
-//
-// The local half runs against a throwaway SQLite store through `runCli`. The API half sends the CLI's own requests
-// through `createObApi` on a real Postgres store (the ob 325 harness: a local cluster, no network, no live
-// database), and the SAME script must print the same lines with the same exit codes both ways.
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
@@ -39,12 +39,12 @@ async function script(run: Run): Promise<string[]> {
   };
   expect((await addProject(step, "alpha", "--kind", "side", "--key", "AL")).code).toBe(0);
 
-  // A night must be started before a decision joins it; the refusal names the command.
+
   const early = await step(["overnight", "decide", "Too early", "--what", "x", "--why", "y", "--project", "alpha", "--night", NIGHT]);
   expect(early.code).toBe(1);
   expect(early.err).toContain(`ob overnight start --project alpha --date ${NIGHT}`);
 
-  // start is idempotent: the second call finds the same doc.
+
   const s1 = await step(["overnight", "start", "--project", "alpha", "--date", NIGHT]);
   expect(s1.code).toBe(0);
   expect(s1.out).toContain(`started: Overnight review: alpha, ${NIGHT} (AL-1)`);
@@ -54,7 +54,7 @@ async function script(run: Run): Promise<string[]> {
   expect((await step(["overnight", "start", "--project", "alpha", "--date", NIGHT, "-q"])).out.trim()).toBe(NIGHT);
   expect((await step(["doc", "show", "AL-1"])).out).toContain("## Shipped\n\n- none\n\n## Review these\n\n- none");
 
-  // decide stores all six fields and the night's tag.
+
   const d1 = await step([
     "overnight", "decide", "Landed AL-9", "--what", "merged PR 3 after a green gate", "--why", "State landable",
     "--doubt", "medium: the loop never reproduced it", "--undo", "git revert abc123", "--context", "his ask: land it", "--project", "alpha", "--night", NIGHT,
@@ -63,7 +63,7 @@ async function script(run: Run): Promise<string[]> {
   expect(d1.out.trim()).toBe(`AL-2  Landed AL-9  (night ${NIGHT})`);
   const d2 = await step(["overnight", "decide", "Held PR 4", "--what", "held it", "--why", "needs his eyes", "--project", "alpha", "--night", NIGHT]);
   expect(d2.code).toBe(0);
-  // A daytime decision: no --night, so no run and no tag.
+
   const day = await step(["overnight", "decide", "Daytime call", "--what", "x", "--why", "y", "--project", "alpha"]);
   expect(day.out.trim()).toBe("AL-4  Daytime call  (daytime)");
 
@@ -89,7 +89,7 @@ async function script(run: Run): Promise<string[]> {
     context: "his ask: land it",
   });
 
-  // summary appends, replacing `- none`, and refuses an unknown section.
+
   expect((await step(["overnight", "summary", "shipped", "--add", "AL-9 landed (PR 3)", "--project", "alpha", "--date", NIGHT])).code).toBe(0);
   expect((await step(["overnight", "summary", "shipped", "--add", "AL-8 landed (PR 2)", "--project", "alpha"])).code).toBe(0);
   expect((await step(["overnight", "summary", "review", "--add", "PR 4 held, decision 2", "--project", "alpha"])).code).toBe(0);
@@ -98,7 +98,7 @@ async function script(run: Run): Promise<string[]> {
   expect(badSection.err).toContain("unknown summary section 'wins' (shipped, review, skipped, next)");
   expect((await step(["doc", "history", "AL-1"])).out.trim().split("\n")).toHaveLength(3);
 
-  // show prints the night: the summary, then decisions in decided_at order with what, why, doubt, undo.
+
   const night = await step(["overnight", "show", "--project", "alpha"]);
   expect(night.code).toBe(0);
   const text = night.out;
@@ -109,18 +109,18 @@ async function script(run: Run): Promise<string[]> {
   expect(text).not.toContain("Daytime call");
   expect(text).not.toContain("problem:");
 
-  // A note on a decision is its trail, and show prints it.
+
   expect((await step(["note", "AL-3", "merged after his yes"])).code).toBe(0);
   expect((await step(["overnight", "show", "--project", "alpha"])).out).toMatch(/notes:\n {5}\[[^\]]+\] merged after his yes/);
 
-  // list counts each run; --check is clean.
+
   expect((await step(["overnight", "start", "--project", "alpha", "--date", "2026-11-18"])).code).toBe(0);
   const list = await step(["overnight", "list"]);
   expect(list.out.trim().split("\n")).toEqual([`${NIGHT}  alpha  2 decisions  1 to review`, "2026-11-18  alpha  0 decisions  0 to review"]);
   expect((await step(["overnight", "list", "--since", "2026-11-18"])).out.trim()).toBe("2026-11-18  alpha  0 decisions  0 to review");
   expect((await step(["overnight", "list", "--check"])).code).toBe(0);
 
-  // A summary hand-edited with `ob doc set` to drop a heading: show reports it, list --check exits 1 naming the run.
+
   expect((await step(["doc", "set", "AL-5", "--body", "## Shipped\n\n- none\n\n## Review these\n\n- none\n\n## Next actions\n\n- none\n"])).code).toBe(0);
   const broken = await step(["overnight", "show", "--project", "alpha", "--date", "2026-11-18"]);
   expect(broken.out).toContain("problem: summary is missing '## Skipped / needs you'");
@@ -131,7 +131,7 @@ async function script(run: Run): Promise<string[]> {
   expect(noSection.code).toBe(1);
   expect(noSection.err).toContain("has no '## Skipped / needs you'");
 
-  // Usage errors: exit 2, the same words on both paths.
+
   const usage: Array<[string[], string]> = [
     [["overnight", "decide", "No what", "--why", "y", "--project", "alpha"], "overnight decide requires --what"],
     [["overnight", "decide", "No why", "--what", "x", "--project", "alpha"], "overnight decide requires --why"],

@@ -1,11 +1,11 @@
-// OB-2180: reconcile landed row 2022 (OB-2173) at 11:22 on 2026-11-15, before its PR merged.
-//
-// The shape, reproduced here against a real git repo: the dispatch recorded base_sha b0da00b7 while
-// origin/main was already two commits on (f9c1a85c). The builder's first act was `git rebase origin/main`,
-// which fast-forwarded its still-empty branch onto f9c1a85c. Then `rev-list --count b0da00b7..ob-2173`
-// said 2 (main's own commits) and `git branch --merged` said yes (the branch was a point on main), so
-// `branchDone` fired with no builder work at all. No commit named the ticket and the ticket was open, so
-// neither of the other signals was involved.
+
+
+
+
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +54,7 @@ async function seedRow(repo: string, branch: string, base: string) {
 describe("reconcile and a branch that only picked up main's commits (OB-2180)", () => {
   test("an empty branch rebased onto a later main is NOT landed (row 2022)", async () => {
     const { repo, base } = repoWithMainPastBase();
-    // the branch is created at the stale base, then the builder's `git rebase origin/main` moves it onto main
+
     git(repo, "branch", "ob-2173", base);
     git(repo, "checkout", "-q", "ob-2173");
     git(repo, "rebase", "-q", "main");
@@ -80,7 +80,7 @@ describe("reconcile and a branch that only picked up main's commits (OB-2180)", 
   test("a branch whose only commit is a merge it made, fast-forwarded onto main, IS landed", async () => {
     const { repo, base } = repoWithMainPastBase();
     git(repo, "checkout", "-q", "-b", "contrib", base);
-    writeFileSync(join(repo, "contrib.txt"), "c\n"); // its own file, so the merges do not conflict
+    writeFileSync(join(repo, "contrib.txt"), "c\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "a contributor's commit");
     git(repo, "checkout", "-q", "-b", "ob-2173", base);
@@ -88,7 +88,7 @@ describe("reconcile and a branch that only picked up main's commits (OB-2180)", 
     git(repo, "checkout", "-q", "main");
     git(repo, "merge", "-q", "--no-ff", "-m", "bring main up", "ob-2173");
     git(repo, "checkout", "-q", "ob-2173");
-    git(repo, "merge", "-q", "--ff-only", "main"); // the branch now sits on main's first-parent line
+    git(repo, "merge", "-q", "--ff-only", "main");
     git(repo, "checkout", "-q", "main");
     expect(gitUniqueCommitCount()(repo, base, "ob-2173")).toBeGreaterThan(0);
     const db = await seedRow(repo, "ob-2173", base);

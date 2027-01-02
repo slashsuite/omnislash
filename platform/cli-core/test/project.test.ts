@@ -33,7 +33,7 @@ describe("inferProjectSpec", () => {
   });
 });
 
-// ob 1621: project edit / rm and the add-on-existing refusal. Fresh temp DBs only.
+
 import { freshDbPath, runCli, addProject, ensureTestTeam, TEST_TEAM } from "../../../apps/cli/test/helpers.ts";
 
 describe("ob project edit / rm (1621)", () => {
@@ -109,7 +109,7 @@ describe("ob project edit / rm (1621)", () => {
   });
 });
 
-// The served half (1621): the same store functions behind the handlers the API mounts, on a fresh sqlite.
+
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { projectCreate, projectEdit, projectRemove, projectRename } from "../../../apps/cli/src/api/handlers.ts";
 import { ApiFault } from "../../../apps/cli/src/api/fault.ts";
@@ -168,12 +168,12 @@ describe("project handlers (1621)", () => {
     await projectCreate(store, { name: "Beta", kind: "side", team: TEST_TEAM });
     expect((await fault(projectEdit(store, "beta", { key: "AL" }))).status).toBe(409);
     expect((await projectEdit(store, "beta", { key: "be" })).project.key).toBe("BE");
-    // an agreed key is the default for a project created without one
+
     expect((await projectCreate(store, { name: "pixelslash", kind: "side", team: TEST_TEAM })).project.key).toBe("PS");
   });
 });
 
-// OB-1846: rename in place. Same key, every item follows, every ref still resolves.
+
 describe("ob project rename (OB-1846)", () => {
   test("renames in place: list shows the new name with the old key, and every ref still resolves", async () => {
     const db = freshDbPath();
@@ -229,7 +229,7 @@ describe("ob project rename (OB-1846)", () => {
   });
 });
 
-// OB-2116: the architect thread title's icon and display name live on the project row.
+
 describe("project --icon / --display-name (OB-2116)", () => {
   test("edit sets both, list and --json show them, and '' clears each", async () => {
     const db = freshDbPath();
@@ -246,7 +246,7 @@ describe("project --icon / --display-name (OB-2116)", () => {
     expect(cleared.find((p) => p.id === "pixelslash")).toMatchObject({ icon: null, display_name: "PixelSlash" });
     expect((await runCli(db, ["project", "edit", "pixelslash", "--display-name", "  "])).code).toBe(0);
     const bare = await runCli(db, ["project", "list"]);
-    // neither set: both columns are empty (OB-2103 writes every column, so the stage stays the eighth)
+
     expect(bare.out).toContain("pixelslash\tside\tpixelslash\t\tPS\t\t\t-\tactive\n");
   });
 
@@ -255,7 +255,7 @@ describe("project --icon / --display-name (OB-2116)", () => {
     const add = await addProject((a) => runCli(db, a), "hackcove", "--kind", "side", "--icon", "🏴‍☠️", "--display-name", "Hack Cove");
     expect(add.code).toBe(0);
     expect((await runCli(db, ["project", "list"])).out).toContain("\t🏴‍☠️\tHack Cove");
-    // a re-add naming a different icon refuses and points at edit, rather than exiting 0 unchanged
+
     const readd = await addProject((a) => runCli(db, a), "hackcove", "--kind", "side", "--icon", "⚓");
     expect(readd.code).toBe(1);
     expect(readd.err).toContain("icon is 🏴‍☠️, not ⚓");
@@ -283,7 +283,7 @@ describe("project --icon / --display-name (OB-2116)", () => {
   });
 });
 
-// OB-2103: the release stage lives on the project row; tests on a throwaway store only.
+
 describe("project --stage (OB-2103)", () => {
   test("edit --stage alpha shows in list; a wrong value names the five; none clears", async () => {
     const db = freshDbPath();
@@ -295,7 +295,7 @@ describe("project --stage (OB-2103)", () => {
     expect(set.code).toBe(0);
     const row = (await runCli(db, ["project", "list"])).out.split("\n").find((l) => l.startsWith("toggleslash\t"));
     expect(row?.split("\t")[7]).toBe("alpha");
-    // the first four fields are where they always were
+
     expect(row?.split("\t").slice(0, 4)).toEqual(["toggleslash", "side", "toggleslash", ""]);
     const json = JSON.parse((await runCli(db, ["project", "list", "--json"])).out) as Array<{ id: string; stage: string | null }>;
     expect(json.find((p) => p.id === "toggleslash")?.stage).toBe("alpha");
@@ -303,7 +303,7 @@ describe("project --stage (OB-2103)", () => {
     const wrong = await runCli(db, ["project", "edit", "toggleslash", "--stage", "wrong"]);
     expect(wrong.code).not.toBe(0);
     expect(wrong.err).toContain("alpha, beta, rc, stable, legacy");
-    // a refused value changes nothing
+
     expect(JSON.parse((await runCli(db, ["project", "list", "--json"])).out).find((p: { id: string }) => p.id === "toggleslash").stage).toBe("alpha");
 
     expect((await runCli(db, ["project", "edit", "toggleslash", "--stage", "none"])).code).toBe(0);
@@ -334,7 +334,7 @@ describe("project --stage (OB-2103)", () => {
     expect(after.out.split("\n")[0]).toBe("Stage: alpha (anything may break, no compatibility work owed)");
     const json = JSON.parse((await runCli(db, ["project", "rules", "toggleslash", "--json"])).out) as { stage: string | null; stage_line: string };
     expect(json.stage).toBe("alpha");
-    // a project the tracker does not know reads as not set
+
     expect((await runCli(db, ["project", "rules", "nosuch"])).out.split("\n")[0]).toStartWith("Stage: not set, treat as beta");
   });
 
@@ -349,7 +349,7 @@ describe("project --stage (OB-2103)", () => {
     );
     expect(fault?.status).toBe(400);
     expect(fault?.message).toContain("alpha, beta, rc, stable, legacy");
-    // the CLI's parsed patch carries "" for none over the wire; the handler takes both
+
     expect((await projectEdit(store, "toggleslash", { stage: "" })).project.stage).toBeNull();
     await projectEdit(store, "toggleslash", { stage: "rc" });
     expect((await projectEdit(store, "toggleslash", { stage: "none" })).project.stage).toBeNull();

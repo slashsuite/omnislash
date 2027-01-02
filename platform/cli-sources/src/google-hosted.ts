@@ -1,17 +1,17 @@
-// ob 1305 -- the HOSTED half of Google OAuth: a browser-reachable authorize + callback on the API host,
-// so a phone with no 127.0.0.1 can finish a re-auth. The DESKTOP flow is untouched
-// (`commands/google.ts` still runs its loopback receiver); this module only adds the receiver that lives
-// on the server.
-//
-// The state store is the CSRF guard. A LAN caller reaches this host without Cloudflare Access, so nothing
-// but `state` stands between an attacker-supplied `code` and the store's refresh token: it is minted on
-// the BEARER-authenticated `auth-url` endpoint (never by a browser route — a state proves a callback
-// matches a flow, it cannot say who was allowed to start one), single-use, short-lived, and bound to the
-// redirect_uri that was used to mint it (Google requires the same redirect_uri at exchange time, and a
-// callback arriving on a different host must not get to choose a different one). Given a file path (the
-// server passes GOOGLE_OAUTH_STATE_FILE), the store is persisted there and every mint and burn re-reads it
-// under an exclusive flock, so a restart or a second process sees the same burns (OB-1935). Without a path
-// it lives in memory and is lost on restart, which costs a re-tap and cannot resurrect a burned state.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
@@ -99,14 +99,14 @@ export function createGoogleStateStore(
     try {
       raw = readFileSync(path, "utf8");
     } catch (e) {
-      // Only a file that is not there is empty; any other read failure is unreadable.
+
       return (e as NodeJS.ErrnoException).code === "ENOENT" ? map : null;
     }
     try {
       const parsed = JSON.parse(raw) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
       for (const [key, rec] of Object.entries(parsed as Record<string, StateRecord>)) {
-        // One malformed record makes the whole file unreadable: skipping it would drop it on the next save.
+
         if (
           !rec ||
           typeof rec.issuedAt !== "number" ||
@@ -168,8 +168,8 @@ export function createGoogleStateStore(
       if (now - rec.issuedAt > STATE_RETAIN_MS) states.delete(key);
     }
     if (states.size < MAX_STATES) return;
-    // At the cap, drop by issue time, oldest first. Every expired record is older than every live one, so
-    // the expired go first and a live state is dropped only when nothing expired is left.
+
+
     const byAge = [...states.entries()].sort((a, b) => a[1].issuedAt - b[1].issuedAt);
     for (const [key] of byAge) {
       if (states.size < MAX_STATES) return;
@@ -180,8 +180,8 @@ export function createGoogleStateStore(
   function check(rec: StateRecord | undefined, now: number): BurnState {
     if (!rec) return { ok: false, reason: "unknown" };
     if (rec.burned) return { ok: false, reason: "reused" };
-    // Expired is refused WITHOUT burning, so a retry still reads as expired. Time only moves forward, so
-    // an expired state never becomes usable again.
+
+
     if (now - rec.issuedAt > ttlMs) return { ok: false, reason: "expired" };
     return { ok: true, redirectUri: rec.redirectUri, issuedAt: rec.issuedAt, account: rec.account ?? PERSONAL_ACCOUNT };
   }
@@ -199,7 +199,7 @@ export function createGoogleStateStore(
     },
     inspect(state, now = Date.now()) {
       if (!state) return { ok: false, reason: "missing" };
-      // Read-only, so no lock: a burn racing this read is still decided by the callback's locked burn.
+
       const states = persistPath ? loadStates(persistPath) : memory;
       if (!states) return { ok: false, reason: "busy" };
       return check(states.get(state), now);

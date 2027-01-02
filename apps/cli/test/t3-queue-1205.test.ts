@@ -1,10 +1,10 @@
-// The queue read, at the transport (ob 1205).
-//
-// `dropQueuedReadyNotes` decides whether a readying note is still held by reading `t3_queue` (list), and the
-// one thing that read may never do is pass a PARTIAL scan off as a complete one: T3 documents the tool as a
-// live OFFSET page, so following a cursor across pages against a queue that other turns are draining can
-// step over an item and still run out of cursor. These tests drive the real `T3Client` — the same code the
-// command path uses — through a fake fetch, which is the only place that paging behaviour lives.
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { T3Client, type FetchLike } from "../src/t3/client.ts";
 
@@ -79,8 +79,8 @@ describe("T3Client.queue (1205)", () => {
   });
 
   test("a queue needing a SECOND page is read on, but is never claimed as complete", async () => {
-    // The offsets a later page is computed against can have shifted (something else drained the queue), so
-    // the scan may have stepped over an item — even though the final cursor is null. That is "partial".
+
+
     const fake = fakeT3([
       { items: [note("1205", "run:1")], nextCursor: 50 },
       { items: [], nextCursor: null },
@@ -89,11 +89,11 @@ describe("T3Client.queue (1205)", () => {
     expect(read.items.map((m) => m.queuedRunId)).toEqual(["run:1"]);
     expect(read.complete).toBe(false);
     expect(fake.servedPages()).toBe(2);
-    // The cursor is passed back: the second call asks for the page after the first.
+
     expect(fake.calls[1]!.args.cursor).toBe(50);
-    // ...and the FIRST page carries NO cursor KEY at all (1264). T3's schema is `cursor?: number`, so a
-    // `cursor: null` is an invalid argument and the whole call is refused before a page is read — which is
-    // what a first page sent as `cursor: null` did live. Absent, never null.
+
+
+
     expect("cursor" in fake.calls[0]!.args).toBe(false);
   });
 

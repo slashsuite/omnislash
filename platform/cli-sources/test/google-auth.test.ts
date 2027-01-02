@@ -218,9 +218,9 @@ describe("ob google auth — token mapping + file write (129)", () => {
     const token = tokenResponseToGoogleToken(fixture, { clientId: "cid", clientSecret: "sec" });
     const abs = writeGoogleTokenFile(p, token);
     expect(abs).toBe(p);
-    // mode 600
+
     expect(statSync(p).mode & 0o777).toBe(0o600);
-    // the JSON is exactly what the connectors accept
+
     const read = readGoogleToken(p);
     expect(read.access_token).toBe("ya29.fixture-access");
     expect(read.refresh_token).toBe("1//fixture-refresh");
@@ -241,9 +241,9 @@ describe("ob google auth — full loopback flow with injected seams (no network)
 
   test("drives loopback callback, exchanges via injected fake, stores token; never logs secrets", async () => {
     const ctx = mkCtx({ "client-id": "flow-id", "client-secret": SECRET, scopes: "gmail.modify" });
-    const key = inMemoryMasterKey(); // in-memory master key — NO real Keychain
+    const key = inMemoryMasterKey();
 
-    // capture everything printed to stdout
+
     const origLog = console.log;
     let logged = "";
     console.log = (...a: unknown[]) => {
@@ -257,16 +257,16 @@ describe("ob google auth — full loopback flow with injected seams (no network)
     try {
       const res = await runGoogleAuth(ctx, {
         masterKey: key,
-        // fake exchanger: asserts wiring, returns the fixture — NEVER hits Google
+
         exchange: async (p) => {
           exchangeParams = p;
           return fixture;
         },
-        // fake browser: capture the auth URL (its state is echoed back by the fake loopback)
+
         openUrl: (url) => {
           openedUrl = url;
         },
-        // fake loopback: no socket — returns the code and echoes the state from the opened URL
+
         startLoopback: (): Loopback => ({
           redirectUri: "http://127.0.0.1:65000",
           waitForCode: async () => ({
@@ -287,7 +287,7 @@ describe("ob google auth — full loopback flow with injected seams (no network)
       expect(exchangeParams!.clientId).toBe("flow-id");
       expect(exchangeParams!.redirectUri.startsWith("http://127.0.0.1:")).toBe(true);
 
-      // token landed in the encrypted store (secret `google`), decryptable + round-trips
+
       const raw = await getSecret(ctx.store ?? sqliteStoreFor(ctx.db), "google", key.get());
       expect(raw).not.toBeNull();
       const stored = JSON.parse(raw!) as { access_token: string; refresh_token?: string };
@@ -298,11 +298,11 @@ describe("ob google auth — full loopback flow with injected seams (no network)
       ctx.db.close();
     }
 
-    // never-logs: secrets and tokens must not appear in printed output
+
     expect(logged).not.toContain(SECRET);
     expect(logged).not.toContain("flow-access-token-DO-NOT-LOG");
     expect(logged).not.toContain("flow-refresh-token-DO-NOT-LOG");
-    // it prints the consent URL (safe: client_id is not a secret) as a fallback
+
     expect(logged).toContain("https://accounts.google.com/o/oauth2/v2/auth");
   });
 });
@@ -320,8 +320,8 @@ describe("ob google — CLI wiring (129)", () => {
     expect(r.err).toContain("unknown google subcommand");
   });
 
-  // 1305: the hosted half's receiver is on the API host, so without an API client there is nothing to
-  // print a URL for. It refuses and names the desktop flow rather than pretending.
+
+
   test("`ob google auth-url` without an API refuses and points at the loopback flow", async () => {
     const r = await runCli(freshDbPath(), ["google", "auth-url"]);
     expect(r.code).toBe(2);
@@ -431,7 +431,7 @@ describe("legacy token file write failure (OB-1916)", () => {
       const resolved = googleTokenFromFile(path);
       expect(resolved.token.access_token).toBe("file-at-DO-NOT-LOG");
       rmSync(path);
-      mkdirSync(path); // the write now fails with EISDIR, even as root
+      mkdirSync(path);
       err = "";
       expect(() => resolved.persist({ access_token: "new-at-DO-NOT-LOG", refresh_token: "new-rt-DO-NOT-LOG" })).not.toThrow();
       expect(err).toContain("could not save the refreshed token");

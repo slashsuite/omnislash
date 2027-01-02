@@ -1,5 +1,5 @@
-// The two dispatcher columns on spinoff are added by migration 0010 on both chains. A row written before it
-// reads back with neither, which is how an owner's row from before routes exactly as it did.
+
+
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { applyMigrations, openDb, readMigrations } from "../../../apps/cli/src/db.ts";

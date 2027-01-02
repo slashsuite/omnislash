@@ -10,8 +10,8 @@ import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
 import type { Store } from "../../cli/src/db/store.ts";
 
-// Only these release tables can establish a workspace from a direct key.
-// Match each placeholder to its predicate. A job name or a title is never a scope.
+
+
 const scopedTables = new Set([
   "initiative", "initiative_release", "planning_detail", "popia_item", "measure_revision", "held_input",
   "staff_record", "pack_revision", "scoping_record", "project_role", "package_snapshot", "evidence_confirmation",
@@ -20,16 +20,16 @@ const scopedTables = new Set([
   "measure_signature", "process_validation", "steering_decision", "capability_need",
 ]);
 
-// A bound Hub release cannot vouch for the Jasper side of an OR. On the
-// disposable SQLite connection replay the read with the same filters and
-// pagination, projecting source and payload even for a cursor-only lookup.
+
+
+
 function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
   if (!db || !params.every(p => typeof p === "string" || typeof p === "number")) return false;
   const release = params.find(p => typeof p === "string" && /^TEST-\d+\/R\d+$/.test(p));
   if (typeof release !== "string") return false;
   const [initiative, name] = release.split("/");
-  // Overlap checks count duplicates across releases. Both the check and its
-  // duplicate count must bind the same ID, with Test ownership on the count.
+
+
   if (params.includes("scoping.overlap")) {
     const field = (match: string) => 'case when instr("event"."payload", char(0)) > 0 then 0 ' +
       'when json_valid("event"."payload") then (select ' + match + ' from json_each("event"."payload") where key = ? order by id desc limit 1) ' +
@@ -56,12 +56,12 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
     !query.includes("json_each(") || /\bjoin\b/i.test(query)) return false;
   const fields = query.slice(7, from).split(", ");
   if (!fields.every(field => /^(?:"event"\.)?"(?:id|ts|source|actor|payload)"$/.test(field))) return false;
-  // A nested read can depend on Live rows even when the outer event is Test.
+
   const nested = query.slice(from + ' from "event" '.length).replace(/\s+/g, " ");
   const guardedPayload = 'case when instr("event"."payload", char(0)) = 0 and json_valid("event"."payload") then "event"."payload" end';
   for (const match of nested.matchAll(/\bfrom\b/gi)) {
     const source = nested.slice(match.index);
-    // WHERE must immediately follow the iterator. A comma can introduce a second table.
+
     if (source.startsWith('from json_each("event"."payload") where key = ?') ||
       source.startsWith(`from json_each(${guardedPayload}) where key = ?`)) continue;
     const index = nested.slice(0, match.index).split("?").length - 1;
@@ -76,7 +76,7 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
     query.includes('from "package_snapshot"') && query.includes('from "planning_detail"'))) return false;
   if (!activity && !params.includes("release.refused")) return false;
   const rows = db.query<{ source: string; type: string; payload: string }, (number | string)[]>(
-    // Append ownership fields so positional ORDER BY still refers to the original columns.
+
     query.slice(0, from) + ', "event"."source", "event"."type", "event"."payload"' + query.slice(from),
   ).all(...params);
   return rows.every(row => {
@@ -100,7 +100,7 @@ function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
   });
 }
 
-// Only the known foreign-key joins propagate the outer workspace predicate.
+
 const register = 'from "initiative_release" inner join "initiative" on "initiative_release"."initiative_key" = "initiative"."key"';
 const scopedJoins = new Set([
   'from "initiative" inner join "initiative_release" on "initiative_release"."initiative_key" = "initiative"."key"',
@@ -119,15 +119,15 @@ const scopedJoins = new Set([
   'from "staff_record" inner join "initiative_release" on "staff_record"."release_id" = "initiative_release"."id"',
 ]);
 
-// The latest revision and its parent each bind the release and area.
+
 const deadlineFilter = ' where ("check_deadline"."release_id" = ? and "check_deadline"."area" = ?)';
 const deadlines = 'select "check_deadline"."check_id", "check_deadline"."revision", "check_deadline"."due_on" ' +
   'from "check_deadline" inner join (select "check_id", max("revision") as "latest_revision" from "check_deadline"' +
   deadlineFilter + ' group by "check_deadline"."check_id") "latest" on ("check_deadline"."check_id" = "latest"."check_id" ' +
   'and "check_deadline"."revision" = "latest_revision")' + deadlineFilter;
 
-// The snapshot foreign key alone does not establish ownership. Check which
-// documents the real join admits, even when their reference is null.
+
+
 function testSnapshot(db: Store["sqlite"], query: string, params: unknown[]) {
   if (!db || !params.every(p => typeof p === "string" || typeof p === "number")) return false;
   const [key, , release, seq] = params;
@@ -187,8 +187,8 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
       params[index + 1] === target + ":" && params[index + 2] === target + ":";
   }
 
-  // Accept only positive conjuncts in the outer WHERE. Scope in a projection,
-  // a subquery or one alternative of an OR does not constrain the result.
+
+
   const start = sql.indexOf(" where ");
   if (start < 0) return false;
   const from = sql.slice(sql.indexOf("from "), start);
@@ -208,7 +208,7 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
     if (source === "initiative" && field === "workspace") {
       scoped = from === register && values.length === 1 && values[0] === "test";
     } else if (field === "snapshot_id" || (source === "package_snapshot" && field === "id")) {
-      // Neither the snapshot nor its children can establish ownership by ID.
+
       if (!db || !values.every(id => {
         if (typeof id !== "string" || !/^TEST-\d+\//.test(id)) return false;
         const snapshot = db.query<{ release_id: string }, [string]>(
@@ -229,8 +229,8 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
   return scoped;
 }
 
-// Exact disposable identity reads. A join or scalar subquery can read Live
-// records even when the first table is an authorization table.
+
+
 const identityReads = new Set([
   'select "name", "google_sub" from "signin_person" where "signin_person"."id" = ?',
   'select "id", "email", "role", "set_by", "set_at", "ended_at", "ended_by" from "staff_role" where ("staff_role"."email" = ? and "staff_role"."role" = ? and "staff_role"."ended_at" is null)',
@@ -261,10 +261,10 @@ function sharedRead(sql: string, params: unknown[]) {
 
 export async function serveStore(store: Store, port: number, domain: string, options?: { workspaceCounters: true }) {
   provideStore(async () => store);
-  // Only instrument the disposable Playwright server. The sidecar polls
-  // independently, including when no page has subscribed.
-  // Bind each request to its original observation window, even if an
-  // abandoned page finishes loading actions after the next reset.
+
+
+
+
   let current = emptyCounters();
   const observation = () => ({ counts: current, trackers: new Set<string>(), documents: new Map<string, string>() });
   const request = new AsyncLocalStorage<ReturnType<typeof observation>>();
@@ -279,8 +279,8 @@ export async function serveStore(store: Store, port: number, domain: string, opt
         return Reflect.apply(target, self, args);
       },
     });
-    // Bun's syncBuiltinESMExports leaves named imports pointing at the
-    // original function. Update those bindings too, including the SSR bundle.
+
+
     await mock.module("node:fs", () => ({ ...original, readFileSync: fs.readFileSync }));
   }
   if (options?.workspaceCounters) process.env = new Proxy(env, {
@@ -307,9 +307,9 @@ export async function serveStore(store: Store, port: number, domain: string, opt
     }
     if (table === "project_group") counts.groups++;
     if (["jasper_link", "incident", "incident_detail"].includes(table)) counts.incidents++;
-    // Derive indirect IDs from the Test releases queried in this request.
-    // Both fixtures use the intake tracker, so a tracker alone cannot prove
-    // ownership of a document. Check the pack link and the actual item too.
+
+
+
     const [first, second, doc, owner, type] = params;
     if (table === "pack_revision" && hasTest && !write && !hasLive && typeof first === "string" && /^TEST-\d+\/R\d+$/.test(first)) {
       const links = store.sqlite?.query<{ tracker: string; document: string | null }, [string]>(`
@@ -370,10 +370,10 @@ export async function serveStore(store: Store, port: number, domain: string, opt
       if (!options?.workspaceCounters) return handler.fetch(req, srv);
       const path = new URL(req.url).pathname;
       if (path === countersPath) {
-        // Include in-flight loader work in the assertion before resetting.
+
         await Promise.allSettled(pending);
         const calibrate = req.method === "POST" && new URL(req.url).search === "?calibrate";
-        // A continuation started before reset belongs to the previous window.
+
         const late = calibrate && request.run(observation(), async () => {
           await Promise.resolve();
           fs.readFileSync(MODELS_FILE, "utf8");
@@ -381,14 +381,14 @@ export async function serveStore(store: Store, port: number, domain: string, opt
         if (req.method === "POST") current = emptyCounters();
         if (calibrate) {
           await late;
-          fs.readFileSync(MODELS_FILE, "utf8"); // outside a request
-          // Exercise the write detector without changing a record or running a job.
+          fs.readFileSync(MODELS_FILE, "utf8");
+
           const jobs = store.t.scheduledJob;
           await request.run(observation(), async () => {
             fs.readFileSync(fileURLToPath(import.meta.url), "utf8");
             if (current.host !== 0) throw new Error("Unrelated host read counted after reset");
-            // Pass the path explicitly so a counted env lookup cannot mask
-            // a missed named read in the application's models loader.
+
+
             if (!loadModelsFile({ OB_MODELS_FILE: MODELS_FILE })) throw new Error("Missing models fixture");
             for (const name of ["test", "TEST-1"]) {
               await store.q.query.scheduledJob.findFirst({ columns: { id: true }, where: (job, { ne }) => ne(job.name, name) });
@@ -404,7 +404,7 @@ export async function serveStore(store: Store, port: number, domain: string, opt
             if (!nested.some(row => row.workspace === "live")) throw new Error("Missing nested Live control");
             const joined = await store.q.select({ workspace: i.workspace }).from(store.t.staffRole).innerJoin(i, sql`1 = 1`);
             if (!joined.some(row => row.workspace === "live")) throw new Error("Missing joined Live control");
-            // A Test signature alone cannot establish ownership of its assignment.
+
             const { measureSignature: v, signinPerson: p, projectRole: a } = store.t;
             await store.q.select({ key: a.initiative_key }).from(v)
               .innerJoin(p, eq(p.id, v.person_id)).innerJoin(a, eq(a.id, v.assignment_id))
@@ -415,7 +415,7 @@ export async function serveStore(store: Store, port: number, domain: string, opt
               .leftJoin(entry, and(eq(entry.snapshot_id, snapshot.id), inArray(entry.source, ["planning", "popia"])))
               .where(eq(snapshot.release_id, "TEST-1/R1"));
             if (!unsafe.some(row => row.owner === "jasper-live")) throw new Error("Missing foreign snapshot control");
-            // An unowned Test-shaped ID must fail closed even for an empty read.
+
             await store.q.select({ release: snapshot.release_id }).from(snapshot).where(eq(snapshot.id, "TEST-1/R1/S-404"));
             const e = store.t.event;
             const projected = await store.q.select({ name: jobs.name }).from(e).innerJoin(jobs, sql`1 = 1`)

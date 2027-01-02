@@ -156,7 +156,7 @@ async function write(store: Store, directory: StaffDirectory, personId: number, 
       staff: sql`pg_advisory_xact_lock(hashtext('staff'))`,
       planning: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))`,
     }).from(p).where(eq(p.id, personId));
-    // Staff-rule writers lock their person before the release. Keep that order for both people.
+
     const ids = "ownerPersonId" in data ? [personId, data.ownerPersonId] : [personId];
     const people = await lockIntakeRows(tx, q.select({ id: p.id }).from(p).where(inArray(p.id, ids)).orderBy(p.id));
     const person = people.find(p => p.id === personId);

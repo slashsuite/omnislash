@@ -16,8 +16,8 @@ import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { resolveItemId } from "./refs.ts";
 import { mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
 
-// Postgres holds both sides of the planning join through commit. SQLite already
-// serializes writes with BEGIN IMMEDIATE. Comparisons don't need locks.
+
+
 function readRows<T>(query: PromiseLike<T[]>, lock: boolean) {
   return lock ? (query as unknown as { for(mode: "share"): Promise<T[]> }).for("share") : query;
 }
@@ -52,16 +52,16 @@ export function freezeSnapshot(db: Store, deps: { directory?: StaffDirectory }, 
 
 type Extra = { source: "check" | "record"; key: string; content: unknown };
 
-// Called inside the decision transaction, which also owns the audit event.
+
 export async function writeSnapshot(s: Store, stamp: WriteStamp,
   { releaseId, doc, docVersion, extra = [] }: { releaseId: string; doc: string; docVersion: number; extra?: Extra[] }) {
   const { initiativeRelease: r, packageSnapshot: p } = s.t;
-  // Take the snapshot FK lock before the release, in the same order as Scoping edits.
+
   if (s.kind === "postgres") {
     const person = s.t.signinPerson;
     await lockIntakeRows(s, s.q.select({ id: person.id }).from(person).where(eq(person.id, stamp.personId!)), "key share");
   }
-  // Serialize number allocation and stage changes on this release.
+
   const [active] = await s.q.update(r).set({ stage: sql`${r.stage}` })
     .where(and(eq(r.id, releaseId), eq(r.stage, 3), eq(r.state, "active"))).returning({ id: r.id });
   if (!active) throw new AppError(`${releaseId} is not an active release in Scoping`);
@@ -129,7 +129,7 @@ export async function showSnapshot(s: Store, id: string) {
     try {
       return { ...row, content: JSON.parse(row.content) as Record<string, unknown> };
     } catch (error) {
-      // An unreadable staff record leaves its gate check unrecorded.
+
       if (row.source !== "record" || !["SR-1", "SR-4"].includes(row.key)) throw error;
       return { ...row, content: {} as Record<string, unknown> };
     }
@@ -156,7 +156,7 @@ export const freezeDenied = "Only the assigned PM can freeze this package.";
 const stale = "The package changed. Reload Scoping before trying again.";
 export class FreezeRefusal extends Error {}
 
-// Deputies can have freeze authority without planning edit access.
+
 async function tracker(s: Store, initiative: string, workspace: FreezeInput["workspace"]) {
   const { planningDetail: d, item, project } = s.t;
   const rows = await lockIntakeRows(s, s.q.select({ project: item.project_id }).from(d)
@@ -201,8 +201,8 @@ export async function freezeRelease(store: Store, directory: StaffDirectory, per
     const [last] = await q.select({ n: f.n }).from(f).where(eq(f.release_id, releaseId)).orderBy(desc(f.n)).limit(1);
     if ((last?.n ?? 0) !== latest) throw new FreezeRefusal(stale);
 
-    // Generic non-scope plan edits only take row locks. Hold both sides of the
-    // planning join before checking coverage and confirmed input revisions.
+
+
     const projectId = await tracker(tx, initiative, workspace);
     const records: Record<string, unknown> = {};
     const documents = new Map<string, number>();

@@ -240,7 +240,7 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
       const conflict = addConflict(existing, { kind, remote: ctx.flags.remote, icon, displayName });
       if (conflict) throw new AppError(conflict);
     }
-    // A name that exists is answered by registerProject too: same team, its id; no team, it joins; another team, refused.
+
     const project = await registerProject(ctx.store ?? ctx.db, {
       name,
       kind: kind as Kind,
@@ -270,7 +270,7 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     emitId(ctx, project.id);
     return;
   }
-  // OS-134: `project pause|resume|archive <name>` are `project edit <name> --status paused|active|archived`.
+
   const aliased = sub !== undefined ? PROJECT_STATUS_ALIASES[sub] : undefined;
   if (aliased) {
     const name = ctx.args[1];
@@ -298,7 +298,7 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     return;
   }
   if (sub === "rules" || sub === "wire") {
-    // OB-2103: over an ssh remote_host this machine's store is not the tracker, so the stage is not read here.
+
     const host = configuredRemoteHost(ctx.dbPath);
     await projectRepoPrivate(sub, ctx.args[1], ctx.flags.dir, ctx.mode, host ? undefined : (n) => localProjectStage(ctx.dbPath, n));
     return;
@@ -390,7 +390,7 @@ export async function cmdConfig(ctx: Ctx): Promise<void> {
     const value = ctx.args.slice(2).join(" ");
     if (!key) throw new UsageError("config set requires <key> <value>");
     refuseUnroutableLauncher(key, value);
-    if (key === "demo_env_by_repo") parseDemoEnvSetting(value); // a bad shape or template name is a named UsageError
+    if (key === "demo_env_by_repo") parseDemoEnvSetting(value);
     validateOutputStyleWrite(key, value);
     await setConfig(ctx.store ?? ctx.db, key, value);
     print(value);

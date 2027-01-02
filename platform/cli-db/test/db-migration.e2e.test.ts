@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { Database } from "bun:sqlite";
 import { openDb } from "../../../apps/cli/src/db.ts";
-// The fingerprint moved to src (183) so the replica's schema-skew guard and this safety-net share ONE
-// notion of the schema's shape. The computation is unchanged, so the golden snapshot is unchanged.
+
+
 import { schemaFingerprint, tableNames } from "../../../apps/cli/src/db/fingerprint.ts";
 import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { registerAgent, listAgents } from "../../cli-coord/src/agent.ts";
@@ -14,9 +14,9 @@ import { enqueueSpinoff, listSpinoffs } from "../../cli-coord/src/commands/spino
 import { saveGenerated, setEdited, markPosted, latestStandup, effectiveText } from "../../../apps/cli/src/commands/standup.ts";
 import { buildStatus } from "../../../apps/cli/src/commands/status.ts";
 
-// DB migration safety-net (097). Characterizes the CURRENT raw-bun:sqlite behavior + safety properties
-// so the Drizzle migration (095) is provably behaviour-preserving and non-destructive. This whole file
-// must stay green after 095 (updating only the schema snapshot, with a reviewed diff).
+
+
+
 
 /** ob 1638 dropped the unused Cue schema; the only tables this safety-net expects to disappear. */
 const DROPPED_1638 = ["epic", "ticket_epic", "epic_progress_snapshot", "epic_snapshot", "gap", "audit_run", "scope_change", "stakeholder"];
@@ -44,12 +44,12 @@ const PG_MIGRATIONS = join(import.meta.dir, "../../../apps/cli/src/db/pg/migrati
 describe("DB migration safety-net (097)", () => {
   test("schema fingerprint is stable (golden the Drizzle migration must reproduce)", () => {
     const db = freshDb();
-    expect(userVersion(db)).toBeGreaterThanOrEqual(18); // == MIGRATIONS.length at time of writing
-    // every expected table exists
+    expect(userVersion(db)).toBeGreaterThanOrEqual(18);
+
     expect(tableNames(db)).toContain("standup");
-    // 1638: the Cue schema is gone, and stays gone.
+
     for (const t of DROPPED_1638) expect(tableNames(db)).not.toContain(t);
-    // full per-table column fingerprint — snapshot is the golden
+
     expect(schemaFingerprint(db)).toMatchSnapshot();
   });
 
@@ -61,10 +61,10 @@ describe("DB migration safety-net (097)", () => {
     const counts = tableCounts(db1);
     db1.close();
 
-    const db2 = openDb(path); // re-open — must be a no-op migration
+    const db2 = openDb(path);
     expect(userVersion(db2)).toBe(v);
     expect(tableCounts(db2)).toEqual(counts);
-    // data is actually readable after re-open
+
     expect((await listAgents(db2)).some((a) => a.id === "agent-1")).toBe(true);
     expect(effectiveText(await latestStandup(sqliteStoreFor(db2)))).toBe("## What I did\n- shipped (edited)");
     db2.close();
@@ -80,27 +80,27 @@ describe("DB migration safety-net (097)", () => {
     const db = freshDb();
     await seed(db);
 
-    // agent
+
     expect((await listAgents(db)).some((a) => a.id === "agent-1")).toBe(true);
-    // spinoff
+
     expect((await listSpinoffs(db)).some((s) => s.ticket_ref === "CUE-9388")).toBe(true);
-    // standup: edit wins, then posted advances the boundary
+
     expect(effectiveText((await latestStandup(sqliteStoreFor(db))))).toBe("## What I did\n- shipped (edited)");
     expect((await markPosted(sqliteStoreFor(db), "2026-07-18"))).toBe(true);
     expect((await latestStandup(sqliteStoreFor(db)))!.status).toBe("posted");
 
-    // status snapshot composes without error over the seeded data (inject an empty wayfinder
-    // frontier fetcher — 221 — so the snapshot never hits GitHub in tests)
+
+
     const s = await buildStatus(db, async () => []);
     expect(Array.isArray(s.agents)).toBe(true);
   });
 
   test("e2e through the CLI: seed via commands, read via --json", async () => {
     const path = freshDbPath();
-    // seed through the real CLI
+
     expect((await runCli(path, ["agent", "register", "--id", "agent-1", "--status", "working"])).code).toBe(0);
 
-    // read back via --json — structural assertions (timestamps are volatile, so don't pin them)
+
     const status = await runCli(path, ["status", "--json"]);
     expect(status.code).toBe(0);
     const snap = JSON.parse(status.out);
@@ -109,9 +109,9 @@ describe("DB migration safety-net (097)", () => {
     expect(snap.agents.some((a: { id: string }) => a.id === "agent-1")).toBe(true);
   });
 
-  // ── 099: the drizzle-migrate() open path ────────────────────────────────────────────────────────
-  // Scenario 1 (fresh DB): 0000 runs → fts5 virtual tables (+ shadow tables) exist and MATCH works.
-  // The fingerprint golden (test above, via freshDb) already anchors the fresh schema to the snapshot.
+
+
+
   test("scenario 1 — fresh DB via drizzle migrate() creates the fts5 virtual tables + MATCH works", () => {
     const db = freshDb();
     for (const t of ["item_fts", "pr_comment_fts", "item_fts_data", "pr_comment_fts_data"]) {
@@ -123,7 +123,7 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0001 (126/127): a fresh DB via drizzle migrate() creates the additive Gmail/Calendar tables + fts.
+
   test("0001 — fresh DB has email_message / calendar_event / email_fts and email_fts MATCH works", () => {
     const db = freshDb();
     for (const t of ["email_message", "calendar_event", "email_fts", "email_fts_data"]) {
@@ -136,13 +136,13 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0004 (099/100): a fresh DB via drizzle migrate() has the WhatsApp tables + person.whatsapp_jid.
+
   test("0004 — fresh DB has whatsapp_message / whatsapp_fts + person.whatsapp_jid and MATCH works", () => {
     const db = freshDb();
     for (const t of ["whatsapp_message", "whatsapp_fts", "whatsapp_fts_data"]) {
       expect(tableNames(db)).toContain(t);
     }
-    // person gained the additive whatsapp_jid column
+
     const cols = (db.query("PRAGMA table_info(person)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("whatsapp_jid");
 
@@ -157,12 +157,12 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0005 (142): a fresh DB via drizzle migrate() has the three additive person comms-profile columns.
+
   test("0005 — fresh DB has person.relationship / comms_style / comms_notes", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(person)").all() as { name: string }[]).map((c) => c.name);
     for (const c of ["relationship", "comms_style", "comms_notes"]) expect(cols).toContain(c);
-    // they are usable + nullable (insert with none set, then set them)
+
     db.query("INSERT INTO person(real_name, created_at, updated_at) VALUES('Taylor','2026-07-19','2026-07-19')").run();
     db.query("UPDATE person SET relationship='colleague', comms_style='formal', comms_notes='prefers email' WHERE real_name='Taylor'").run();
     const row = db.query("SELECT relationship, comms_style, comms_notes FROM person WHERE real_name='Taylor'").get() as {
@@ -174,12 +174,12 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0007 (158): a fresh DB via drizzle migrate() has the additive whatsapp_message.transcript column.
+
   test("0007 — fresh DB has whatsapp_message.transcript (additive, nullable)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(whatsapp_message)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("transcript");
-    // usable + nullable: insert with none set, then set it
+
     db.query(
       "INSERT INTO whatsapp_message(id, chat_jid, ts, media_type, created_at) VALUES('m1','27000000003@s.whatsapp.net','2026-07-18T00:00:00.000Z','audio','2026-07-18T00:00:00.000Z')",
     ).run();
@@ -189,7 +189,7 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0011: a fresh DB has the additive project_secret table, one row per (project, name, version).
+
   test("0011: fresh DB has project_secret (additive, versioned per project and name)", () => {
     const db = freshDb();
     expect(tableNames(db)).toContain("project_secret");
@@ -199,8 +199,8 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // The archive tables: one per table a project move takes rows from, each with the live table's columns plus
-  // archived_at, and no key, so the same row archived twice is two rows, never a refusal.
+
+
   test("archive tables: fresh DB has archive_item with item's columns plus archived_at, and no key", () => {
     const db = freshDb();
     const names = tableNames(db);
@@ -215,12 +215,12 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0010 (198b): a fresh DB via drizzle migrate() has the additive whatsapp_message.media_desc column.
+
   test("0010 — fresh DB has whatsapp_message.media_desc (additive, nullable)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(whatsapp_message)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("media_desc");
-    // usable + nullable: insert an image with none set, then set it to a vision description
+
     db.query(
       "INSERT INTO whatsapp_message(id, chat_jid, ts, media_type, created_at) VALUES('m1','27000000003@s.whatsapp.net','2026-07-18T00:00:00.000Z','image','2026-07-18T00:00:00.000Z')",
     ).run();
@@ -230,12 +230,12 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0009 (186b): a fresh DB via drizzle migrate() has the additive whatsapp_message.status column.
+
   test("0009 — fresh DB has whatsapp_message.status (additive, nullable)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(whatsapp_message)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("status");
-    // usable + nullable: insert with none set (NULL = sent), then set it to a receipt state
+
     db.query(
       "INSERT INTO whatsapp_message(id, chat_jid, ts, is_from_me, created_at) VALUES('m1','27000000003@s.whatsapp.net','2026-07-18T00:00:00.000Z',1,'2026-07-18T00:00:00.000Z')",
     ).run();
@@ -245,12 +245,12 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0008 (169): a fresh DB via drizzle migrate() has the additive whatsapp_chat_pref table with the
-  // hidden/ai_disabled flags defaulting to 0 and chat_jid as the primary key (upsert on canonical jid).
+
+
   test("0008 — fresh DB has whatsapp_chat_pref (chat_jid PK, hidden/ai_disabled default 0)", () => {
     const db = freshDb();
     expect(tableNames(db)).toContain("whatsapp_chat_pref");
-    // defaults: insert only the required chat_jid + updated_at → both flags default to 0
+
     db.query(
       "INSERT INTO whatsapp_chat_pref(chat_jid, updated_at) VALUES('27000000003@s.whatsapp.net','2026-07-19T00:00:00.000Z')",
     ).run();
@@ -258,7 +258,7 @@ describe("DB migration safety-net (097)", () => {
       .query("SELECT hidden, ai_disabled FROM whatsapp_chat_pref WHERE chat_jid='27000000003@s.whatsapp.net'")
       .get() as { hidden: number; ai_disabled: number };
     expect(row).toEqual({ hidden: 0, ai_disabled: 0 });
-    // chat_jid is the PK → a second row for the same jid is rejected
+
     expect(() =>
       db
         .query(
@@ -269,8 +269,8 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0012 (190a): a fresh DB via drizzle migrate() has the additive favorite flag on whatsapp_chat_pref,
-  // defaulting to 0 (ADD COLUMN — the table itself was created by 0008; no rebuild).
+
+
   test("0012 — fresh DB has whatsapp_chat_pref.favorite (defaults to 0)", () => {
     const db = freshDb();
     db.query(
@@ -283,8 +283,8 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0029 (ob 582): a fresh DB via drizzle migrate() has the deploy table — ONE row per deploy target
-  // (target PK), holding what the last deploy attempt left actually in service.
+
+
   test("0029 — fresh DB has deploy (target PK, one row per target)", () => {
     const db = freshDb();
     expect(tableNames(db)).toContain("deploy");
@@ -294,8 +294,8 @@ describe("DB migration safety-net (097)", () => {
     db.query(
       "INSERT INTO deploy(target, host, unit, sha, at, result) VALUES('live','api-host','omnislash-web.service','320207e9a1b2c3d4e5f60718293a4b5c6d7e8f901','2026-09-03T12:00:00.000Z','ok')",
     ).run();
-    // target is the PK → a second row for the same target is rejected (the upsert path REPLACES, it
-    // never appends), while a different target is a separate row
+
+
     expect(() =>
       db
         .query(
@@ -310,15 +310,15 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0015 (#55): a fresh DB via drizzle migrate() has the five additive spinoff token columns, each
-  // nullable and defaulting to 0 (ADD COLUMN, the spinoff table itself was created by 0000; no rebuild).
+
+
   test("0015 - fresh DB has the spinoff token columns (additive, default 0)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(spinoff)").all() as { name: string }[]).map((c) => c.name);
     for (const c of ["input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens", "total_tokens"]) {
       expect(cols).toContain(c);
     }
-    // usable + default 0: insert a row with none set, then all five read back as 0
+
     db.query(
       "INSERT INTO spinoff(ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES('#55','/r','b','/wt','agent','do it','pending','2026-07-21')",
     ).run();
@@ -335,14 +335,14 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0016 (#56): a fresh DB via drizzle migrate() has the two additive triage-inbox columns on `item`:
-  // triage (INTEGER, defaults to 0) and origin_repo (nullable TEXT). ADD COLUMN, no rebuild.
+
+
   test("0016 - fresh DB has item.triage (default 0) + item.origin_repo (nullable)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(item)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("triage");
     expect(cols).toContain("origin_repo");
-    // default: insert an item without setting either, triage defaults to 0, origin_repo NULL
+
     db.query(
       "INSERT INTO item(id, type, title, status, created_at, updated_at) VALUES('t1','task','handed over','open','2026-07-21','2026-07-21')",
     ).run();
@@ -351,7 +351,7 @@ describe("DB migration safety-net (097)", () => {
       origin_repo: string | null;
     };
     expect(row).toEqual({ triage: 0, origin_repo: null });
-    // usable: flag it + record an origin repo
+
     db.query("UPDATE item SET triage=1, origin_repo='cue-frontend' WHERE id='t1'").run();
     expect(db.query("SELECT triage, origin_repo FROM item WHERE id='t1'").get()).toEqual({
       triage: 1,
@@ -360,14 +360,14 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0017 (issue #61, folds #60): a fresh DB via drizzle migrate() has the additive spinoff.base_sha
-  // column (nullable TEXT, no default). ADD COLUMN, no rebuild - the spinoff table itself was created
-  // by 0000 and already grew the five #55 token columns via 0015.
+
+
+
   test("0017 - fresh DB has spinoff.base_sha (additive, nullable)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(spinoff)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("base_sha");
-    // usable + nullable: insert a row with none set, then set it (as launch/adoption would)
+
     db.query(
       "INSERT INTO spinoff(ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES('#61','/r','b','/wt','agent','do it','pending','2026-07-21')",
     ).run();
@@ -377,14 +377,14 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0019 (issue #41): a fresh DB via drizzle migrate() has the additive spinoff.reported_at column
-  // (nullable TEXT, no default). ADD COLUMN, no rebuild - the spinoff table itself was created by 0000
-  // and already grew 0015's five token columns and 0017's base_sha.
+
+
+
   test("0019 - fresh DB has spinoff.reported_at (additive, nullable)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(spinoff)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("reported_at");
-    // usable + nullable: insert a row with none set, then stamp it (as a watch report would)
+
     db.query(
       "INSERT INTO spinoff(ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES('#41','/r','b','/wt','agent','do it','pending','2026-07-28')",
     ).run();
@@ -394,16 +394,16 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0020 (issue #125): a fresh DB via drizzle migrate() has the additive `launcher` column on BOTH
-  // spinoff and agent (nullable TEXT, no default, NO backfill). Two ADD COLUMNs, no rebuild - both
-  // tables were created by 0000 and only ever grow appended columns.
+
+
+
   test("0020 - fresh DB has spinoff.launcher + agent.launcher (additive, nullable, no backfill)", () => {
     const db = freshDb();
     const spinoffCols = (db.query("PRAGMA table_info(spinoff)").all() as { name: string }[]).map((c) => c.name);
     const agentCols = (db.query("PRAGMA table_info(agent)").all() as { name: string }[]).map((c) => c.name);
     expect(spinoffCols).toContain("launcher");
     expect(agentCols).toContain("launcher");
-    // usable + nullable on both: a row written without one reads NULL ("unknown"), then takes a value
+
     db.query(
       "INSERT INTO spinoff(ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES('#125','/r','b','/wt','agent','do it','pending','2026-07-28')",
     ).run();
@@ -419,9 +419,9 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0022 (issue #126): a fresh DB via drizzle migrate() has the additive session_id column on BOTH
-  // spinoff and agent (nullable TEXT, no default). ADD COLUMN on tables 0000 created - no rebuild - and
-  // no backfill, because a launch that was never given a session id has nothing to resume.
+
+
+
   test("0022 - fresh DB has spinoff.session_id and agent.session_id (additive, nullable)", async () => {
     const db = freshDb();
     for (const table of ["spinoff", "agent"]) {
@@ -442,9 +442,9 @@ describe("DB migration safety-net (097)", () => {
     );
   });
 
-  // 0021 (issue #151): a fresh DB via drizzle migrate() has the additive spinoff.launch_attempts column
-  // (INTEGER, default 0). ADD COLUMN, no rebuild. It defaults rather than being nullable because the
-  // count is what BOUNDS the retry of a reported spawn failure, and "no launches yet" is 0, not unknown.
+
+
+
   test("0021 - fresh DB has spinoff.launch_attempts (additive, default 0)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(spinoff)").all() as { name: string }[]).map((c) => c.name);
@@ -463,7 +463,7 @@ describe("DB migration safety-net (097)", () => {
     const db = freshDb();
     const cols = (db.query("PRAGMA table_info(email_message)").all() as { name: string; notnull: number }[]);
     expect(cols.find((c) => c.name === "account")?.notnull).toBe(1);
-    // Put the table back to its shape before 0019, store a row, then run the 0019 statement on it.
+
     db.query("ALTER TABLE email_message DROP COLUMN account").run();
     db.query("INSERT INTO email_message(id, subject) VALUES('old-1', 'before accounts')").run();
     db.query(readFileSync(join(SQLITE_MIGRATIONS, "0019_email_account.sql"), "utf8").trim()).run();

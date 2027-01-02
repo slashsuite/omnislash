@@ -6,9 +6,9 @@ import { commitsAheadFor, readCommitState, rowVerdictState } from "../src/comman
 import { assessGateable, renderGateableList } from "../src/spinoff-gateable.ts";
 import { readyingNote } from "../../../apps/cli/src/t3/dispatch.ts";
 
-// OB-2228: a branch with no commit past main has its HEAD on a main commit. readCommitState fell back to
-// HEAD when the main..branch range was empty, so it read main's own State line, and `ob spinoff gateable`
-// called a no-change handoff landable. Real git in a temp repo, as 1639 does, because the range is git's.
+
+
+
 
 function git(cwd: string, ...args: string[]): string {
   const p = Bun.spawnSync(

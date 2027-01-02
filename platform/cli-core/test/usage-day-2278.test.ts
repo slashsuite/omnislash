@@ -1,5 +1,5 @@
-// OB-2278: `ob usage day`. Fixture transcripts are invented and small (fixtures/usage-2278); the row lookup
-// and the agent registry are faked through the seam, so nothing reads the live tracker or the real home.
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { migratedDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -19,13 +19,13 @@ const FIX = join(import.meta.dir, "fixtures/usage-2278");
 const ROOT = join(FIX, "projects");
 const DAY = { since: new Date("2026-11-17T00:00:00Z"), until: new Date("2026-11-18T00:00:00Z") };
 
-// By hand, dollars per million input-equivalent tokens times the class weights:
-const A = 3.36e-6 * (10 + 5 * 100 + 0.1 * 1000 + 2 * 200); // opus, split over two records, 1h write
-const B = 3.36e-6 * (5 * 10 + 0.1 * 100000); // opus, sidechain
-const D = 7.0e-6 * (1000 + 1.25 * 500); // fable, old-style cache_creation_input_tokens (5 minute)
-const E = 0.34e-6 * (5 * 2000); // haiku, in a subagents/ file
-const F = 1.77e-6 * 100; // sonnet
-const P = 0.34e-6 * (5 * 1000); // haiku, the day before
+
+const A = 3.36e-6 * (10 + 5 * 100 + 0.1 * 1000 + 2 * 200);
+const B = 3.36e-6 * (5 * 10 + 0.1 * 100000);
+const D = 7.0e-6 * (1000 + 1.25 * 500);
+const E = 0.34e-6 * (5 * 2000);
+const F = 1.77e-6 * 100;
+const P = 0.34e-6 * (5 * 1000);
 
 const ROWS = [
   { ticket_ref: "OB-2276", repo: "acme", worktree: "/home/u/dev/acme.ob-2276", brief: "OB-2276 · GitHub webhooks into ob\n\n## Problem" },
@@ -89,7 +89,7 @@ describe("the scan (1, 2)", () => {
   test("a split message counts once; outside the window and <synthetic> count zero", () => {
     const [r] = scanUsage(ROOT, [DAY]);
     const opus = r!.byModel.find((m) => m.model === "claude-opus-5-5")!;
-    expect(opus.calls).toBe(2); // msg_a once, msg_b; msg_c is on the 15th
+    expect(opus.calls).toBe(2);
     expect(r!.byModel.some((m) => m.model === "<synthetic>")).toBe(false);
   });
 
@@ -100,13 +100,13 @@ describe("the scan (1, 2)", () => {
     expect(s2.cost).toBeCloseTo(D + E, 12);
     expect(s2.peakContext).toBe(1500);
     const s1 = r!.sessions.find((s) => s.session === "s1")!;
-    expect(s1.peakContext).toBe(1210); // the sidechain's 100k read is not the main context
+    expect(s1.peakContext).toBe(1210);
   });
 
   test("project lines are ob projects only; every other cwd is one 'not an ob project' line (#610)", () => {
     const [r] = scanUsage(ROOT, [DAY], { project: projectOf });
     expect(r!.projects.map((p) => [p.name, p.calls])).toEqual([
-      ["acme", 4], // the ob-2276 worktree (from a subdirectory) and the main checkout with its subagent
+      ["acme", 4],
       [NOT_OB_PROJECT, 1],
     ]);
     expect(r!.projects[1]!.cost).toBeCloseTo(F, 12);
@@ -126,8 +126,8 @@ describe("ob projects (#610)", () => {
     expect(projectOf("/home/u/dev/hackcove.hc-262")).toBe("hackcove");
     expect(projectOf("/home/u/dev/stayawake")).toBe("StayAwake");
     expect(projectOf("/home/u/.t3/worktrees/hackcove/t3-a7c1eb93")).toBe("hackcove");
-    expect(projectOf("/home/u/dev/hackcove-docs")).toBeNull(); // a sibling directory, not a checkout
-    expect(projectOf("/home/u/dev/cue-backend")).toBeNull(); // not in ob project list
+    expect(projectOf("/home/u/dev/hackcove-docs")).toBeNull();
+    expect(projectOf("/home/u/dev/cue-backend")).toBeNull();
     expect(projectOf("/home/u/.t3/scratch/2026-11-16-x")).toBeNull();
     expect(projectOf("/home/u/dev")).toBeNull();
     expect(projectOf(null)).toBeNull();
@@ -139,7 +139,7 @@ describe("ob projects (#610)", () => {
   });
 
   test("a checkout in a team folder, and its worktree, belong to the project; other folders' do not", () => {
-    // Team `hackcove` has a project's name: its old checkout was the folder itself.
+
     const of = buildProjectOf(PROJECTS, [], "/home/u", ["crew", "hackcove"]);
     expect(of("/home/u/dev/crew/acme")).toBe("acme");
     expect(of("/home/u/dev/crew/stayawake.app-12/src")).toBe("StayAwake");
@@ -257,7 +257,7 @@ describe("ob usage day (1, 3, 5)", () => {
       expect(agRes.code).toBe(0);
       expect(JSON.parse(agRes.out).weekly.usedPercent).toBe(14);
 
-      // Missing gemini-weekly window -> weekly is null
+
       writeFileSync(join(caches, "antigravity.json"), JSON.stringify({ usageLimits: { windows: [] } }));
       const missingRes = await runCli(migratedDbPath(), [...ARGS, "--json"]);
       expect(missingRes.code).toBe(0);

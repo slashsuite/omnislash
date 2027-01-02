@@ -1,6 +1,6 @@
-// OB-2131: the go check's planned files against the branch's changed files, the `files:` line of
-// `ob spinoff gateable` and `ob spinoff show`. The OB-2132 audit found a 12.5% planning-miss rate when under
-// half the planned files were touched, against 4.0% when all were, so the line says to read why. Pure.
+
+
+
 
 export interface FilesComparison {
   planned: string[];

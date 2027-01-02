@@ -51,7 +51,7 @@ function fixtureDdl(): string {
   created_at timestamptz NOT NULL DEFAULT now()
 )`);
   parts.push(`CREATE INDEX note_item_idx ON note (item_id)`);
-  // The bulk: same shape, enough of them to reproduce the real schema's reset cost.
+
   for (let i = 0; i < 71; i++) {
     parts.push(`CREATE TABLE fixture_${i} (
   id serial PRIMARY KEY,

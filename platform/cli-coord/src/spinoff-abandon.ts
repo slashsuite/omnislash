@@ -5,11 +5,11 @@ import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
 import { isDemoRow } from "./spinoff-demo.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
 
-// `ob spinoff abandon` (ob 1697): retire a launched-but-unbuilt spinoff the architect started by mistake.
-// Before it, the only way to settle such a row was `ob close`, which stamps it LANDED and poisons the
-// tier data `spinoff mix` reads. An abandoned row is an ordinary `failed` row whose error carries a marker
-// prefix: the status column is free text and a new status would be a migration for one word, but a
-// prefix on the error the stamp already writes needs nothing new anywhere. `spinoff mix` reads the marker.
+
+
+
+
+
 
 const ABANDONED_PREFIX = "abandoned:";
 

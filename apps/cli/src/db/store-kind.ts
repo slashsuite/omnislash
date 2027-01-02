@@ -1,9 +1,9 @@
-// ob 337: which engine this process is configured to use, in a module that depends on NOTHING but errors.ts.
-//
-// This lived in store.ts (ob 324) and still reads from there, unchanged, via a re-export. It was split out
-// because db.ts's openDb has to ask the question too -- that is the whole of the two-live-stores guard --
-// and store.ts imports db.ts, so asking it from there would be a cycle. The alternative was db.ts parsing
-// the variable itself, which is how one setting quietly becomes two settings that disagree.
+
+
+
+
+
+
 import { AppError } from "../errors.ts";
 
 export type StoreKind = "sqlite" | "postgres";

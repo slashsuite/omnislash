@@ -16,11 +16,11 @@ import {
   type VisionEngine,
 } from "../src/whatsapp/describe.ts";
 
-// Ticket 198b — WhatsApp image vision-description + cache. NO live bridge, network, or vision
-// subprocess (mlx_vlm.generate / claude -p): the bridge download is a mock fetch, the bridge-saved
-// file is a real temp file, and the vision engine is injected. Asserts describe stores its result,
-// reuses the cache, and degrades gracefully. (Engine-level plumbing — argv, banner, timeouts,
-// selection — is covered in whatsapp-vision-engine.test.ts.)
+
+
+
+
+
 
 const TOKEN = "super-secret-bridge-token-XYZ";
 const CHAT = "27000000003@s.whatsapp.net";
@@ -95,11 +95,11 @@ describe("whatsapp image description (198b)", () => {
     )[0]!;
     expect(stored.media_desc).toBe("a photo of a leaking sink");
 
-    // re-run: returns the stored description WITHOUT downloading or re-running the engine
+
     const again = await describeWhatsappImage(db, { chatJid: CHAT, id: "img1", engine: countingEngine, fetch: fetchFn, cacheDir });
     expect(again).toEqual({ ok: true, text: "a photo of a leaking sink" });
     expect(describeCalls).toBe(1);
-    expect(calls).toHaveLength(1); // media downloaded once
+    expect(calls).toHaveLength(1);
     await lease.release();
   }, PG_BUDGET);
 
@@ -114,7 +114,7 @@ describe("whatsapp image description (198b)", () => {
     const res = await describeWhatsappImage(db, { chatJid: CHAT, id: "img2", engine: downEngine, fetch: fetchFn, cacheDir });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toMatch(/unavailable/);
-    expect(calls).toHaveLength(0); // never downloaded
+    expect(calls).toHaveLength(0);
     const stored = (
       (await lease.sql.unsafe("SELECT media_desc FROM whatsapp_message WHERE id='img2'")) as {
         media_desc: string | null;
@@ -177,8 +177,8 @@ describe("whatsapp image description (198b)", () => {
 
   test("defaultVisionEngine reports unavailable rather than throwing when the mlx-vlm binary is absent", async () => {
     const { lease, db } = await setup();
-    // Force the default-engine pre-flight DOWN deterministically regardless of what this machine has on
-    // PATH: an absolute path that cannot exist. available() must return ok:false, never throw.
+
+
     await setConfig(db, "vision_bin_path", "/definitely/not/installed/mlx_vlm.generate");
     const engine = await defaultVisionEngine(db);
     const avail = engine.available();

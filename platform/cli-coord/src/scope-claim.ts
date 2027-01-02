@@ -28,7 +28,7 @@ export async function lockProject(s: Store, row: SpinoffRow) {
   return project;
 }
 
-// Only host-configured checkouts qualify. Never run a fetch or use a path supplied by a drain.
+
 async function hostGraph(s: Store, project: string) {
   try {
     const root = JSON.parse(await getConfig(s, "repo_checkouts") ?? "{}")[project];

@@ -10,8 +10,8 @@ import {
   ReviewReadersError,
 } from "../../../apps/cli/src/review-readers.ts";
 
-// The fallback a reader runs when it is unavailable is a setting (per reader), not a constant: the default is
-// no fallback (readers are Opus only, OS-256), and the dashboard or `ob review readers fallback` sets or clears it.
+
+
 /** The defaults with neon added: since OS-299 the defaults name opus alone. */
 const withNeon = () => withReader(defaultReviewReaders(), "neon", "antigravity:gemini-4-neon");
 
@@ -85,7 +85,7 @@ describe("configurable review fallbacks", () => {
     ).toThrow(/reader 'opus' cannot fall back to 'neon': its model 'antigravity:gemini-4-neon' is not a Claude model/);
     const v = withFallback(withReader(defaultReviewReaders(), "sonnet", "claude-sonnet-5-5"), "opus", "sonnet");
     expect(() => withReader(v, "sonnet", "antigravity:gemini-4-neon")).toThrow(/reader 'opus' cannot fall back to 'sonnet'/);
-    // Another reader may still fall back across providers.
+
     expect(fallbackOf(withFallback(withNeon(), "neon", "opus"), "neon")).toBe("opus");
   });
 });

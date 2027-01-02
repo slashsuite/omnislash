@@ -13,7 +13,7 @@ import {
 } from "../../../apps/cli/src/wayfinder.ts";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 
-// Build a raw GitHub issue as the fetch seam would yield it.
+
 function issue(p: Partial<GithubIssue> & { number: number }): GithubIssue {
   return {
     number: p.number,
@@ -26,7 +26,7 @@ function issue(p: Partial<GithubIssue> & { number: number }): GithubIssue {
   };
 }
 
-// A wayfinder dir near cwd so readFrontier proceeds to the (injected) fetch.
+
 function scaffoldMapDir(): string {
   const root = mkdtempSync(join(tmpdir(), "wf-"));
   mkdirSync(join(root, "wayfinder"), { recursive: true });
@@ -39,7 +39,7 @@ describe("wayfinder frontier reader (221)", () => {
     expect(parseBlockedBy("no blockers here")).toEqual([]);
     expect(parseBlockedBy("Blocked by #18")).toEqual([18]);
     expect(parseBlockedBy("intro\nBlocked by #18 #17 #20\nmore")).toEqual([18, 17, 20]);
-    expect(parseBlockedBy("blocked by: #5, #6")).toEqual([5, 6]); // case + punctuation tolerant
+    expect(parseBlockedBy("blocked by: #5, #6")).toEqual([5, 6]);
   });
 
   test("toTicket maps issue → ticket shape (number, state, assignee, blocked_by, url)", () => {
@@ -61,16 +61,16 @@ describe("wayfinder frontier reader (221)", () => {
   test("computeFrontier: takeable = open + unassigned + all blockers closed; blocked = the rest", () => {
     const tickets = [
       issue({ number: 58, state: "CLOSED" }),
-      issue({ number: 59, state: "OPEN", body: "Blocked by #58" }), // blocker closed → takeable
-      issue({ number: 60, state: "OPEN" }), // unblocked → takeable
-      issue({ number: 61, state: "OPEN", body: "Blocked by #60" }), // blocker still open → blocked
-      issue({ number: 62, state: "OPEN", assignees: ["alex-example"] }), // claimed → not takeable
-      issue({ number: 57, state: "CLOSED" }), // done → not in frontier
-      issue({ number: 5, state: "OPEN", labels: ["wayfinder:epic"] }), // an epic, no blockers → takeable
+      issue({ number: 59, state: "OPEN", body: "Blocked by #58" }),
+      issue({ number: 60, state: "OPEN" }),
+      issue({ number: 61, state: "OPEN", body: "Blocked by #60" }),
+      issue({ number: 62, state: "OPEN", assignees: ["alex-example"] }),
+      issue({ number: 57, state: "CLOSED" }),
+      issue({ number: 5, state: "OPEN", labels: ["wayfinder:epic"] }),
     ].map(toTicket);
     const { takeable, blocked } = computeFrontier(tickets);
-    expect(takeable.map((t) => t.id)).toEqual([5, 59, 60]); // sorted ascending by number
-    expect(blocked).toBe(2); // 61 (blocked) + 62 (claimed)
+    expect(takeable.map((t) => t.id)).toEqual([5, 59, 60]);
+    expect(blocked).toBe(2);
   });
 
   test("readFrontier: no wayfinder dir near cwd → null (no fetch)", async () => {
@@ -96,7 +96,7 @@ describe("wayfinder frontier reader (221)", () => {
     expect(view).not.toBeNull();
     expect(view!.dir).toBe(join(root, "wayfinder"));
     expect(view!.takeable.map((t) => t.id)).toEqual([59, 60]);
-    expect(view!.blocked).toBe(1); // 61 still blocked by open #60
+    expect(view!.blocked).toBe(1);
   });
 
   test("readFrontier: any fetch/network error degrades to null (never throws)", async () => {

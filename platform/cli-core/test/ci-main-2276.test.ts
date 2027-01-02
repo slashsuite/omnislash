@@ -1,7 +1,7 @@
-// OB-2276: GitHub webhooks into ob, and a red run on `main` tells the team's sentinel.
-// The receiver is driven through `createObApi` with real signed Requests on a throwaway SQLite store, the
-// catch-up and the hooks plan through `runCli` with a fake GitHub REST reader and the real sentinel inbox, and the claim
-// (insert, conflict does nothing, returning) once more on a real Postgres store. Repos are invented.
+
+
+
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -33,7 +33,7 @@ const TOKEN = "test-api-token";
 const KEY = randomBytes(32);
 const AT = "2026-11-17T00:00:00Z";
 
-// --- fixtures ---------------------------------------------------------------------------------------------
+
 
 /** acme/app is in team `acme` (no role threads: the note goes to the sentinel's inbox); lone/site is in no team. */
 function seed(db: ReturnType<typeof openDb>): void {
@@ -176,7 +176,7 @@ function runEvent(over: Record<string, unknown> = {}, action = "completed") {
   return { action, workflow_run: rawRun(over), repository: { full_name: (over.repository as { full_name?: string })?.full_name ?? "acme/app" } };
 }
 
-// --- 1. the receiver -----------------------------------------------------------------------------------------
+
 
 describe("the receiver (Done when 1)", () => {
   test("the route is the exact path under the API prefix, and is listed", () => {
@@ -206,7 +206,7 @@ describe("the receiver (Done when 1)", () => {
     expect(wrong.body.error.code).toBe("unauthorized");
     expect(count(r.db, "github_delivery")).toBe(before);
     expect(count(r.db, "event")).toBe(events);
-    // Any OTHER path still needs the bearer: the exception is the one route.
+
     const api = createObApi({ store: async () => r.store, token: () => ({ token: TOKEN, path: "/x", reason: null, message: null }) });
     expect((await api(new Request(`https://ob.test${OB_API_PREFIX}/github/hooks`, { method: "GET" }))).status).toBe(401);
     expect((await api(new Request(`https://ob.test${GITHUB_WEBHOOK_PATH}`, { method: "GET" }))).status).toBe(401);
@@ -231,7 +231,7 @@ describe("the receiver (Done when 1)", () => {
   });
 });
 
-// --- 2, 3. telling ---------------------------------------------------------------------------------------------
+
 
 describe("a red run on main (Done when 2)", () => {
   test("told once to the sentinel, with repo, workflow, SHA, subject, failing jobs and URL", async () => {
@@ -240,14 +240,14 @@ describe("a red run on main (Done when 2)", () => {
     await r.settle();
     expect(r.sent).toHaveLength(1);
     const note = r.sent[0]!;
-    // No agent row is seeded, so the sentinel has no thread: the note is still stored, and the run is claimed.
+
     expect(note).toMatchObject({ team: "acme", role: "sentinel", from: "ci-main", clientKey: "ob-ci-red-100" });
     expect(count(r.db, "ci_main_notice")).toBe(1);
     for (const want of ["acme/app", "CI", "abcdef1", "feat(AC-1): add the thing", "gate, e2e", "https://github.com/acme/app/actions/runs/100", "failure"]) {
       expect(note.body).toContain(want);
     }
     expect(note.body).not.toContain("lint");
-    // A second delivery of the same run (a new delivery id) tells nobody.
+
     await r.post("workflow_run", "d-2", runEvent());
     await r.settle();
     expect(r.sent).toHaveLength(1);
@@ -307,15 +307,15 @@ describe("recovery (Done when 3)", () => {
     await r.post("workflow_run", "d-2", runEvent({ id: 100 }));
     await r.post("workflow_run", "d-3", runEvent({ id: 99, conclusion: "success" }));
     await r.settle();
-    expect(r.sent).toHaveLength(1); // the red only
-    // Another workflow's green does not recover this one.
+    expect(r.sent).toHaveLength(1);
+
     await r.post("workflow_run", "d-4", runEvent({ id: 120, workflow_id: 8, name: "Docs", conclusion: "success" }));
     await r.settle();
     expect(r.sent).toHaveLength(1);
   });
 });
 
-// --- 4. a failed route, and the catch-up -------------------------------------------------------------------
+
 
 describe("a failed send and the catch-up (Done when 4)", () => {
   test("a failed send records nothing; ob ci main --notify then sends that run once", async () => {
@@ -389,12 +389,12 @@ describe("a failed send and the catch-up (Done when 4)", () => {
     expect(res.out).toContain("app (acme/app)");
     expect(res.out).toMatch(/CI\s+success\s+abcdef1/);
     expect(res.out).toMatch(/Docs\s+success/);
-    expect(res.out).toMatch(/Manual\s+failure/); // a dispatch run is main's gate too
+    expect(res.out).toMatch(/Manual\s+failure/);
     expect(res.out).not.toContain("PR only");
     expect(res.out).not.toMatch(/CI\s+failure/);
     expect(res.out).toContain("site: no runs on main");
     expect(res.out).toContain("notes: no GitHub remote recorded");
-    expect(r.sent).toHaveLength(0); // without --notify nothing is sent
+    expect(r.sent).toHaveLength(0);
 
     const json = JSON.parse((await runCli(r.dbPath, ["ci", "main", "--json", "--project", "app"])).out);
     expect(json).toHaveLength(1);
@@ -408,7 +408,7 @@ describe("a failed send and the catch-up (Done when 4)", () => {
   });
 });
 
-// --- 5. a project in no team -------------------------------------------------------------------------------
+
 
 describe("a project in no team (Done when 5)", () => {
   test("no thread note, and the red run is an alert until it recovers", async () => {
@@ -440,7 +440,7 @@ describe("a project in no team (Done when 5)", () => {
   });
 });
 
-// --- 6. hooks ----------------------------------------------------------------------------------------------
+
 
 describe("ob github hooks (Done when 6)", () => {
   test("without --yes it prints the plan per project and writes nothing", async () => {
@@ -482,12 +482,12 @@ describe("ob github hooks (Done when 6)", () => {
   });
 });
 
-// --- 7. the job --------------------------------------------------------------------------------------------
+
 
 describe("the ci-main job (Done when 7)", () => {
 });
 
-// --- the claim on Postgres ---------------------------------------------------------------------------------
+
 
 describe("on Postgres", () => {
   let store: Store;

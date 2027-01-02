@@ -5,8 +5,8 @@ import type { T3AgentRow, T3SpinoffRow } from "../src/t3/read.ts";
 import { canonicalPath } from "../src/t3/dispatch.ts";
 import { installFakeT3, type FakeT3Install } from "./fake-t3.ts";
 
-// OS-288: `ob t3 settle-sweep` on the fake T3 seam. One case per keep rule, plus the settle and the dry run.
-// No live T3, no network, no database: the ob rows are handed in as the store would read them.
+
+
 
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();

@@ -1,13 +1,13 @@
-// ob 352 -- the router. Auth, validation, dispatch, and the error shape.
-//
-// A plain `(Request) => Promise<Response>`, deliberately: it is mounted inside the dashboard's Bun.serve
-// (map D4) rather than started as a second service, and it is exercised in tests by CALLING it with a
-// Request rather than by binding a port. No framework, and nothing here that needs one -- fifteen routes.
-//
-// The order of business on every request is fixed and worth stating, because getting it wrong is how an
-// API leaks: AUTH FIRST, before the path is looked at, before a body is read, before the store is
-// touched. An unauthenticated request must not be able to tell a real route from a typo, and must not be
-// able to make the server do work.
+
+
+
+
+
+
+
+
+
+
 import { parseExpectVersion } from "../commands/doc.ts";
 import { join } from "node:path";
 import type { Store } from "../db/store.ts";
@@ -221,8 +221,8 @@ function json(body: unknown, status = 200): Response {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      // Nothing here is ever cacheable, and an intermediary that cached a worklist would serve one
-      // session's answer to another.
+
+
       "cache-control": "no-store",
     },
   });
@@ -279,11 +279,11 @@ function unauthorized(): Response {
   });
 }
 
-// --- validation ---------------------------------------------------------------------------------------
-//
-// Each endpoint validates its OWN inputs (D1). These are the primitives, and they all fail the same way:
-// an `invalid_request` naming the field, never a coercion. `Boolean("0")` is true and `"10" >= 3` is
-// false, so a value that arrives as the wrong type is refused rather than quietly reinterpreted.
+
+
+
+
+
 
 /** OS-132: a `model` in a spinoff body, as `[provider:]model` with no empty half, or a 400 (never a row that fails at drain). */
 function modelAskOf(raw: string | undefined): string | null {
@@ -437,8 +437,8 @@ function landByIdFrom(o: Record<string, unknown>, key: string): Record<number, {
 function optPositiveInt(o: Record<string, unknown>, key: string): number | undefined {
   const v = o[key];
   if (v === undefined || v === null) return undefined;
-  // Deliberately NOT Number(v): a numeric STRING is the shape a client that forgot to type its request
-  // sends, and accepting it here is how "10" ends up in arithmetic somewhere further down.
+
+
   if (typeof v !== "number" || !Number.isInteger(v) || v <= 0) bad(`'${key}' must be a positive integer`);
   return v as number;
 }
@@ -568,7 +568,7 @@ function itemQueryFrom(params: URLSearchParams): ItemQuery {
   return query;
 }
 
-// --- OB-2276: the GitHub webhook ----------------------------------------------------------------------
+
 
 /**
  * The body as text, read in chunks and abandoned the moment it passes `max` bytes, so a chunked body with no
@@ -624,7 +624,7 @@ async function githubWebhook(store: Store, req: Request, deps: ObApiDeps): Promi
   return json(result.body, result.status);
 }
 
-// --- dispatch -----------------------------------------------------------------------------------------
+
 
 /**
  * Build the API's fetch handler.
@@ -635,58 +635,58 @@ async function githubWebhook(store: Store, req: Request, deps: ObApiDeps): Promi
  */
 export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response> {
   const mayStart = minuteLimit(20), mayPoll = minuteLimit(600);
-  // 1305: the mint routes and the callback must share one state store or every callback would read as "not
-  // minted by this server". In production it is the state file under a flock, shared across processes (OB-1935).
+
+
   const googleStates = deps.googleHosted?.states ?? createGoogleStateStore(STATE_TTL_MS, GOOGLE_OAUTH_STATE_FILE);
   return async function obApiFetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
 
-    // 1. AUTH, before anything else looks at the request.
+
     const load = deps.token();
     if (load.token === null) {
-      // Not configured (or misconfigured) is a 503, not a 401: this is the SERVER's problem, and a client
-      // told "unauthorized" would go looking for its own token. The message names the path and the fix and
-      // never the token, because there is no token to name.
+
+
+
       return fail("api_disabled", 503, load.message ?? "the ob API is not configured on this host");
     }
-    // 1305: the two hosted-Google browser routes are the ONE exception, and it is deliberate: a phone's
-    // browser cannot send a bearer token, and a 401 here is a flow a phone can never complete. They are
-    // guarded by the one-time state instead (see isGoogleBrowserPath). Everything else still authenticates.
+
+
+
     const browserRoute = isGoogleBrowserPath(url.pathname, req.method) || isGithubWebhookPath(url.pathname, req.method);
-    // OS-178: auth answers WHO, not just yes or no. The admin token is every route; a scoped one (from
-    // ~/.ob_api_tokens.json, re-read per request) is the families and projects its entry names.
+
+
     let principal: Principal = ADMIN_PRINCIPAL;
     let tokensLoaded: TokensLoad | null = null;
     if (!browserRoute) {
       const loadTokens = deps.scopedTokens ?? (() => loadScopedTokens());
       const auth = authenticate(bearerFrom(req), load.token, () => (tokensLoaded ??= loadTokens()));
       if (!auth.ok) {
-        // A refused tokens file is the server's problem, said with its path (never a hash).
+
         if (auth.disabledMessage) return fail("api_disabled", 503, auth.disabledMessage);
         return unauthorized();
       }
       principal = auth.principal;
     }
 
-    // 2. Route.
+
     const rest = url.pathname.slice(OB_API_PREFIX.length).replace(/\/+$/, "");
     const method = req.method.toUpperCase();
 
     try {
-      // decodeURIComponent THROWS on a malformed escape (`/leases/%`), so it is inside the try: outside
-      // it the rejection would escape this handler entirely and the host would answer with a bare 500
-      // carrying none of our error shape. A lease resource is percent-encoded, so this is a live path.
+
+
+
       let segments: string[];
       try {
         segments = rest.split("/").filter((s) => s.length > 0).map((s) => decodeURIComponent(s));
       } catch {
         throw new ApiFault("invalid_request", 400, `the path ${url.pathname} is not valid percent-encoding`);
       }
-      // A team server refuses the owner's personal routes to every caller: the admin token, a scoped token, and
-      // the Google browser paths that skipped auth above. It runs after auth, so a caller with no token learns
-      // nothing about the server's mode, and before the scoped gate, so a scoped token gets the same 404 and not
-      // a 403. The first segment is matched (decoded, so an escaped name cannot slip past), which also covers a
-      // path no route lists. The store is read only for a personal segment.
+
+
+
+
+
       const head = segments[0];
       if (
         head !== undefined &&
@@ -697,9 +697,9 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
       ) {
         return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL, describeRoutes());
       }
-      // OS-178/OS-179: a scoped principal reaches a route only when its OB_API_ROUTES entry is marked
-      // `scoped`, its family is one the token was granted, and a non-GET is marked `write`. Deny by default:
-      // a path with no entry is 403 too, so a route() branch someone forgot to list fails safe.
+
+
+
       const scopedProjects = principal.all ? null : principal.projects;
       if (!principal.all) {
         const entry = matchApiRoute(method, segments);
@@ -711,7 +711,7 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         if (!granted) {
           return fail("forbidden", 403, `${method} ${url.pathname} is not granted to the token of '${principal.user}'`);
         }
-        // OS-179: a scoped write is made as the token's user, whatever the request says.
+
         actingAs.set(req, principal.user);
         const user = principal.user;
         const boundElsewhere = ((tokensLoaded as TokensLoad | null)?.entries ?? []).filter((e) => e.user !== user).flatMap((e) => e.threads ?? []);
@@ -721,8 +721,8 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
           url.searchParams.delete("force");
         }
       }
-      // 1616: the store call has no timeout of its own (a leaked pool slot waits forever), so the request
-      // does. The 504 names the call and the budget instead of the connection sitting open for 43 minutes.
+
+
       const response = await withDeadline(`${method} ${url.pathname}`, apiTimeoutFor(rest, deps.requestTimeoutMs ?? API_REQUEST_TIMEOUT_MS), async () => {
         const store = await deps.store();
         if (head === "person" && method === "POST" && segments.length === 2) {
@@ -773,13 +773,13 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
             return json({ ok: true });
           }
         }
-        // Inside the deadline: resolving the scope is a store call like any other.
+
         const scope = scopedProjects ? await projectScopeFor(store, scopedProjects) : undefined;
         return route(store, req, url, method, segments, deps, googleStates, scope);
       });
       if (response) return response;
-      // A local-only command (map D3) refuses BY NAME with its reason rather than as a generic miss, so a
-      // client that tried to route one here is told it asked the wrong machine, not that it typo'd.
+
+
       const localOnly = segments[0] !== undefined ? OB_API_LOCAL_ONLY[segments[0]] : undefined;
       if (localOnly) {
         return fail(
@@ -797,19 +797,19 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
       );
     } catch (e) {
       if (e instanceof CallTimeoutError) {
-        reportError(e, { daemon: "omnislash-web", route: "ob-api" }); // a stalled store is a server fault
+        reportError(e, { daemon: "omnislash-web", route: "ob-api" });
         return fail("timeout", 504, `the ob API did not finish ${e.call} within ${e.ms}ms (the store may be stalled)`);
       }
       if (e instanceof ApiFault) {
         if (e.status >= 500) reportError(e, { daemon: "omnislash-web", route: "ob-api" });
         return fail(e.code, e.status, e.message);
       }
-      // A UsageError is the domain saying the REQUEST was wrong (an illegal transition, a bad state
-      // name); an AppError is it saying the request was refused. Both are the client's business and both
-      // carry a written message; anything else is ours, and only its message crosses the wire.
+
+
+
       if (e instanceof UsageError) return fail("invalid_request", 400, e.message);
       if (e instanceof AppError) return fail("refused", 409, e.message);
-      // ob 1657: this catch-all keeps the error from `Bun.serve`, so the server faults (5xx) are reported here; a no-op unless Sentry is on.
+
       reportError(e, { daemon: "omnislash-web", route: "ob-api" });
       return fail("internal", 500, e instanceof Error ? e.message : String(e));
     }
@@ -830,10 +830,10 @@ async function route(
 ): Promise<Response | null> {
   const [head, second, third] = segments;
 
-  // OS-179: a scoped request that names an item, row, ticket, agent, lease or team outside its projects is
-  // the 404 a missing one would be. The lists it may read are filtered below, route by route.
+
+
   if (scope) await guardScopedRequest(store, scope, method, segments, () => readJsonAsSent(req.clone() as Request, MAX_BODY_BYTES), url.searchParams.get("by") === "id");
-  // A write to a project that is moving to another server is refused for every token, the admin one too.
+
   await refuseMovingProjectWrite(store, method, segments, () => readJsonAsSent(req.clone() as Request, MAX_BODY_BYTES), url.searchParams.get("by") === "id");
 
   if (head === "health" && segments.length === 1 && method === "GET") {
@@ -850,11 +850,11 @@ async function route(
       const key = reqString(body, "key");
       if (key === "jasper_oidc_issuer" || key === "jasper_signin_domain")
         return fail("forbidden", 403, "Change sign-in settings on the host");
-      // A team server is switched off on the host, never over the API: otherwise one admin call reopens the personal routes.
+
       if (key === "team_server" && (await isTeamServer(store))) {
         return fail("forbidden", 403, TEAM_SERVER_SWITCH_REFUSAL);
       }
-      // The retired key accepts the exact empty string and "off". reqString trims and rejects empty strings.
+
       const value = key === "spinoff_output_style" && typeof body.value === "string"
         ? body.value
         : body.value === null ? null : reqString(body, "value");
@@ -904,8 +904,8 @@ async function route(
     if (segments.length === 1 && method === "GET") {
       return json(await h.triageInbox(store));
     }
-    // The id travels in the path like every other item id, not like a secret name (357): it is not
-    // itself a credential, and `/items/:id/close` set the same precedent.
+
+
     if (second !== undefined && segments.length === 3 && method === "POST") {
       if (third === "clear") return json(await h.triageClear(store, second));
       if (third === "reject") {
@@ -938,9 +938,9 @@ async function route(
         if (parsed === null) bad(`'priority' must be one of ${PRIORITY_OPTIONS}`);
         priorityValue = parsed;
       }
-      // The same two refusals `ob add` makes. The status one matters more here than in the CLI, which
-      // has no `--status` at all: item.status is free TEXT in the schema, so an unvalidated value would
-      // be stored happily and then match no filter, no vocabulary and no transition.
+
+
+
       const type = reqString(body, "type");
       if (!VALID_TYPES.includes(type)) bad(`'type' must be one of ${VALID_TYPES.join("|")}`);
       const status = optString(body, "status");
@@ -1114,7 +1114,7 @@ async function route(
       const since = url.searchParams.get("since")?.trim() || undefined;
       return json(await h.whatsappRecent(store, { limit, since }));
     }
-    // OB-1765: the native WhatsApp screen's reads (Status tray + history, the chat list). Read-only.
+
     if (second === "status" && segments.length === 2 && method === "GET") {
       const limit = queryPositiveInt(url.searchParams, "limit");
       const before = url.searchParams.get("before")?.trim() || undefined;
@@ -1126,8 +1126,8 @@ async function route(
       const limit = queryPositiveInt(url.searchParams, "limit");
       return json(await h.whatsappChats(store, { limit, hidden: queryBool(url.searchParams, "hidden") }));
     }
-    // The dashboard's WhatsApp page: a chat's thread, a message's media and a profile picture. Read-only; the
-    // bridge token stays in the cli-whatsapp fetches, sent only to the loopback bridge.
+
+
     if (second === "thread" && segments.length === 2 && method === "GET") {
       const chatJid = url.searchParams.get("chat_jid")?.trim();
       if (!chatJid) bad("'chat_jid' is required");
@@ -1153,7 +1153,7 @@ async function route(
       const body = await readJson(req);
       return json(await h.whatsappTranscribe(store, { chat_jid: reqString(body, "chat_jid"), id: reqString(body, "id") }, deps.whatsappTranscribe));
     }
-    // OB-1809: the rest of `ob whatsapp`. The cap is the draft one: a base64 attachment is not a small JSON body.
+
     if (second === "send" && segments.length === 2 && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
       const file = body.file === undefined || body.file === null ? undefined : asObject(body.file);
@@ -1217,7 +1217,7 @@ async function route(
         ),
       );
     }
-    // 1757: drafts. Create never sends; send needs `confirm: true` in the body and an EXISTING draft id.
+
     const account = url.searchParams.get("account")?.trim() || undefined;
     if (second === "messages" && segments.length === 3 && method === "GET") {
       return json(await h.gmailMessageRead(store, segments[2]!, deps.gmailDrafts, account));
@@ -1234,7 +1234,7 @@ async function route(
           {
             to: reqString(body, "to"),
             subject: optString(body, "subject"),
-            body: optString(body, "body") ?? "", // not trimmed: the text is the human's, as written
+            body: optString(body, "body") ?? "",
             cc: optString(body, "cc"),
             from: optString(body, "from"),
             reply_to: optString(body, "reply_to"),
@@ -1245,7 +1245,7 @@ async function route(
         ),
       );
     }
-    // OB-1750: list, edit in place, delete (needs ?confirm=true). None of them sends.
+
     if (second === "drafts" && segments.length === 2 && method === "GET") {
       return json(await h.gmailDraftList(store, queryPositiveInt(url.searchParams, "limit"), deps.gmailDrafts, account));
     }
@@ -1282,7 +1282,7 @@ async function route(
     }
     if (second === "drafts" && segments.length === 4 && segments[3] === "send" && method === "POST") {
       const body = await readJson(req);
-      // OB-1910: a send names the hash of the draft the human read; missing or not a string is a 400 before Gmail.
+
       const hash = reqString(body, "hash");
       return json(await h.gmailSendDraft(store, segments[2]!, optBool(body, "confirm") === true, hash, deps.gmailDrafts, account));
     }
@@ -1318,15 +1318,15 @@ async function route(
       now: deps.googleHosted?.now,
       secrets: deps.secrets,
     };
-    // GET /google/auth: the browser entry point (no bearer). It RESUMES a state minted by `auth-url` —
-    // it never mints one, because an unauthenticated mint would let anyone on this host start a flow and
-    // overwrite the stored token with their own account.
+
+
+
     if (second === "auth" && method === "GET") {
       const resumed = await h.googleAuthRedirect(store, url.searchParams.get("state"), hostedDeps);
       if (resumed.ok) return redirect(resumed.url);
       return html(hostedCallbackPage({ reason: resumed.reason }), 400);
     }
-    // GET /google/callback: the browser return (no bearer). Burns the state, then exchanges and stores.
+
     if (second === "callback" && method === "GET") {
       const outcome = await h.googleCallback(
         store,
@@ -1340,7 +1340,7 @@ async function route(
       if (outcome.ok) return html(hostedCallbackPage({ refreshToken: outcome.refreshToken, secret: outcome.secret }));
       return html(hostedCallbackPage({ reason: outcome.reason }), 400);
     }
-    // POST /google/auth-url: authenticated (bearer), the mint `ob google auth-url` calls.
+
     if (second === "auth-url" && method === "POST") {
       const body = await readJson(req);
       const account = optString(body, "account");
@@ -1437,9 +1437,9 @@ async function route(
         worktree: optString(body, "worktree") ?? null,
         branch: optString(body, "branch") ?? null,
         status: status ?? null,
-        // 1189: T3's run word, written only by the run-state mirror. Deliberately not enum-checked HERE:
-        // the one writer reads it off T3's own thread (and skips a status this build does not know), while
-        // ob's `--status` gate above is what keeps the agent's own vocabulary to the five.
+
+
+
         run: optString(body, "run") ?? null,
         note: optString(body, "note") ?? null,
         launcher: optString(body, "launcher") ?? null,
@@ -1475,35 +1475,35 @@ async function route(
     if (second !== undefined && segments.length === 2 && method === "DELETE") {
       const holder = url.searchParams.get("holder")?.trim();
       if (!holder) bad("'holder' is required");
-      // `force` is the only way past a LIVE foreign holder and it stays explicit, here as in the CLI.
+
       const force = queryBool(url.searchParams, "force") === true;
       return json(await h.release(store, normalizeLeaseResource(second), holder, force));
     }
     return null;
   }
 
-  // The secret endpoints (357). EVERY request that names ONE secret is a POST carrying that name in the
-  // BODY. Never a path segment, never a query parameter.
-  //
-  // The secret name never goes in the URL, because a URL can be logged. A url
-  // is logged in places a body is not -- Cloudflare's own request logging, any proxy in front, an access
-  // log the host keeps. A NAME is not as sensitive as a value, but it tells an attacker exactly what
-  // exists and what to go after, and it persists in those logs long after the request is over.
-  //
-  // Checked rather than assumed on the host side (apps/dashboard/serve.ts): the dashboard logs one line
-  // at startup and nothing per request, and an API path is answered HERE before the static layer and
-  // before SSR, so no other handler sees the request at all. If a request logger is ever added there,
-  // this decision is undone by it and the body must stay out of it.
-  //
-  // `GET /secrets` is the sole GET, and it names nothing -- it takes no argument and asks for the list.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   if (head === "secrets") {
     if (segments.length === 1 && method === "GET") {
       return json(await h.secrets(store));
     }
     if (segments.length === 1 && method === "POST") {
       const body = await readJson(req);
-      // `value` goes through reqString like every other field, so an empty or non-string value is refused
-      // by NAME. It is the one validation message in this file that must never quote what it rejected.
+
+
       return json(
         await h.setSecretValue(
           store,
@@ -1523,10 +1523,10 @@ async function route(
     return null;
   }
 
-  // The spinoff queue (360). Every path here is the DATA half; the launch stays on the client. An id, a
-  // holder and a branch travel in POST bodies rather than in the path, following 357's rule -- a url is
-  // logged in Cloudflare's own request logging, in any proxy in front and in whatever the host keeps, none
-  // of which this repo controls.
+
+
+
+
   if (head === "spinoffs") {
     if (segments.length === 1 && method === "GET") {
       const status = url.searchParams.get("status")?.trim();
@@ -1538,9 +1538,9 @@ async function route(
       return json(res);
     }
     if (second === "live" && segments.length === 2 && method === "GET") return json(await h.spinoffLive(store));
-    // 1226: the rows that SERVE one item, resolved on this host because it holds the store. A POST body,
-    // like every other id on this route: a url is logged in Cloudflare's own request logging, in any proxy
-    // in front and in whatever the host keeps.
+
+
+
     if (second === "serving" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       const res = await h.spinoffServing(store, { item_id: reqString(body, "item_id") });
@@ -1550,10 +1550,10 @@ async function route(
       }
       return json(res);
     }
-    // OB-1825: the measure-twice verdict is computed and recorded here; the client only read the inputs.
+
     if (second === "check" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
-      // OB-2131: an older client still sends the bare yes; say what replaced it rather than dropping it into a no-go.
+
       if (body.questions_resolved !== undefined) {
         throw new UsageError("questions_resolved is replaced by resolutions (one entry per checker question): update ob on this client and pass --resolutions");
       }
@@ -1567,7 +1567,7 @@ async function route(
         }),
       );
     }
-    // OS-47: the overlap warning's declared files and its decision, both on the trail.
+
     if (second === "overlap" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       const op = oneOf<"scope" | "declared" | "record">(reqString(body, "op"), ["scope", "declared", "record"], "op");
@@ -1584,7 +1584,7 @@ async function route(
         .map((r) => ({ ticket_ref: r.ticket_ref as string, item_id: typeof r.item_id === "string" ? r.item_id : null }));
       return json(await h.spinoffOverlap(store, { op, refs }));
     }
-    // OB-2131: the go check's planned files live on the trail, which `ob show --json` keeps from a client.
+
     if (second === "planned-files" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       return json(await h.spinoffPlannedFiles(store, { rows: Array.isArray(body.rows) ? (body.rows as SpinoffPlannedFilesRequest["rows"]) : [] }));
@@ -1593,19 +1593,19 @@ async function route(
       const body = await readJson(req);
       const mode = oneOf<SpinoffMode>(reqString(body, "mode"), SPINOFF_MODES, "mode");
       const launcher = optString(body, "launcher")?.trim();
-      // An unknown launcher is refused BY NAME, never defaulted: the flag exists to say WHERE this one
-      // agent goes, and quietly sending it elsewhere is the failure it was added to prevent (#135).
+
+
       if (launcher) oneOf<LauncherName>(launcher, LAUNCHER_NAMES, "launcher");
-      // 1480: an unknown tier is refused by name too — a guessed tier is a guessed model.
+
       const tier = optString(body, "tier")?.trim();
       if (tier) oneOf<SpinoffTier>(tier, SPINOFF_TIERS, "tier");
-      // OS-177: the complexity score, an integer 1-10. It is the routing key; `tier` is the old alias.
+
       const complexity = optPositiveInt(body, "complexity");
       if (complexity !== undefined && complexity > 10) bad("'complexity' must be an integer 1-10");
-      // OB-1815: and an unknown effort level, by name.
+
       const effort = optString(body, "effort")?.trim();
       if (effort) oneOf<SpinoffEffort>(effort, SPINOFF_EFFORTS, "effort");
-      const model = modelAskOf(optString(body, "model")); // OS-132: its shape here; T3's catalog by the client, on its machine
+      const model = modelAskOf(optString(body, "model"));
       const dispatcherThreadId = optString(body, "dispatcher_thread_id")?.trim() || null;
       const dispatchedBy = actingAs.get(req) ?? null;
       const threadCaller = threadCallers.get(req);
@@ -1636,11 +1636,11 @@ async function route(
           trial_model: optString(body, "trial_model")?.trim() || null,
           model,
           dispatcher_thread_id: dispatcherThreadId,
-          // A demo's commits: the client resolved both in its checkout. Dropping base_sha here refused every demo sent over the API.
+
           base_sha: optString(body, "base_sha")?.trim() || null,
           demo_before_sha: optString(body, "demo_before_sha")?.trim() || null,
         },
-        // Who dispatched comes from the token only: a body field of that name is ignored.
+
         { dispatchedBy }),
         201,
       );
@@ -1660,7 +1660,7 @@ async function route(
         caller: optString(body, "caller") ?? null,
       });
       if (scope) {
-        // A scoped token launches only the rows its own user dispatched: it could not stamp any other.
+
         const own = threadCallers.get(req)?.actor;
         res.rows = await filterAsync(res.rows, async (r) => (own === undefined || r.row.dispatched_by === own) && (await spinoffRowInScope(store, scope, r.row)));
         res.remaining_pending = res.rows.length;
@@ -1675,7 +1675,7 @@ async function route(
         await h.spinoffClaim(
           store,
           { base_sha: optString(body, "base_sha"), claim_token: optString(body, "claim_token") ?? undefined, claim_version: body.claim_version === 1 ? 1 : undefined, id: reqPositiveInt(body, "id"), holder: optString(body, "holder") ?? null, host: optString(body, "host")?.trim() || null },
-          // OS-179: the scope is checked inside the claim's one conditional UPDATE, not before it.
+
           scope ? [...scope.ids] : undefined,
         ),
       );
@@ -1684,10 +1684,10 @@ async function route(
       const body = await readJson(req);
       const threadCaller = threadCallers.get(req);
       const outcome = oneOf<"launched" | "failed">(reqString(body, "outcome"), ["launched", "failed"], "outcome");
-      // A scoped failed stamp records no thread: a launch that did not happen shows no thread to be the caller's.
+
       const scopedFailed = threadCaller !== undefined && outcome === "failed";
       if (threadCaller) {
-        // session_id is checked whatever launcher the body names: the stamp falls back to the row's own launcher.
+
         await refuseForeignStampThread(store, threadCaller, reqPositiveInt(body, "id"), [
           { field: "t3_thread_id", id: scopedFailed ? null : optString(body, "t3_thread_id") ?? null },
           { field: "session_id", id: optString(body, "session_id") ?? null },
@@ -1704,9 +1704,9 @@ async function route(
           launcher: optString(body, "launcher") ?? null,
           session_id: optString(body, "session_id") ?? null,
           engine: optString(body, "engine") ?? null,
-          // 1142: the T3 ids are CLIENT facts and this route is the only way they reach the row. Rebuilding
-          // the request field by field silently dropped them, which left every row a t3 launch created with
-          // null thread ids -- and settle-on-close, adoption and the cleanup guard all read those columns.
+
+
+
           t3_thread_id: scopedFailed ? null : optString(body, "t3_thread_id") ?? null,
           t3_run_id: scopedFailed ? null : optString(body, "t3_run_id") ?? null,
           t3_host: optString(body, "t3_host") ?? null,
@@ -1800,7 +1800,7 @@ async function route(
       return json(await h.spinoffPhase(store, { id: reqPositiveInt(body, "id"), phase: optString(body, "phase") ?? "", actor: optString(body, "actor") ?? null }));
     }
     if (second === "trial" && segments.length === 2 && method === "POST") {
-      // OB-1991: the body IS the operation; runTrialOp validates each field and refuses a bad one by name.
+
       const body = await readJson(req);
       if (typeof body.op !== "string") throw new ApiFault("invalid_request", 400, "a trial request needs a string 'op'");
       for (const k of ["ref", "label", "note", "notes", "forfeit", "reason", "ticket_ref", "repo"] as const) {
@@ -1818,7 +1818,7 @@ async function route(
         path: optString(body, "path") ?? null,
         caller: optString(body, "caller") ?? null,
       });
-      // OS-179: a hold outside the scope would name another project's holder; it reads as nothing to clean.
+
       if (scope && res.hold && !(await leaseInScope(store, scope, res.hold.resource))) {
         throw new ApiFault("not_found", 404, `no worktree '${optString(body, "branch") ?? optString(body, "path") ?? ""}'`);
       }
@@ -1835,8 +1835,8 @@ async function route(
       const body = await readJson(req);
       const all = optBool(body, "all") === true;
       const name = optString(body, "name")?.trim();
-      // One or the other, never both and never neither: `{}` would silently check nothing and answer 200
-      // with an empty list, which reads exactly like "everything is fine".
+
+
       if (all && name) bad("give 'name' or 'all', not both");
       if (!all && !name) bad("give 'name' or 'all'");
       return json(await h.credsCheck(store, { name, all }, deps.creds));
@@ -1844,7 +1844,7 @@ async function route(
     return null;
   }
 
-  // 416: already-servable store commands. Purpose-built endpoints, not POST /rpc.
+
   if (head === "projects" && segments.length === 1) {
     if (method === "GET") return json(await h.projects(store, scope));
     if (method === "POST") {
@@ -1854,9 +1854,9 @@ async function route(
     return null;
   }
   if (head === "projects" && second !== undefined) {
-    // A shared project's secrets. The secret's name is in the POST body, never the URL (the 357 rule
-    // above); the project is the only path parameter. A scoped token's actor is stamped by readJson; the admin
-    // token's is the body's `actor`, else "admin".
+
+
+
     if (third === "secrets") {
       if (segments.length === 3 && method === "GET") return json(await h.projectSecretsList(store, second));
       const op = segments[3];
@@ -1868,7 +1868,7 @@ async function route(
       }
       if (op === "set" || op === "rotate") {
         const body = await readJson(req);
-        // An empty or non-string value is refused by NAME, never quoted; a value is stored as sent, whitespace and all.
+
         const input = { name: reqString(body, "name"), value: reqSecretValue(body), actor: optString(body, "actor") ?? "admin" };
         return json(op === "set" ? await h.projectSecretSet(store, second, input, psDeps) : await h.projectSecretRotate(store, second, input, psDeps));
       }
@@ -1892,7 +1892,7 @@ async function route(
     return null;
   }
 
-  // OB-2255: teams.
+
   if (head === "teams" && segments.length === 1) {
     if (method === "GET") {
       const res = await h.teams(store);
@@ -1914,7 +1914,7 @@ async function route(
     }
     return null;
   }
-  // `POST /teams/leave` names no team (a project leaves whatever team it is in); a team's own POSTs are 3 segments.
+
   if (head === "teams" && second === "leave" && segments.length === 2 && method === "POST") {
     const body = await readJson(req);
     return json(await h.teamLeave(store, { projects: optStringArray(body, "projects") ?? [] }));
@@ -1942,7 +1942,7 @@ async function route(
     if (segments.length === 2 && method === "DELETE") {
       return json(await h.teamRemove(store, second, queryBool(url.searchParams, "force") === true));
     }
-    // A team role's inbox (`ob send`, `ob inbox`).
+
     if (third === "inbox") {
       if (segments.length === 3 && method === "POST") {
         const body = await readJson(req);
@@ -1969,7 +1969,7 @@ async function route(
         return json(await h.roleMessagesRead(store, second, { role: reqString(body, "role"), ids: ids as number[], by: reqString(body, "by") }));
       }
     }
-    // A role's start brief and successor note (`ob role brief`, `ob role note`, OS-55).
+
     if (third === "tick" && segments[3] === "dependency-releases" && segments.length === 4 && method === "POST") {
       const body = await readJsonAsSent(req, MAX_BODY_BYTES, true);
       if (url.searchParams.size || Object.keys(body).length) bad("expected an empty object and no query");
@@ -1997,7 +1997,7 @@ async function route(
       return json(await h.roleActivity(store, second));
     }
     if (third === "idle" && segments.length === 3 && method === "POST") {
-      // Check the exact payload as sent, before the common scoped actor stamp adds fields.
+
       const body = await readJsonAsSent(req, MAX_BODY_BYTES);
       if (Object.keys(body).length !== 2 || body.role !== "architect") {
         bad("expected exactly 'role' (architect) and 'observedRevision'");
@@ -2006,7 +2006,7 @@ async function route(
       if (!isArchitectRevision(revision)) bad(`'observedRevision' must be an integer in 0..${MAX_ARCHITECT_REVISION}`);
       return json(await h.roleIdle(store, second, revision));
     }
-    // A role's planned next steps (`ob role next`).
+
     if (third === "steps" && segments.length === 3 && method === "GET") {
       return json(await h.roleStepsOpen(store, second, url.searchParams.get("role")));
     }
@@ -2034,12 +2034,12 @@ async function route(
       if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `run id '${segments[3]}' is not a positive integer`);
       return json(await h.roleNoteShown(store, second, id));
     }
-    // Role runs (`ob role`).
+
     if (third === "runs") {
       if (segments.length === 3 && method === "GET") return json(await h.roleRunsOpen(store, second, url.searchParams.get("role")));
       if (segments.length === 3 && method === "POST") {
-        // Opening a run is only worth it with a thread to record, and only the admin token records one (below), so a
-        // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
+
+
         if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
         refuseOldRoleClient(body);
@@ -2050,8 +2050,8 @@ async function route(
         const id = Number(segments[3]);
         if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `run id '${segments[3]}' is not a positive integer`);
         const body = await readJson(req);
-        // A role run belongs to the server's team, so only the admin token may say which thread it is: a scoped
-        // token setting it could free a role thread for its own dispatch or point the run at another user's thread.
+
+
         if (actingAs.has(req) && "thread_id" in body) {
           throw new ApiFault("forbidden", 403, "a role run's thread_id is set by the server's own token, not a scoped one");
         }
@@ -2111,11 +2111,11 @@ async function route(
     return json(await h.jobsRead(store));
   }
 
-  // OB-1808: a host job answers at once; the child does the work and a client polls. Nothing here waits on it.
+
   if (head === "host-jobs") {
     if (segments.length === 1 && method === "POST") {
       const body = await readJson(req);
-      // The WhatsApp jobs read the owner's messages, so a team server answers them as it does the whatsapp routes.
+
       if (PERSONAL_HOST_JOB_KINDS.has(String(body.kind)) && (await isTeamServer(store))) {
         return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL);
       }
@@ -2126,7 +2126,7 @@ async function route(
     if (id !== undefined && segments.length === 2 && method === "GET") {
       const known = listHostJobs(deps.hostJobs).find((j) => j.id === id);
       if (!known) throw new ApiFault("not_found", 404, `no host job '${id}' on this host`);
-      // Only a finished job carries output, so only then are the store's secrets read to scrub it.
+
       const values = known.status === "running" ? [] : await hostOutputSecretValues(store, deps.secrets?.masterKey);
       const token = deps.token().token;
       const job = readHostJob(id, token ? [token, ...values] : values, deps.hostJobs);
@@ -2143,9 +2143,9 @@ async function route(
     }
   }
 
-  // OB-1808: the name is checked against the snapshot pattern before it reaches a path, so it cannot walk out.
+
   if (head === "db" && second === "snapshots" && segments.length === 3 && method === "GET") {
-    // A snapshot is the whole store, the owner's personal rows with it, so a team server never hands one out.
+
     if (await isTeamServer(store)) return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL);
     const name = segments[2]!;
     if (parseSnapshotName(name) === null) throw new ApiFault("invalid_request", 400, `'${name}' is not a snapshot name`);
@@ -2173,7 +2173,7 @@ async function route(
     if (second === "run" && segments.length === 2 && method === "POST") {
       const requestId = req.headers.get("X-Omnislash-Deploy-Request");
       if (requestId !== null) {
-        // The private sender has exactly one field. Reject duplicate pins before JSON parsing loses them.
+
         const text = await req.text();
         if (text.length > 512) bad("deployment pin too large");
         const pin = /^[ \t\r\n]*\{[ \t\r\n]*"sha"[ \t\r\n]*:[ \t\r\n]*"([a-f0-9]{40})"[ \t\r\n]*\}[ \t\r\n]*$/.exec(text);
@@ -2203,12 +2203,12 @@ async function route(
   if (head === "snapshot" && segments.length === 1 && method === "GET") {
     const res = await h.snapshot(store);
     if (!(await isTeamServer(store))) return json(res);
-    // The WhatsApp feed and Status tray are the owner's; a team server's snapshot carries neither.
+
     const { whatsapp: _feed, whatsappStatus: _tray, ...rest } = res.snapshot;
     return json({ snapshot: rest });
   }
 
-  // OB-2276: the webhook receiver (no bearer: see isGithubWebhookPath), `ob ci main` and `ob github hooks`.
+
   if (head === "github") {
     if (second === "webhook" && segments.length === 2 && method === "POST") return githubWebhook(store, req, deps);
     if (second === "hooks" && segments.length === 2 && method === "GET") return json(await h.githubHooksRead(store, deps.secrets));
@@ -2305,7 +2305,7 @@ async function route(
         await h.docCreateHandler(store, {
           title: reqString(body, "title"),
           project: reqString(body, "project"),
-          // optString, not reqString: reqString trims, and a document's body is kept byte for byte.
+
           body: optString(body, "body") ?? bad("'body' must be a string"),
         }),
         201,
@@ -2383,7 +2383,7 @@ async function route(
     return json(await h.slackUnread(store, { limit: queryPositiveInt(url.searchParams, "limit") }));
   }
 
-  // 456: remaining DATA commands.
+
   if (head === "people") {
     if (segments.length === 1 && method === "GET") return json(await h.peopleList(store));
     if (segments.length === 1 && method === "POST") {
@@ -2416,7 +2416,7 @@ async function route(
     return json(await h.whoisLookup(store, handle));
   }
 
-  // OB-2271: persona tournaments. A match file arrives parsed, in the body; the core validates it.
+
   if (head === "tournaments") {
     if (segments.length === 1 && method === "GET") {
       return json(await h.tournamentList(store, { repo: url.searchParams.get("repo")?.trim() || undefined }));
@@ -2460,7 +2460,7 @@ async function route(
     return null;
   }
 
-  // The good-night lock. `until` arrives as an ISO time the client computed in its own timezone.
+
   if (head === "night") {
     if (segments.length === 1 && method === "GET") return json(await h.night(store));
     if (segments.length === 2 && second === "start" && method === "POST") {
@@ -2474,7 +2474,7 @@ async function route(
     return null;
   }
 
-  // Machine holds for flake work. The machine and its aliases are kept as the client gave them.
+
   if (head === "flake" && segments.length === 2) {
     if (second === "holds" && method === "GET") return json(await h.flakeHolds(store));
     if (second === "hold" && method === "POST") {
@@ -2489,7 +2489,7 @@ async function route(
     return null;
   }
 
-  // OB-2097: the overnight decision log. The project is always in the body (resolved on the caller's machine).
+
   if (head === "overnight" && segments.length === 2) {
     if (second === "start" && method === "POST") {
       const body = await readJson(req);
@@ -2499,7 +2499,7 @@ async function route(
       const body = await readJson(req);
       return json(
         await h.overnightDecide(store, {
-          // title, what and why are checked by the core, so a refusal reads the same as locally.
+
           title: optString(body, "title") ?? "",
           what: optString(body, "what") ?? "",
           why: optString(body, "why") ?? "",
@@ -2566,7 +2566,7 @@ async function route(
     return null;
   }
 
-  // OS-310: scheduled jobs. A job is addressed by its name or id in the path.
+
   if (head === "schedules") {
     if (segments.length === 1 && method === "GET") return json(await h.schedulesList(store, queryBool(url.searchParams, "all") === true));
     if (segments.length === 1 && method === "POST") {
@@ -2588,7 +2588,7 @@ async function route(
       });
       return json(res, 201);
     }
-    // OS-311: the due-evaluation claim and a command run's finish. "tick" and "runs" are reserved job names.
+
     if (segments.length === 2 && second === "tick" && method === "POST") {
       const body = await readJson(req);
       return json(await h.scheduleTick(store, { host: reqString(body, "host"), now: optString(body, "now"), night_locked: optBool(body, "night_locked") }));
@@ -2726,8 +2726,8 @@ async function route(
 export function obApiForStore(store: () => Promise<Store>): (req: Request) => Promise<Response> {
   const load = loadApiToken();
   if (load.message) {
-    // The PATH and the reason, never the token. This is the one line an operator gets when the API is not
-    // serving, so it says what to do about it.
+
+
     console.warn(`ob api: ${load.message}`);
   }
   return createObApi({ store, token: () => load });

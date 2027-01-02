@@ -1,13 +1,13 @@
-// OS-172 (spike OS-167 step 5): the item lifecycle machine is the item check. Pinned on BOTH engines:
-//
-//   * an illegal move (done to blocked) is `TransitionRefused` with why `machine`, on every door that can
-//     take it (blockItem, moveItem, transitionTo), and writes nothing;
-//   * a block with no reason (`ob state <id> blocked`, the API `/state` `set blocked`) is refused with why
-//     `guard`;
-//   * a retried close is a no-op that records no decision;
-//   * an unknown stored status is refused by the machine, never thrown as a crash, and `repairItem` moves it
-//     to `open` with `repair: <why>` and `repair: true` on the trail;
-//   * a repair still goes through the guarded write, so a race refuses it with `StatusRaced`.
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +47,7 @@ async function trailOf(store: Store, id: string): Promise<Array<Record<string, u
 }
 
 async function exercise(store: Store): Promise<void> {
-  // An illegal move: done -> blocked, on each door that can be asked for it.
+
   const doors: Array<[string, (id: string) => Promise<unknown>]> = [
     ["blockItem", (id) => blockItem(store, id, "waiting", null)],
     ["moveItem", (id) => moveItem(store, id, "blocked", { reason: "waiting" })],
@@ -65,8 +65,8 @@ async function exercise(store: Store): Promise<void> {
     expect(await decisionsForItem(store, id), name).toEqual([]);
   }
 
-  // The block guard: a block needs a reason. `ob state <id> blocked` and `/state set blocked` reach it
-  // through moveItem with no reason.
+
+
   for (const reason of [null, "", "   "]) {
     const id = await createItem(store, { type: "task", title: `block ${JSON.stringify(reason)}` });
     const err = await refusal(moveItem(store, id, "blocked", { reason }));
@@ -77,19 +77,19 @@ async function exercise(store: Store): Promise<void> {
     expect(await decisionsForItem(store, id)).toEqual([]);
   }
 
-  // transitionTo takes no reason, so it cannot block either.
+
   const bare = await createItem(store, { type: "task", title: "bare block" });
   expect((await refusal(transitionTo(store, bare, "blocked"))).why).toBe("guard");
   expect((await getItem(store, bare))?.status).toBe("open");
 
-  // A retried close is a no-op with no decision.
+
   const closed = await createItem(store, { type: "task", title: "closed twice" });
   await closeItem(store, closed);
   await closeItem(store, closed);
   expect((await getItem(store, closed))?.status).toBe("done");
   expect((await decisionsForItem(store, closed)).map((d) => `${d.from} -> ${d.to}`)).toEqual(["open -> done"]);
 
-  // An unknown stored status: refused by the machine (not a crash), no next moves, and repaired to open.
+
   const legacy = await createItem(store, { type: "task", title: "legacy status" });
   await store.q.update(store.t.item).set({ status: "qa" }).where(eq(store.t.item.id, legacy));
   const stuck = await refusal(transitionTo(store, legacy, "open"));
@@ -103,13 +103,13 @@ async function exercise(store: Store): Promise<void> {
     { from: "qa", to: "open", note: "repair: legacy qa status from the old tracker", repair: true },
   ]);
 
-  // A note given with a repair rides after the repair reason, never instead of it.
+
   const noted = await createItem(store, { type: "task", title: "repair with note" });
   await store.q.update(store.t.item).set({ status: "qa" }).where(eq(store.t.item.id, noted));
   await repairItem(store, noted, "open", "legacy", { note: "from the import" });
   expect((await trailOf(store, noted))[0]?.note).toBe("repair: legacy; from the import");
 
-  // A repair checks the vocab, and refuses done, blocked and a blank reason.
+
   const r = await createItem(store, { type: "task", title: "repair limits" });
   await expect(repairItem(store, r, "qa_ready", "why")).rejects.toThrow("is not valid for this item");
   await expect(repairItem(store, r, "done", "why")).rejects.toThrow("repair to open, then close or block");
@@ -117,7 +117,7 @@ async function exercise(store: Store): Promise<void> {
   await expect(repairItem(store, r, "in_progress", "  ")).rejects.toThrow("a repair needs a reason");
   expect(await decisionsForItem(store, r)).toEqual([]);
 
-  // A repair off `blocked` clears the block fields.
+
   const blocked = await createItem(store, { type: "task", title: "repair off blocked" });
   await blockItem(store, blocked, "waiting", "ops");
   await repairItem(store, blocked, "merged", "landed by hand");
@@ -125,7 +125,7 @@ async function exercise(store: Store): Promise<void> {
   expect(after?.status).toBe("merged");
   expect(after?.block_reason ?? null).toBeNull();
 
-  // A repair goes through the guarded write: a race refuses it and leaves no decision.
+
   const raced = await createItem(store, { type: "task", title: "repair raced" });
   await store.q.update(store.t.item).set({ status: "qa" }).where(eq(store.t.item.id, raced));
   const restore = statusRaceSeam.set(async (tx, id) => {

@@ -68,10 +68,10 @@ export function onTrack(
 /** Members of a roadmap, ordered by link position (NULLs last) then numeric id. */
 export async function getRoadmapMembers(db: Database | Store, roadmapId: string): Promise<RoadmapMember[]> {
   const s = asStore(db);
-  // The `position is null` leading key is what makes NULLS-last explicit, and it is why this ordering
-  // survives the engine change (337): a bare `ORDER BY position` puts NULLs LAST on SQLite and FIRST on
-  // Postgres, so an unpositioned member would jump to the top of the roadmap. Ordering by the boolean
-  // first pins it either way, since false sorts before true on both.
+
+
+
+
   return (await s.q
     .select({
       id: s.t.item.id,

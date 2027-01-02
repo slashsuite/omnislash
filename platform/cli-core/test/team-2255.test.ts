@@ -1,7 +1,7 @@
-// OB-2255: `ob t3 team …` and `ob t3 architect|sentinel|muse …`, on a fake T3 seam that records every pin, unpin,
-// rename and auto-settle call. The local half runs against a throwaway SQLite store through `runCli`; the API half
-// sends the CLI's own requests through `createObApi` on a real Postgres store (the ob 325 harness: a local
-// cluster, no network, no live database), so the contract, the route, the handler and the client are one path.
+
+
+
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { basename } from "node:path";
 import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
@@ -112,13 +112,13 @@ describe("ob t3 team, local (OB-2255 Done when 2)", () => {
     const twice = await runCli(dbPath, ["t3", "team", "join", "omni", "pixelslash"]);
     expect(twice.code).toBe(1);
     expect(twice.err).toContain("project 'pixelslash' is already in team 'slash'");
-    // Refused before any write: acme, named first, did not join either.
+
     expect((await runCli(dbPath, ["t3", "team", "join", "omni", "acme", "pixelslash"])).code).toBe(1);
     expect(JSON.parse((await runCli(dbPath, ["t3", "team", "show", "omni", "--json"])).out).members).toEqual([]);
     const addTwice = await runCli(dbPath, ["t3", "team", "add", "other", "--projects", "pixelslash"]);
     expect(addTwice.code).toBe(1);
 
-    // A project always belongs to a team: leave is refused and names move, and changes nothing.
+
     const left = await runCli(dbPath, ["t3", "team", "leave", "pixelslash"]);
     expect(left.code).toBe(1);
     expect(left.err).toContain("ob t3 team move");
@@ -220,7 +220,7 @@ describe("ob t3 architect|sentinel|muse, local: deprecated aliases of the role r
     openDb(dbPath, { create: true }).close();
     await runCli(dbPath, ["t3", "team", "add", REPO_SLUG]);
     await addProject((a) => runCli(dbPath, a), REPO_SLUG, "--kind", "side", "--team", REPO_SLUG);
-    fake = installFakeT3([]); // T3 knows no project for this checkout
+    fake = installFakeT3([]);
     expect((await runCli(dbPath, ["t3", "architect", "--thread", "thr-gone"])).code).toBe(1);
     expect(JSON.parse((await runCli(dbPath, ["t3", "team", "show", REPO_SLUG, "--json"])).out).members).toEqual([REPO_SLUG]);
     expect((await runCli(dbPath, ["t3", "team", "list", "-q"])).out.trim()).toBe(REPO_SLUG);
@@ -285,7 +285,7 @@ describe("ob t3 architect|sentinel|muse, local: deprecated aliases of the role r
     expect(db.query("SELECT role, end_reason FROM role_run WHERE ended_at IS NOT NULL").all()).toEqual([{ role: "sentinel", end_reason: "manual" }]);
     db.close();
     expect((await runCli(dbPath, ["t3", "sentinel", "slash", "--remove"])).out).toContain("there was none");
-    // A sentinel or muse needs a team; --thread and --remove do not go together.
+
     expect((await runCli(dbPath, ["t3", "muse"])).code).toBe(2);
     expect((await runCli(dbPath, ["t3", "muse", "slash", "--remove", "--thread", "x"])).code).toBe(2);
   });
@@ -411,7 +411,7 @@ describe("team helpers (OB-2255)", () => {
   });
 });
 
-// --- the API path: the CLI's own requests, through the real server, on a real store -------------------
+
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";

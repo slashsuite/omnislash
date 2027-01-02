@@ -1,18 +1,18 @@
-// 1188 — the land reply must be an explicit STOP, and the settle must survive a builder that is still
-// working when the reply lands.
-//
-// The live evidence: measured at the 1163 land, the sentence ob sent ("nothing further is needed from this
-// thread") STARTED a fresh builder turn that re-read the ticket and re-loaded its tooling ("I'll start by
-// loading the acme CLI surface…", "Now let me make the schema changes."), and that live turn is exactly
-// what refuses the settle that follows. A message is the only vehicle this build offers — `t3_thread_send`
-// has no note-only mode, every mode starts a run — so the NOTE'S WORDING is the whole of ob's lever on the
-// wasted work turn, and the bounded settle RETRY is the fix for the refusal.
-//
-// No server and no network: the fake below models the two measured T3 behaviours (a delivered message
-// starts a run; a settle while a run is live is refused). The fake does NOT model a model: how long a real
-// builder's turn runs, and what it chooses to put in it, is not something a test can decide, so the
-// item-count claim is asserted by the LIVE measurement recorded in docs/t3-integration.md (`ob close` on a
-// real thread: 2 items -> 4 — the note, and "Turn ended.") rather than by a fake programmed to obey.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { liveRead } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -36,9 +36,9 @@ afterEach(() => {
   while (restores.length > 0) restores.pop()!();
 });
 
-// ---------------------------------------------------------------------------
-// A fake builder thread: a turn comes alive on a send, and a settle is refused while it is alive
-// ---------------------------------------------------------------------------
+
+
+
 
 /** The instruction ob's note carries, which is the whole of ob's lever on a re-activated builder. */
 const STOP = /end your turn now/;
@@ -91,8 +91,8 @@ function fakeBuilder(opts: { ticksLeft?: number } = {}): FakeBuilder {
       f.settled = true;
     },
     send: async (input) => {
-      // T3's own rule, measured: a delivered message starts a turn. What the turn then DOES is the
-      // builder's business, and no fake can decide it — so the fake only starts the run.
+
+
       f.sends.push(input);
       f.items.push(input.message);
       f.running = true;
@@ -106,8 +106,8 @@ function fakeBuilder(opts: { ticksLeft?: number } = {}): FakeBuilder {
       }
       return { runId: f.running ? "run-2" : null, status: f.running ? "running" : "completed", timedOut: f.running };
     },
-    // 1205: this thread's own queue is not what a land withdraws from (the ARCHITECT's is), and the readying
-    // notes this test seeds are held by a separate fake — an empty answer here is "nothing held".
+
+
     queue: async () => ({ items: [], complete: true }),
     pin: async () => {},
     unpin: async () => {},
@@ -117,9 +117,9 @@ function fakeBuilder(opts: { ticksLeft?: number } = {}): FakeBuilder {
   return f;
 }
 
-// ---------------------------------------------------------------------------
-// The note itself
-// ---------------------------------------------------------------------------
+
+
+
 
 describe("close targets", () => {
   const row = { id: 1, ticket_ref: "fixture", worktree: "/fixture", t3_thread_id: "one" };
@@ -155,11 +155,11 @@ describe("close targets", () => {
 });
 
 describe("the land reply is a stop, not a work order (1188)", () => {
-  // The acceptance's observable difference is "told it landed" versus "told it landed and it went back to
-  // work", and this wording is the ONLY thing ob controls about it: the note is the only write a finished
-  // thread can be given (`t3_thread_send` has no note-only mode), and whether a builder obeys is the
-  // builder's choice. The item count under the real thing is measured live, not here — `ob close` on a real
-  // thread took it 2 items -> 4: the note, and "Turn ended." (docs/t3-integration.md, 2026-10-18).
+
+
+
+
+
   test("the note is a stop: the fact, and an instruction no builder can read as work", () => {
     const note = landedNote({ ticket: "1188", sha: "1a9ca3fc" });
     expect(note).toContain("landed: 1188 is on main (squash 1a9ca3fc).");
@@ -167,7 +167,7 @@ describe("the land reply is a stop, not a work order (1188)", () => {
     expect(note).toContain("nothing further is needed from this thread");
     expect(note).toContain("Do not start or continue any work");
     expect(note).toMatch(STOP);
-    // The note still never claims the settle: ob cannot know that at send time.
+
     expect(note).not.toContain("settled");
   });
 
@@ -177,9 +177,9 @@ describe("the land reply is a stop, not a work order (1188)", () => {
     expect(note).not.toContain("squash");
   });
 
-  // The other half of ob's side of the item count: ONE note per land, however many settle attempts it
-  // takes. A retry that re-sent the note would be a second turn, i.e. exactly the growth this ticket
-  // exists to stop.
+
+
+
   test("a land writes one note per row, however many settle attempts it takes", async () => {
     const fake = fakeBuilder({ ticksLeft: 3 });
     const out = await replyLandedToBuilders([{ id: 700, ticket_ref: "1188", worktree: "/wt/1188", t3_thread_id: "builder-thread-1" }], "1188", {
@@ -188,27 +188,27 @@ describe("the land reply is a stop, not a work order (1188)", () => {
     });
     await settleThreadWithRetry(fake.seam, "builder-thread-1");
     expect(out[0]!.outcome).toBe("sent");
-    expect(fake.settleAttempts).toBeGreaterThan(1); // the live turn refused the first ask
+    expect(fake.settleAttempts).toBeGreaterThan(1);
     expect(fake.sends).toHaveLength(1);
     expect(fake.items).toHaveLength(1);
     expect(fake.items[0]).toMatch(STOP);
   });
 });
 
-// ---------------------------------------------------------------------------
-// The settle retry
-// ---------------------------------------------------------------------------
+
+
+
 describe("settleThreadWithRetry (1188)", () => {
   test("a turn that outlasts the reply's wait still ends settled: the retry is what settles it", async () => {
     const fake = fakeBuilder({ ticksLeft: 2 });
     await fake.seam.send({ threadId: "t3-1", message: "x", mode: "queue" });
-    // The reply's own bounded wait: the turn outlasts it (the 1163 shape).
+
     await fake.seam.wait("t3-1", 1);
 
     const out = await settleThreadWithRetry(fake.seam, "t3-1");
     expect(out.settled).toBe(true);
     expect(out.error).toBeNull();
-    expect(out.attempts).toBe(2); // refused once while running, accepted after the wait
+    expect(out.attempts).toBe(2);
     expect(fake.settled).toBe(true);
     expect(fake.waits).toBe(2);
   });
@@ -217,7 +217,7 @@ describe("settleThreadWithRetry (1188)", () => {
     const fake = fakeBuilder();
     const out = await settleThreadWithRetry(fake.seam, "t3-1");
     expect(out).toEqual({ settled: true, attempts: 1, error: null });
-    expect(fake.waits).toBe(0); // no wait is paid when there is nothing to wait for
+    expect(fake.waits).toBe(0);
   });
 
   test("a turn that never ends says so ONCE, and the loop is bounded", async () => {
@@ -255,8 +255,8 @@ describe("settleThreadWithRetry (1188)", () => {
       throw new T3Error("refused", `t3_thread_organize: thread t3-1 not found`, "re-read the tree", "thread_not_found");
     };
     const out = await settleThreadWithRetry(fake.seam, "t3-1");
-    // The wait returns immediately for a thread with no run, so a non-live refusal costs fast asks and
-    // never a two-minute hold on a close.
+
+
     expect(out.attempts).toBe(SETTLE_ATTEMPTS);
     expect(out.error).toContain("not found");
   });
@@ -273,9 +273,9 @@ describe("settleThreadWithRetry (1188)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The close path: the same invocation settles it
-// ---------------------------------------------------------------------------
+
+
+
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1188",
@@ -315,9 +315,9 @@ describe("ob close settles the thread in the same invocation (1188)", () => {
     fakeGit();
     const itemId = await createItem(db, { type: "task", title: "The land reply wakes the builder" });
     await seedLaunchedRow(db, "builder-thread-1", itemId);
-    // The thread is mid-turn when the land reply is delivered — the 1163 shape, where the reply's own wait
-    // times out and the FIRST settle is refused. (The fake starts a run on the send, as T3 really does;
-    // whether that run is short is the builder's business, which is the case the retry exists for.)
+
+
+
     const fake = fakeBuilder({ ticksLeft: 2 });
     restores.push(__setT3Seam(fake.seam));
 
@@ -326,15 +326,15 @@ describe("ob close settles the thread in the same invocation (1188)", () => {
     expect(res.out + res.err).not.toContain("was NOT settled");
     expect(fake.settled).toBe(true);
     expect(fake.settleAttempts).toBeGreaterThan(1);
-    // The reply still went first, and the note it sent is the stop.
+
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.message).toMatch(STOP);
     expect(fake.sends[0]!.message).toContain(`landed: ${itemId} is on main (squash 1a9ca3fc)`);
   });
 });
 
-// The land reply's own wait is still bounded, and a timeout is still not a failed reply: 1188 adds a
-// retry BEHIND the settle, it does not turn the reply's wait into a hold.
+
+
 describe("the reply is unchanged by the retry (1188)", () => {
   test("a reply whose turn outlasts its wait is still 'sent', and the note still went first", async () => {
     const fake = fakeBuilder();

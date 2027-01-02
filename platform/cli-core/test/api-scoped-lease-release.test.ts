@@ -1,6 +1,6 @@
-// A scoped token cannot release another user's live lease, even when it sends force=true: the server names the
-// token's user as the holder and drops `force`. Only the admin token can force a release. A role's delivery hold is
-// scoped by its team, and two calls of one user exclude each other.
+
+
+
 import { describe, expect, test } from "bun:test";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
@@ -59,7 +59,7 @@ describe("lease ownership between scoped users", () => {
         expect((await take(alice.bearer, red, "call-2")).body.ok).toBe(false);
         expect((await take(alice.bearer, red, "call-2", true)).body.ok).toBe(false);
         expect((await take(alice.bearer, red, "call-1", true)).body.ok).toBe(true);
-        // The same call id under another user is another holder.
+
         expect((await take(bob.bearer, red, "call-1")).body.ok).toBe(false);
         expect(await drop(bob.bearer, red, "call-1")).toBe(false);
         expect(await drop(alice.bearer, red, "call-2")).toBe(false);

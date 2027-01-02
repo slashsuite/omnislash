@@ -1,7 +1,7 @@
-// OB-2271: `ob tournament`. The subcommand tree, the flags and every printed line live HERE, once; the local
-// command and the API client differ only in the backend they pass (the store, or HTTP), so the two cannot drift
-// into two formats or two sets of exit codes. The rules (the match file contract, the refusals) are in
-// ../tournament.ts.
+
+
+
+
 import { readFileSync } from "node:fs";
 import type { Ctx, Flags } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
@@ -140,7 +140,7 @@ export async function runTournament(ctx: TournamentCtx, be: TournamentBackend): 
     return;
   }
 
-  // pick
+
   const candidate = rest[1];
   if (!candidate) throw new UsageError("tournament pick needs <id> <candidate>");
   const t = await be.pick(id, candidate, flag(ctx, "note") ?? null);

@@ -1,4 +1,4 @@
-// OB-2006: `ob wiki`, the project wiki. Pages are files in OB_WIKI_DIR; the facts come from a test DB.
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,10 +13,10 @@ let db: string;
 const realHome = process.env.HOME;
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "wiki-"));
-  process.env.HOME = join(tmp, "home"); // so "not found on this machine" never depends on a ~/dev/<slug> here
+  process.env.HOME = join(tmp, "home");
   process.env.OB_WIKI_DIR = join(tmp, "wiki");
   process.env.OB_REPOS_DIR = join(tmp, "repos");
-  // A real ~/.omnislash_wiki_dir on this machine must not change these results.
+
   process.env.OMNISLASH_WIKI_DIR_FILE = join(tmp, "no-wiki-dir-file");
   db = freshDbPath();
 });
@@ -43,7 +43,7 @@ describe("ob wiki refresh", () => {
     expect(readFileSync(page("alpha"), "utf8")).toContain("- key: AL\n- stage: alpha\n");
     expect(readFileSync(page("beta"), "utf8")).toContain("- stage: not set\n");
     expect((await runCli(db, ["wiki", "check"])).code).toBe(0);
-    // a stage changed after the refresh is drift that check reports
+
     await runCli(db, ["project", "edit", "beta", "--stage", "stable"]);
     expect((await runCli(db, ["wiki", "check"])).code).toBe(1);
   });
@@ -82,7 +82,7 @@ describe("ob wiki refresh", () => {
     const second = await runCli(db, ["wiki", "refresh"]);
     expect(second.out).toContain("unchanged 2");
     expect(readFileSync(page("alpha"), "utf8")).toBe(before);
-    // a stale block is rewritten, the notes and intro are kept byte for byte
+
     writeFileSync(page("alpha"), before.replace("- key: AL", "- key: STALE"));
     await runCli(db, ["wiki", "refresh", "alpha"]);
     expect(readFileSync(page("alpha"), "utf8")).toBe(before);
@@ -125,11 +125,11 @@ describe("ob wiki check", () => {
     expect(c.out).toContain("wiki/projects/beta.md: more than one facts block");
     const r = await runCli(db, ["wiki", "refresh", "beta"]);
     expect(r.code).toBe(1);
-    // a stray end marker after a good block is caught too
+
     await runCli(db, ["wiki", "refresh", "alpha"]);
     writeFileSync(page("alpha"), `${readFileSync(page("alpha"), "utf8")}\n<!-- ob:facts:end -->\n`);
     expect((await runCli(db, ["wiki", "check"])).out).toContain("wiki/projects/alpha.md: more than one facts block or stray marker");
-    // show does not splice into such a page: the fresh block, then the file as it is
+
     const shown = (await runCli(db, ["wiki", "alpha"])).out;
     expect(shown.split("<!-- ob:facts:start -->").length - 1).toBe(2);
   });
@@ -137,14 +137,14 @@ describe("ob wiki check", () => {
   test("refresh goes on past a page it cannot refresh, then names it and exits 1", async () => {
     await seedProjects();
     await runCli(db, ["wiki", "refresh"]);
-    // listProjects orders by kind then name: beta (home) is processed BEFORE alpha (side)
+
     writeFileSync(page("beta"), "# beta\n\nno markers\n");
     writeFileSync(page("alpha"), readFileSync(page("alpha"), "utf8").replace("- kind: side", "- kind: STALE"));
     const r = await runCli(db, ["wiki", "refresh"]);
     expect(r.code).toBe(1);
     expect(r.out).toContain("refreshed 1 (alpha)");
     expect(r.err).toContain("wiki/projects/beta.md has no");
-    expect(readFileSync(page("alpha"), "utf8")).toContain("- kind: side"); // alpha, after the bad page, was still refreshed
+    expect(readFileSync(page("alpha"), "utf8")).toContain("- kind: side");
   });
 
   test("names a project with no page and a page for no project", async () => {
@@ -183,14 +183,14 @@ describe("ob wiki <name> and list", () => {
     const stale = readFileSync(page("alpha"), "utf8");
     const r = await runCli(db, ["wiki", "alpha"]);
     expect(r.code).toBe(0);
-    expect(r.out).toContain("- key: AL"); // regenerated in the output
-    expect(readFileSync(page("alpha"), "utf8")).toBe(stale); // not in the file
+    expect(r.out).toContain("- key: AL");
+    expect(readFileSync(page("alpha"), "utf8")).toBe(stale);
     expect(r.out).toContain("## Live (this machine, now)");
     expect(r.out).toContain("- local path: not found on this machine");
     expect(r.out).toContain("- open: 1 (none 1)");
     const closed = r.out.split("- last closed:\n")[1]!.trim().split("\n");
     expect(closed.length).toBe(2);
-    expect(closed[0]).toContain("second"); // newest first
+    expect(closed[0]).toContain("second");
     expect(closed[1]).toContain("first");
     const j = JSON.parse((await runCli(db, ["wiki", "alpha", "--json"])).out);
     expect(j.type).toBe("project");
@@ -375,7 +375,7 @@ describe("ob wiki over the API (no database on this machine)", () => {
     expect(r.out).toContain("- open: 2 (high 1, none 1)");
     expect(r.out.split("- last closed:\n")[1]!.trim().split("\n")[0]).toContain("AL-4 new close");
     expect(urls.some((u) => u.includes("project=alpha") && !u.includes("type="))).toBe(true);
-    // check over the API: beta is a page for no project there
+
     const c = await runCli(db, ["wiki", "check"], { api: { base: BASE, token: "t", transport } } as never);
     expect(c.code).toBe(1);
     expect(c.out).toContain("wiki/projects/beta.md: no such project");

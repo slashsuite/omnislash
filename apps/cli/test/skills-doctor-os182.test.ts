@@ -1,5 +1,5 @@
-// OS-182: `ob skills doctor [--fix]` against a temp HOME with two fake checkouts, ~/dev/personal and
-// ~/dev/omnislash, each a real git repo whose commit dates decide which copy of a skill is newer.
+
+
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -116,7 +116,7 @@ test("--fix repoints only the link omnislash is newer on", async () => {
   expect(lstatSync(join(links, "plain")).isDirectory()).toBe(true);
   expect(existsSync(join(personal, "skills", "newer", "SKILL.md"))).toBe(true);
 
-  // A second run reads the repointed link as the omnislash copy.
+
   const again = await doctor(home);
   expect(again.out).toContain(`newer ${join(slash, "skills", "newer")} same`);
 }, spawnBudget(20));
@@ -186,7 +186,7 @@ for (const names of [[], ["omnibus"], ["personal", "omnibus"]]) {
   }, spawnBudget(20));
 }
 
-// Antigravity reads no ~/.claude/skills; ~/.gemini/config/skills.json names omnislash's skills folder instead.
+
 const agyLine = (home: string) => `antigravity ${join(home, ".gemini", "config", "skills.json")}`;
 
 test("antigravity: a missing skills.json is reported, and --fix writes one entry at omnislash's skills folder", async () => {

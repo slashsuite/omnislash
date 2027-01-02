@@ -9,9 +9,9 @@ import { LEASE_RUN_CAP_EXIT, LEASE_RUN_CPU_CAP_S, leaseRunCap, runUnderLease, ty
 import { ApiError } from "../../../apps/cli/src/api/client.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 
-// OB-2071: `ob lease run cpu:browser -- <command>` holds one machine-wide slot for as long as a browser
-// test run lasts. These tests run the real `ob` process against a temp database, because the behaviour
-// that matters is process-level: waiting on a second process, forwarding a signal, releasing on the way out.
+
+
+
 
 const INDEX = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 const temps: string[] = [];
@@ -28,16 +28,16 @@ function envFor(dbPath: string, extra: Record<string, string> = {}): Record<stri
     ...(process.env as Record<string, string>),
     OMNISLASH_DB: dbPath,
     OMNISLASH_API: "",
-    // A suite run under `ob lease run cpu:browser -- ...` must not make every spawned run a nested one.
+
     OB_LEASE_RUN_HELD: "",
-    // The plain-child path (OB-2161): in a T3 shell the escape would apply; lease-run-escape.test.ts covers it.
+
     OB_LEASE_RUN_ESCAPE: "0",
     OMNISLASH_API_URL_FILE: join(tmpdir(), `ob-no-api-url-${randomUUID()}`),
     ...extra,
   };
 }
 
-// The in-process runUnderLease tests read process.env: pin them to the plain-child path too.
+
 let escapeBefore: string | undefined;
 beforeAll(() => {
   escapeBefore = process.env.OB_LEASE_RUN_ESCAPE;
@@ -53,7 +53,7 @@ afterEach(() => {
     try {
       p.kill("SIGKILL");
     } catch {
-      // already gone
+
     }
   }
   for (const p of temps.splice(0)) {
@@ -68,7 +68,7 @@ function obSync(db: string, args: string[]) {
 
 /** A running `ob` whose stderr and stdout are collected as they arrive. */
 function obStart(db: string, args: string[], extraEnv: Record<string, string> = {}) {
-  // setsid: no controlling terminal, so a signal sent here is forwarded even when `bun test` runs in a shell.
+
   const proc = Bun.spawn(["setsid", "bun", "run", INDEX, ...args], { env: envFor(db, extraEnv), stdout: "pipe", stderr: "pipe" });
   running.push(proc);
   const seen = { out: "", err: "" };
@@ -136,8 +136,8 @@ describe("lease run: the argument shape", () => {
     const r = obSync(db, ["lease", "run", "cpu:browser"]);
     expect(r.code).toBe(2);
     expect(held(db)).toHaveLength(0);
-    // Two `ob` start-ups, the first of them cold, as its siblings' 30 s allows for: on bun's 5 s default
-    // it was killed mid-spawn under load (OB-2164).
+
+
   }, 30_000);
 
   test("everything after -- is the command's, including flags ob itself knows", () => {
@@ -153,17 +153,17 @@ describe("lease run: one browser run at a time", () => {
     const log = temp("order.log");
     writeFileSync(log, "");
     const stop = temp("stop-a");
-    // The first run lasts until this test says stop, not a fixed time (OB-2164): under load the checks
-    // and the second `ob` start-up below can take longer than any sleep, and the first would end first.
+
+
     const script = (name: string, wait: string) => `echo start-${name} >> ${log}; ${wait}; echo end-${name} >> ${log}`;
-    // Default holders: two runs from one checkout must still be two holders (`<branch>:<pid>@<host>`).
+
     const first = obStart(db, ["lease", "run", "cpu:browser", "--", "sh", "-c", script("a", untilStop(stop))]);
     expect(await until(() => held(db).length === 1, 15_000)).toBe(true);
     const firstHolder = held(db)[0]!.holder;
     expect(firstHolder).toMatch(/^.+:\d+@.+$/);
     const second = obStart(db, ["lease", "run", "cpu:browser", "--", "sh", "-c", script("b", "sleep 1")]);
     expect(await until(() => second.seen.err.includes(`waiting for cpu:browser, held by ${firstHolder}`), 15_000)).toBe(true);
-    // While the first runs, the second has not started.
+
     expect(readFileSync(log, "utf8")).not.toContain("start-b");
 
     writeFileSync(stop, "");
@@ -264,16 +264,16 @@ describe("lease run: a long run keeps its lease", () => {
   test("a run longer than the TTL is not reclaimable while it is running", async () => {
     const db = temp("db.sqlite");
     const stop = temp("stop");
-    // ttl 2s, heartbeat every ttl/5. The command runs until this test says stop, not for a fixed time
-    // (OB-2164): every check below is an `ob` process whose start-up grows without bound under load, and
-    // a `sleep 5` command once ended, and rightly released its lease, before the check after it ran.
+
+
+
     const run = obStart(db, ["lease", "run", "cpu:browser", "--ttl", "2", "--", "sh", "-c", untilStop(stop)]);
     expect(await until(() => held(db).length === 1, 15_000)).toBe(true);
     await Bun.sleep(3_500);
     const rows = leases(db).filter((l) => l.resource === "cpu:browser");
     expect(rows).toHaveLength(1);
     expect(rows[0]!.expired).toBe(false);
-    // And a rival cannot take it meanwhile.
+
     expect(await acquireIn(db, "rival", 5)).toBe(false);
     writeFileSync(stop, "");
     expect(await run.done()).toBe(0);
@@ -281,9 +281,9 @@ describe("lease run: a long run keeps its lease", () => {
   }, 60_000);
 });
 
-// OB-2157: a deploy restart of omnislash-web refuses connections for a few seconds. A waiting or starting
-// run treats that as "not yet" and never runs its command without the lease; a holder that lost its lease
-// keeps going and says so once; a release that hits the outage is retried. Driven through a fake `io`.
+
+
+
 describe("lease run: an unreachable ob API is waited out (OB-2157)", () => {
   const unreachable = () => new ApiError("could not reach the ob API at http://127.0.0.1:1: Unable to connect", 0, { unreachable: true });
   const timedOut = () => new ApiError("the ob API at http://127.0.0.1:1 did not answer POST /leases within 5ms (timed out, not unreachable)", 0);
@@ -384,7 +384,7 @@ describe("lease run: an unreachable ob API is waited out (OB-2157)", () => {
   });
 
   test("a holder whose lease was taken says LOST once, runs to its end, and the release leaves the other's lease", async () => {
-    // A real lease table: our row lapses during the "outage", another holder takes it, and the beats see it.
+
     const db = openDb(temp("db.sqlite"));
     const log: string[] = [];
     const out = temp("ran.log");
@@ -392,7 +392,7 @@ describe("lease run: an unreachable ob API is waited out (OB-2157)", () => {
     const io: LeaseRunIo = {
       acquire: async () => {
         if (beats++ === 1) {
-          // between the grant and the first beat: our row lapsed and q took it
+
           db.query("UPDATE lease SET heartbeat_at = ? WHERE resource = 'probe:x'").run(new Date(Date.now() - 3_600_000).toISOString());
           expect((await acquireLease(db, "probe:x", "q", 300)).ok).toBe(true);
         }
@@ -434,7 +434,7 @@ describe("lease run: a signalled run does not linger on an unreachable release (
     let releases = 0;
     const io: LeaseRunIo = {
       acquire: async () => {
-        // the grant: deliver SIGTERM to this run's handlers once the command has started
+
         setTimeout(() => process.emit("SIGTERM" as never), 100);
         return { ok: true, holder: "p" };
       },
@@ -452,8 +452,8 @@ describe("lease run: a signalled run does not linger on an unreachable release (
   });
 });
 
-// OB-2229: a leased run is stopped at a cap (10 minutes on a `cpu:` key), so one long browser run cannot
-// block the queue. The cap counts from the grant; a nested run starts no timer of its own.
+
+
 describe("lease run: the cap (OB-2229)", () => {
   function capIo() {
     const calls = { releases: 0 };
@@ -491,7 +491,7 @@ describe("lease run: the cap (OB-2229)", () => {
     const log: string[] = [];
     const t0 = Date.now();
     const io: LeaseRunIo = {
-      // denied for 1.5 s, longer than the 1 s cap, then granted
+
       acquire: async () => (Date.now() - t0 < 1_500 ? { ok: false, holder: "other" } : { ok: true, holder: "p" }),
       release: async () => true,
     };

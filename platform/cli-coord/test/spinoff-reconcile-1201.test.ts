@@ -1,13 +1,13 @@
-// 1201 — reconcile marked a spinoff row `merged` when a CHART commit named the ticket, mid-flight.
-//
-// On 2026-10-18 the drain printed "reconciled 1 merged: 738": row 601 went `merged` while its builder was
-// STILL RUNNING and its work was unlanded, and item 738 was (and is) `open`. What main carried was
-// `docs(ob 738): Hermes loop map (decision #57)` — the CHART commit for the ticket, which wayfinder lands
-// BEFORE the build starts, by design. The signal said "a commit names the ticket"; it must say "a commit
-// LANDS the ticket": a merge subject or a conventional-commit scope (`feat(ob N)`, `chore(ob N)`), never a
-// `docs(`/`chart(` note, and never a commit older than the row's own `base_sha` (a chart that landed before
-// the dispatch cannot be its land). The two unambiguous signals — the branch is merged into main, the
-// ticket is `done` — are untouched.
+
+
+
+
+
+
+
+
+
+
 import { describe, expect, test } from "bun:test";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { renderSubcommandHelp } from "../../../apps/cli/src/cli.ts";
@@ -47,8 +47,8 @@ async function seedLaunched(
   const ticket = opts.ticket ?? "738";
   const branch = opts.branch ?? ticket;
   const queued = await enqueueSpinoff(db, input({ ticketRef: ticket, branch }));
-  // The enqueue reuses a live row of the same ticket, so a second live row (a test of reconcile, not of the
-  // dispatch) is written directly, as one left from before that dedupe would be.
+
+
   const id = queued.deduped
     ? (db
         .query("INSERT INTO spinoff (ticket_ref, repo, branch, worktree, mode, brief, status, request_at, item_id) SELECT ticket_ref, repo, ?, worktree, mode, brief, 'pending', request_at, item_id FROM spinoff WHERE id = ? RETURNING id")
@@ -63,7 +63,7 @@ async function seedLaunched(
   return id;
 }
 
-// 738's row, verbatim: the chart commit landed, main moved, and the dispatch captured that tip as its base.
+
 const CHART_738: Commit = { sha: "dd4fe956", subject: "docs(ob 738): Hermes loop map (decision #57)", body: "" };
 const BASE_738: Commit = { sha: "base0738", subject: "overnight(2026-10-18): the 738 dispatch", body: "" };
 
@@ -75,12 +75,12 @@ describe("reconcile does not retire a row on a chart/docs commit naming the tick
   test("738's exact case: chart on main, launched row, work in progress → the row stays launched", async () => {
     const db = freshDb();
     await seedLaunched(db, { baseSha: BASE_738.sha });
-    const rec = await reconcile(db, [BASE_738, CHART_738]); // newest first, as `git log` gives them
+    const rec = await reconcile(db, [BASE_738, CHART_738]);
     expect(rec.merged).toEqual([]);
     const rows = await listSpinoffs(db, "launched");
     expect(rows.map((r) => r.ticket_ref)).toEqual(["738"]);
     expect(rows[0]!.status).toBe("launched");
-    expect((await listAgents(db)).map((a) => a.id)).toEqual(["738"]); // its agent is not deregistered either
+    expect((await listAgents(db)).map((a) => a.id)).toEqual(["738"]);
   });
 
   test("a docs note that lands MID-FLIGHT (newer than the base) is still not a land", async () => {
@@ -105,8 +105,8 @@ describe("reconcile does not retire a row on a chart/docs commit naming the tick
   test("a landing commit older than the base does not retire the RE-dispatched row", async () => {
     const db = freshDb();
     await seedLaunched(db, { baseSha: BASE_738.sha });
-    // Same ticket, landed once before, reopened and dispatched again: the old land proves nothing about
-    // the work THIS row dispatched.
+
+
     const old: Commit = { sha: "old738", subject: "feat(ob 738): the first landing", body: "" };
     const rec = await reconcile(db, [BASE_738, CHART_738, old]);
     expect(rec.merged).toEqual([]);
@@ -115,20 +115,20 @@ describe("reconcile does not retire a row on a chart/docs commit naming the tick
 
   test("two rows for ONE ticket: each row is judged by its OWN base, so a newer dispatch is not retired", async () => {
     const db = freshDb();
-    // Two live rows for 738, seeded directly: the enqueue dedupe now reuses any live row, so only a row left from
-    // before that (or a direct write) gives two, and reconcile must still judge each by its own base.
+
+
     const older = await seedLaunched(db, { branch: "738", baseSha: BASE_738.sha });
     const newer = await seedLaunched(db, { branch: "738-again", baseSha: "base-again" });
     const commits: Commit[] = [
       { sha: "base-again", subject: "overnight(2026-10-18): the RE-dispatch", body: "" },
-      { sha: "land0738", subject: "feat(ob 738): the loop", body: "" }, // after the FIRST dispatch, before the second
+      { sha: "land0738", subject: "feat(ob 738): the loop", body: "" },
       BASE_738,
       CHART_738,
     ];
     const rec = await reconcile(db, commits);
-    expect(rec.merged).toEqual(["738"]); // the older row's land
+    expect(rec.merged).toEqual(["738"]);
     expect((await listSpinoffs(db, "merged")).map((r) => r.id)).toEqual([older]);
-    expect((await listSpinoffs(db, "launched")).map((r) => r.id)).toEqual([newer]); // its own base outdates the land
+    expect((await listSpinoffs(db, "launched")).map((r) => r.id)).toEqual([newer]);
   });
 
   test("a `chore(ob N)` land still retires it — the gate is the docs/chart types, not an allow-list", async () => {
@@ -140,7 +140,7 @@ describe("reconcile does not retire a row on a chart/docs commit naming the tick
 
   test("an unknown base drops only the ordering gate, not the landing signal (932 stays)", async () => {
     const db = freshDb();
-    await seedLaunched(db, {}); // a pre-#61 row: no base_sha captured
+    await seedLaunched(db, {});
     const land: Commit = { sha: "fix922", subject: "fix(ob 738): paint nested rows", body: "" };
     expect((await reconcile(db, [land])).merged).toEqual(["738"]);
   });
@@ -148,8 +148,8 @@ describe("reconcile does not retire a row on a chart/docs commit naming the tick
   test("a RECORDED base the read does not contain claims no landing at all", async () => {
     const db = freshDb();
     await seedLaunched(db, { baseSha: "a-base-not-in-this-log" });
-    // Nothing here is provably newer than the row's start, so no commit is allowed to retire it — the
-    // conservative direction: an unfound base can leave a row un-retired, never retire one mid-flight.
+
+
     const land: Commit = { sha: "land0738", subject: "feat(ob 738): the loop", body: "" };
     expect((await reconcile(db, [land])).merged).toEqual([]);
     expect((await listSpinoffs(db, "launched")).map((r) => r.ticket_ref)).toEqual(["738"]);
@@ -165,7 +165,7 @@ describe("reconcile does not retire a row on a chart/docs commit naming the tick
     const done = await createItem(doneDb, { type: "task", title: "landed", status: "done" });
     await seedLaunched(doneDb, { ticket: done, branch: done });
     const byDone = await reconcile(doneDb, []);
-    // The row carries the item's ref (1949): enqueue renames a numbered ticket to it.
+
     expect(byDone.merged).toEqual(["OB-1"]);
   });
 });
@@ -194,7 +194,7 @@ describe("the two pure gates (1201)", () => {
     expect(landsTicket(closes)).toBe(true);
     expect(workHasLanded("738", { status: "open", commits: [closes] })).toBe(true);
     expect(workHasLanded("917", { status: "open", commits: [closes] })).toBe(false);
-    // …and a docs/chart note claiming a close is still a note, never a land (1201's acceptance).
+
     expect(landsTicket({ sha: "d", subject: "docs(ob 738): the map", body: "Closes ob 738" })).toBe(false);
   });
 

@@ -12,14 +12,14 @@ export default defineConfig({
   testMatch: "smokeslash.spec.ts",
   forbidOnly: true,
   retries: 0,
-  workers: 1, // One SQLite store, reseeded per check.
+  workers: 1,
   outputDir: join(root, "results"),
   reporter: [["./smokeslash.ts", { root }]],
   use: {
     baseURL: BASE_URL,
     serviceWorkers: "block",
     trace: "off", screenshot: "off", video: "off",
-    // Chromium can follow redirects without another Playwright route callback.
+
     proxy: { server: UNCONFIGURED_URL, bypass: `<-loopback>;${new URL(BASE_URL).host}` },
     launchOptions: { args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] },
   },

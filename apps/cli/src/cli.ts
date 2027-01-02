@@ -177,26 +177,26 @@ export const FLAGS = {
   refs: { type: "string" },
   owner: { type: "string" },
   rank: { type: "string" },
-  // OB-2083: `ob order <ref> --top | --before <ref> | --after <ref>`.
+
   top: { type: "boolean" },
   before: { type: "string" },
   after: { type: "string" },
   clear: { type: "boolean" },
   open: { type: "boolean" },
-  // OS-337: `ob list --open --decisions` keeps accepted and superseded decisions.
+
   decisions: { type: "boolean" },
   status: { type: "string" },
   since: { type: "string" },
-  // OB-2278: `ob usage day --until <iso> --compare`.
+
   until: { type: "string" },
-  // `ob night end --urgent "<why>"`: the one way past the good-night lock.
+
   urgent: { type: "string" },
   compare: { type: "boolean" },
   days: { type: "string" },
   query: { type: "string" },
   max: { type: "string" },
   "updated-after": { type: "string" },
-  // OS-170: `ob machine audit --stale-days N`.
+
   "stale-days": { type: "string" },
   "provider-kind": { type: "string" },
   "provider": { type: "string" },
@@ -208,7 +208,7 @@ export const FLAGS = {
   "display-name": { type: "string" },
   stage: { type: "string" },
   machines: { type: "string" },
-  // OB-2255: teams. `--team` on list, spinoff list and spinoff gateable; `--projects` on t3 team add; `--remove` on t3 sentinel|muse.
+
   team: { type: "string" },
   projects: { type: "string" },
   remove: { type: "boolean" },
@@ -273,35 +273,35 @@ export const FLAGS = {
   holder: { type: "string" },
   "no-lease": { type: "boolean" },
   "spawn-failed": { type: "boolean" },
-  // 1205: `ob spinoff handoff --no-note` (alias `ready`) stamps without announcing. The architect stamps on the human's
-  // behalf during a land, and the architect IS the thread the note goes to: so the caller that is its own
-  // audience says so, and nothing is queued.
+
+
+
   "no-note": { type: "boolean" },
-  // OB-1825: `ob spinoff check --architect <json> --reviewer <json> [--resolutions <json>]` (OS-243: `--checker` is
-  // the old name of `--reviewer`, kept for one release), and the deliberate
-  // `ob spinoff <ref> --no-check '<why>'`. A string, so an empty reason reaches the refusal instead of the parser.
-  // OB-2131: `--questions-resolved` was replaced by `--resolutions`; it stays declared only so the refusal names it.
+
+
+
+
   architect: { type: "string" },
   reviewer: { type: "string" },
   checker: { type: "string" },
   resolutions: { type: "string" },
   "questions-resolved": { type: "boolean" },
   "no-check": { type: "string" },
-  // OB-2230: `ob spinoff <ref> --no-flake-slot '<why>'`. A string, so an empty reason reaches the refusal.
+
   "no-flake-slot": { type: "string" },
-  // `ob spinoff <ref> --parallel '<why>'`. A string, so an empty reason reaches the refusal.
+
   parallel: { type: "string" },
-  // OS-108: `ob spinoff <ref> --over-usage '<why>'`, past the critical-only usage line. A string, so an empty reason reaches the refusal.
+
   "over-usage": { type: "string" },
-  // `ob spinoff <ref> --no-pace '<why>'`, while usage is ahead of the week. A string, so an empty reason reaches the refusal.
+
   "no-pace": { type: "string" },
-  // OS-134: `ob spinoff <ref> --allow-paused '<why>'`, past a paused or archived project. A string, so an empty reason reaches the refusal.
+
   "allow-paused": { type: "string" },
-  // OB-2107: `ob spinoff <ref> --effort high --opus-high '<his ask>'`, the quote that lets Opus run above its default.
+
   "opus-high": { type: "string" },
-  // OB-1991: the model trial. `ob spinoff <ref> --no-trial` is one build while a trial is active; `ob spinoff trial`
-  // takes the legs (--a/--b with their list prices), the blind scores (--x/--y), a forfeit or void, the diffs
-  // directory, and the feedback label and rating.
+
+
+
   "no-trial": { type: "boolean" },
   raised: { type: "boolean" },
   a: { type: "string" },
@@ -315,15 +315,15 @@ export const FLAGS = {
   diffs: { type: "string" },
   rating: { type: "string" },
   label: { type: "string" },
-  // 1552: the builder rates its own tier on handoff (`--tier-fit lower|right|higher`, `--tier-fit-why '<one line>'`).
+
   "tier-fit": { type: "string" },
   "tier-fit-why": { type: "string" },
-  // OB-2044: `ob spinoff handoff --ci-unchecked '<why>'` hands off without reading the PR's CI, and records the reason.
+
   "ci-unchecked": { type: "string" },
-  // `ob spinoff handoff --owner-yes`: the owner said yes to this needs-human build.
+
   "owner-yes": { type: "boolean" },
-  // OB-1992: `ob spinoff handoff --report <file>` (Done check and review onto the Decisions trail), and
-  // `ob spinoff state <ref> <verdict> --gate <line>` (a clean repo's verdict, recorded on its row).
+
+
   report: { type: "string" },
   gate: { type: "string" },
   all: { type: "boolean" },
@@ -343,44 +343,44 @@ export const FLAGS = {
   scopes: { type: "string" },
   to: { type: "string" },
   yes: { type: "boolean", short: "y" },
-  // OB-1909: `whatsapp send --resend` sends past an unknown-outcome identical send of the last 24 h.
+
   resend: { type: "boolean" },
   subject: { type: "string" },
   cc: { type: "string" },
   "body-file": { type: "string" },
-  // OB-2187: `ob t3 broadcast architects|threads --message-file <path>`.
+
   "message-file": { type: "string" },
-  // OB-2004: `ob doc show <id> --version <n>` reads an earlier version (1 = the oldest).
+
   version: { type: "string" },
   "reply-to": { type: "string" },
   confirm: { type: "boolean" },
-  // OB-1910: `gmail send-draft --confirm --hash <hex>` binds the send to the draft the human read.
+
   hash: { type: "string" },
   account: { type: "string" },
   attach: { type: "string", multiple: true },
   "no-attach": { type: "boolean" },
   name: { type: "string" },
   proxied: { type: "boolean" },
-  // 1643: `cloudflare tunnels --floor <version>` — an advisory's exact cutoff (e.g. 2026.10.2), where
-  // the default fleet rule is month-granular.
+
+
   floor: { type: "string" },
   date: { type: "string" },
-  // OB-2007: `ob wiki log <area> "<title>" --what ... --cause ... --fix ... [--ticket OB-N] [--new-area]`
+
   what: { type: "string" },
   cause: { type: "string" },
   fix: { type: "string" },
   "new-area": { type: "boolean" },
-  // OB-2097: `ob overnight decide ... --doubt <text> --undo <text> --night <YYYY-MM-DD>`, `summary <section> --add <line>`, `list --check`.
+
   doubt: { type: "string" },
   undo: { type: "string" },
   night: { type: "string" },
   add: { type: "string" },
   check: { type: "boolean" },
   tier: { type: "string" },
-  range: { type: "string" }, // OS-177: spinoff trial start --range 4-6
-  complexity: { type: "string" }, // OS-177: spinoff --complexity 1-10, the routing key (--tier is its alias)
-  effort: { type: "string" }, // OB-1815: spinoff --effort low|medium|high|xhigh|max
-  profile: { type: "string" }, // OS-145: ob models set|unset|reader --profile <p>
+  range: { type: "string" },
+  complexity: { type: "string" },
+  effort: { type: "string" },
+  profile: { type: "string" },
   answers: { type: "string" },
   shareable: { type: "string" },
   adguard: { type: "boolean" },
@@ -395,7 +395,7 @@ export const FLAGS = {
   triage: { type: "boolean" },
   file: { type: "string", multiple: true },
   "no-github": { type: "boolean" },
-  repair: { type: "string" }, // OS-172: ob state <id> <to> --repair '<why>'
+  repair: { type: "string" },
   "no-deliver": { type: "boolean" },
   book: { type: "string" },
   "external-id": { type: "string" },
@@ -405,7 +405,7 @@ export const FLAGS = {
   alias: { type: "string", multiple: true },
   secret: { type: "string" },
   confirmed: { type: "string" },
-  // OB-2271: `ob tournament` (add, candidate, record).
+
   criteria: { type: "string" },
   ref: { type: "string" },
   image: { type: "string", multiple: true },
@@ -415,38 +415,38 @@ export const FLAGS = {
   path: { type: "string" },
   "issued-on": { type: "string" },
   bind: { type: "string" },
-  // 220: TLS for `ob web` and the Let's Encrypt rehearsal switch for `ob cert renew`.
+
   "tls-cert": { type: "string" },
   "tls-key": { type: "string" },
-  // OB-2160: `ob web --prebuilt` serves the dist on disk without building (the server's unit).
+
   prebuilt: { type: "boolean" },
-  // OB-2199 step 1: `ob web --app <name>` serves apps/<name> on `--port` (default ob-dashboard, OS-214).
+
   app: { type: "string" },
   port: { type: "string" },
   staging: { type: "boolean" },
   session: { type: "string" },
-  // 1414, OB-2255: `ob t3 architect|sentinel|muse --thread <id>` adopts the caller's own T3 thread as that team role.
+
   thread: { type: "string" },
-  // 191: the drain's claim/stamp/land steps, which cross the wire as ordinary `ob` sub-invocations.
+
   outcome: { type: "string" },
   "base-sha": { type: "string" },
   "claim-token": { type: "string" },
   "cancel-attempt": { type: "string" },
   "claim-version": { type: "string" },
-  // 1301: `ob spinoff stamp --engine <e>` — the harness the launch resolved (claude|opencode), beside its
-  // launcher. HELP, README, the API client and the store's `stampSpinoff` all already implemented it; only
-  // this table was missing the key, so `parseArgs` rejected the invocation before any of them ran. That hit
-  // the split drain's own stamp too, whose argv (`stampArgv`) carries `--engine` on every launch. The engine
-  // is a launch fact like the launcher — reconcile reads a row's token transcript FROM it — so a re-stamp
-  // after a partial failure has to be able to record it: the help was right and this table was wrong.
+
+
+
+
+
+
   engine: { type: "string" },
-  // 1120: `ob spinoff stamp` records the T3 thread (and run) a `t3` launch opened — or adopted. They are
-  // flags rather than a blob for the same reason every other stamp field is: the partial-failure message
-  // prints the exact command that finishes the job, and a human has to be able to retype it.
+
+
+
   "t3-thread": { type: "string" },
   "t3-run": { type: "string" },
   "t3-host": { type: "string" },
-  // 1480: `ob spinoff stamp --model <id>` — the model a t3 launch ran on (its tier's, or an adopted thread's).
+
   model: { type: "string" },
   error: { type: "string" },
   started: { type: "boolean" },
@@ -457,55 +457,55 @@ export const FLAGS = {
   "cache-creation-tokens": { type: "string" },
   "cache-read-tokens": { type: "string" },
   "total-tokens": { type: "string" },
-  // OS-163: `ob spinoff land --pr-url <url>`, the merged PR a reconcile on another machine read.
+
   "pr-url": { type: "string" },
-  // 323: `ob pg-export`. `--from` and `--to`/`--to-file` are required, never defaulted.
+
   "to-file": { type: "string" },
   truncate: { type: "boolean" },
   "verify-only": { type: "boolean" },
   "allow-missing-target-tables": { type: "boolean" },
   "allow-missing-target-columns": { type: "boolean" },
   out: { type: "string" },
-  // `ob project-move archive`.
+
   manifest: { type: "string" },
-  // 200: `ob db snapshot`.
+
   dir: { type: "string" },
   list: { type: "boolean" },
   "keep-hourly": { type: "string" },
   "keep-daily": { type: "string" },
   "max-bytes": { type: "string" },
-  // 468: `ob vision compare`. `--on`/`--off` each take two paths; expandVisionPairFlags
-  // rewrites `--on a b` to `--on a --on b` before parseArgs.
+
+
   as: { type: "string" },
   design: { type: "string" },
   "no-enforce": { type: "boolean" },
   on: { type: "string", multiple: true },
   off: { type: "string", multiple: true },
-  // OS-222: `ob db clone --grant-role <role> | --no-grant` (`--target` is shared with deploy record).
+
   "grant-role": { type: "string" },
   "no-grant": { type: "boolean" },
-  // 582: `ob deploy record` fields.
+
   target: { type: "string" },
   host: { type: "string" },
   unit: { type: "string" },
   sha: { type: "string" },
   result: { type: "string" },
   at: { type: "string" },
-  // `ob deploy smoke record --report-file <path>`: the smoke runner's JSON report.
+
   "report-file": { type: "string" },
-  // 1102: `ob t3`. `--base-url` points the seam at a non-default T3 server;
-  // `--access` picks the MCP access level `ob t3 login` approves.
+
+
   "base-url": { type: "string" },
   access: { type: "string" },
-  // 1124: `ob t3 tree --subagents` includes T3's delegated child threads (excluded by default).
+
   subagents: { type: "boolean" },
   "preview-groups": { type: "boolean" },
-  // OS-55: `ob role brief --peek` prints the waiting note without marking it shown.
+
   peek: { type: "boolean" },
-  // `ob inbox <team> <role> --read <id>... --by <run|agent id>`: the first id; more follow as positionals.
+
   read: { type: "string" },
-  // OS-310: `ob schedule add`. `--once <iso>` reaches parseArgs as `--once-at` (expandScheduleOnceFlag), since the
-  // global `--once` is `spinoff watch`'s boolean. `--host` is shared with deploy record, `--team`/`--role` with send.
+
+
   "once-at": { type: "string" },
   every: { type: "string" },
   cron: { type: "string" },
@@ -648,7 +648,7 @@ function openForPathResolution(dbPath: string): Database {
   try {
     if (existsSync(replicaPath(dbPath))) return openReplicaForRead(dbPath);
   } catch {
-    // fall through to the local database
+
   }
   try {
     return new Database(dbPath, { readonly: true });
@@ -678,7 +678,7 @@ function isCoreWord(word: string | undefined): boolean {
 /** OS-290: the command plugins, for a word no core handler owns. */
 function loadPluginsForRun(): Promise<CommandPluginRegistry> {
   return loadCommandPlugins({
-    // `environment` is a help topic (`ob help environment`), not a handler, so it is reserved by name too.
+
     reserved: (name) => name === "help" || name === "environment" || Object.hasOwn(HANDLERS, name),
     coreFlags: FLAGS,
   });
@@ -691,9 +691,9 @@ function withPluginGroups(rootHelp: string, plugins: CommandPluginRegistry): str
 }
 
 export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
-  // A core command gets the empty registry with no await, so it runs on the same ticks as before OS-290.
+
   const plugins = isCoreWord(commandWord(argv)) ? emptyCommandPlugins() : await loadPluginsForRun();
-  // Core runs parse against FLAGS exactly as before; a run with plugin flags parses against the merged table.
+
   const flagTable = commandWord(argv) === "plan"
     ? { ...FLAGS, out: { type: "boolean" as const }, clear: { type: "string" as const, multiple: true as const } }
     : Object.keys(plugins.flags).length > 0 ? { ...FLAGS, ...plugins.flags } : FLAGS;
@@ -708,9 +708,9 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   const positionals = parsed.positionals;
   const command = positionals[0];
 
-  // #134: help that was ASKED FOR is not an error — `ob --help` / `ob help` print to stdout and exit 0,
-  // so `ob --help >/dev/null && echo OK` is a valid "does ob load?" probe. A bare `ob` is still a usage
-  // error (no command was given), which is what the README documents as exit 2.
+
+
+
   if (flags.help || command === "help") {
     const helpArgs = command === "help" ? positionals.slice(1) : positionals;
     const pluginHelp = helpArgs[0] === undefined ? undefined : plugins.commands.get(helpArgs[0]);
@@ -734,11 +734,11 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     return 2;
   }
 
-  // OS-290: core wins: the loader never registers a core name, and a core word loads no plugin.
+
   const pluginCommand = plugins.commands.get(command);
   const handler = pluginCommand?.handler ?? HANDLERS[command];
   if (!handler) {
-    // A command that moved to a bundled plugin says how to turn it on, in both modes.
+
     const moved = movedCommandHint(command);
     process.stderr.write(moved ? `${moved}\n` : `error: unknown command '${command}'\n`);
     return 2;
@@ -747,14 +747,14 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   const mode = modeFromFlags(flags);
   resetPrintedBytes();
 
-  // ob 353, THE CLIENT SEAM, and it is deliberately the FIRST thing after the command resolves: an API
-  // client opens no database at all, so this must run before resolveDbPath, before the replica, and before
-  // openDb. With no base url configured this is null and everything below is untouched (the ob 337
-  // Postgres path); with one configured EVERY data command goes over HTTP, on the LAN and off it, because
-  // a client that can reach the data two ways eventually reaches it the wrong way and says nothing.
-  // With servers.jsonc naming a home and a team server, each command goes to one of them (servers.ts); an injected
-  // base and `OMNISLASH_API` both still mean exactly one server.
-  // A plugin whose plugins.json entry names an API base sends its commands there alone, with the same token.
+
+
+
+
+
+
+
+
   const apiMode = pluginCommand?.api
     ? ({ kind: "single", base: pluginCommand.api } as const)
     : deps.api?.base
@@ -776,12 +776,12 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       deploySsh: deps.deploySsh,
       cloudflareFetch: deps.cloudflareFetch,
       hostJobWait: deps.hostJobWait,
-      // The local-only commands that still run here get their real handler and a store that refuses by
-      // name. Passed in rather than imported by the router, so the routing module stays free of commands.
+
+
       localHandler: handler,
-      // OS-290: a command plugin runs here the same way, and is never sent to the server.
+
       pluginHandler: pluginCommand?.handler,
-      // A plugin command with its own API handler gets a real API client instead of the refusing store.
+
       pluginApiHandler: pluginCommand?.apiHandler,
     });
   }
@@ -797,26 +797,26 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
 
   const dbPath = resolveDbPath(flags.db);
 
-  // ob 183: the client/server seam: handler resolved, no database open yet. With no `remote_host`
-  // configured this whole block is inert and everything below runs exactly as it always has, which is
-  // both the pre-cutover behaviour AND what must happen on the server itself.
+
+
+
   let remoteHost: string | null;
   try {
     remoteHost = configuredRemoteHost(dbPath);
   } catch (err) {
-    // OB-1912: an unreadable `remote_host` fails closed, before any database is opened for writing.
+
     if (!(err instanceof RemoteConfigUnreadable)) throw err;
     process.stderr.write(`error: ${err.message}\n`);
     return 1;
   }
   if (remoteHost && isHop()) {
-    // The loop guard: a server that accidentally points at itself must fail fast, not ssh forever.
+
     process.stderr.write(`error: ${hopGuardMessage(remoteHost)}\n`);
     return 1;
   }
-  // OS-290: a command plugin is this machine's code, so it is never dispatched to a remote_host. On a
-  // remote_host client this machine's SQLite file is not the tracker, so the plugin gets the db and store
-  // that refuse by name, exactly as in API mode, rather than a file the server never reads.
+
+
+
   if (pluginCommand && remoteHost) {
     return await runWithRefusingStore(command, pluginCommand.handler, mode, flags, positionals.slice(1));
   }
@@ -830,26 +830,26 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
         hop: isHop(),
       });
 
-  // ob 189: a command whose side effect belongs to this machine and whose DB half is not separable yet.
-  // Refusing is the honest state of a mechanism that is not built: it says what it would have done and on
-  // which machine, and it exits non-zero, rather than acting correctly on the wrong host.
+
+
+
   if (plan.mode === "refused") {
     process.stderr.write(`error: ${plan.reason}\n`);
     return 1;
   }
 
-  // This client's replica for the good-night lock when the server cannot answer, or null when none is on disk.
+
   const replicaIfAny = () => (existsSync(replicaPath(dbPath)) ? openReplicaForRead(dbPath) : null);
   if (plan.mode === "remote" && plan.host) {
-    // 217 / 243 / 308: machine-local values are resolved HERE, before the argv crosses the wire.
-    // `spinoff --repo` becomes a slug (the server has none of these checkouts). `add` without
-    // --project infers project+kind from THIS cwd's git remote (the server's cwd is /opt/omnislash
-    // or the ob user's home). 308: closed before the dispatch runs so a replica handle is not held
-    // for the whole ssh call. A value the server cannot be asked about is refused rather than
-    // dispatched: nothing runs and nothing is written.
+
+
+
+
+
+
     const exec = deps.exec ?? sshExec();
-    // The good-night lock, asked first so a refused command never crosses the wire, and before the replica handle
-    // below is opened, so no handle is held through its ssh call.
+
+
     try {
       await refuseRemoteAtNight({ command, args: positionals.slice(1), host: plan.host, exec, replica: replicaIfAny, warn });
     } catch (err) {
@@ -860,7 +860,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     const resolver = openForPathResolution(dbPath);
     let spinoff;
     try {
-      // OS-108: the server cannot see this machine's usage or thread, so the usage gate is asked here.
+
       try {
         const raw = flags as unknown as Record<string, unknown>;
         const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -870,7 +870,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
         process.stderr.write(`error: ${err.message}\n`);
         return err instanceof UsageError ? 2 : 1;
       }
-      // OB-2130: with no --repo, the ticket's own project names the repo before this cwd does.
+
       const enqueueRef = flags.repo === undefined ? spinoffEnqueueRef(command, positionals.slice(1)) : null;
       const fromProject = enqueueRef ? await ticketProjectRepoFor(resolver, enqueueRef) : null;
       if (fromProject) process.stderr.write(`${fromProject.notice}\n`);
@@ -900,36 +900,36 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     }
     const result = exec.stream(plan.host, withLaunchHost(command, positionals.slice(1), dispatch.argv));
     if (result.connectionFailed) {
-      // Offline writes REFUSE and are never queued: a replayed outbox against state that has moved on is
-      // a corruption engine (#181). "Could not reach the host" and "it ran on the server and failed" need
-      // opposite reactions, so they are never reported as the same thing.
+
+
+
       process.stderr.write(`error: ${unreachableMessage(plan.host, dispatch.argv)}\n`);
       return 1;
     }
-    // Trigger (a): the server's state has moved, so the next read refreshes before it answers. Marked
-    // whatever the exit code, since a command that failed partway may still have written.
+
+
     markReplicaDirty(dbPath);
     return result.code;
   }
 
   let replicaStale: string | null = null;
-  // A split command reads from the replica exactly as an allowlisted read does (its DB half is the only
-  // thing that goes to the server), so it takes the same refresh and the same staleness notice.
+
+
   if ((plan.mode === "replica" || plan.mode === "split") && plan.host) {
     const exec = deps.exec ?? sshExec();
     const missing = !existsSync(replicaPath(dbPath));
     let unreachable = false;
-    // Trigger (b): a dirty (or absent) replica refreshes synchronously first, so `ob add … && ob next`
-    // shows the new item. A refresh that cannot reach the server does NOT fail the read: it answers from
-    // the stale copy and says so.
+
+
+
     if (!flags.local && (missing || readMeta(dbPath).dirty)) {
       const outcome = refreshReplica({ dbPath, host: plan.host, exec });
       unreachable = outcome.error !== null;
     }
     const notice = stalenessNotice({ meta: readMeta(dbPath), unreachable });
     replicaStale = notice.message;
-    // The good-night lock for a split command (`spinoff drain`): asked of the server, since the replica may predate a
-    // lock started or ended elsewhere, and never read from an absent replica.
+
+
     if (plan.mode === "split") {
       try {
         await refuseRemoteAtNight({ command, args: positionals.slice(1), host: plan.host, exec, replica: replicaIfAny, warn });
@@ -941,62 +941,62 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     }
   }
 
-  // openDb USED to run out here, outside the try (149). A concurrent-access failure inside it therefore
-  // escaped run() entirely, so `ob <cmd> --json` exited 1 with a raw Bun stack on stderr and NOTHING on
-  // stdout, which is exactly how "ob lease status --json returned empty stdout" presented to a caller
-  // that only looked at stdout. Every exit from here on carries a reason on stderr.
-  // 337: under OMNISLASH_STORE=postgres a command whose EVERY path is ported skips the SQLite file
-  // entirely and is served from the Postgres store. Everything else still goes through openDb, whose
-  // guard refuses it by name. In sqlite mode -- the default, and every invocation today -- this is
-  // false and nothing below changes.
-  // OS-290: a command plugin is served the same way, so it runs and only its raw `db` refuses by name.
+
+
+
+
+
+
+
+
+
   const servedFromPostgres =
     plan.mode === "local" && resolveStoreKind() === "postgres" && (isPostgresServable(command) || pluginCommand !== undefined);
 
   let db;
   let store: Store | undefined;
   try {
-    // 337: the replica IS a SQLite copy of the SQLite server database, so a replica-served read under
-    // OMNISLASH_STORE=postgres would answer from the engine the cutover just left, silently and with no
-    // file to blame. openDb's guard cannot catch it (the replica opens its own handle), so it is
-    // refused here, by the same rule and with the same way back.
+
+
+
+
     if (resolveStoreKind() === "postgres" && (plan.mode === "replica" || plan.mode === "split")) {
       throw new AppError(replicaUnderPostgresMessage(`'ob ${command}'`, plan.host));
     }
     if (servedFromPostgres) {
-      // The handle is a stand-in that throws on any use: a ported handler never touches it, and an
-      // unported path inside one that does says so instead of writing a file nobody is reading.
+
+
       db = unusableSqliteHandle(`'ob ${command}'`);
       store = await commandStore(db, { idleTimeout: postgresIdleTimeoutForCommand(command) });
     } else if (plan.mode === "replica" || plan.mode === "split") db = openReplicaForRead(dbPath);
-    // `replica token`/`status` read the filesystem, and opening the real DB read/write would grow its
-    // -wal and move the change token they exist to report. They get a handle they never use.
+
+
     else if (plan.mode === "nodb") db = new Database(":memory:");
-    // 198: creating a database is deliberate (OMNISLASH_DB_CREATE=1). Every command opens what is already
-    // there or refuses with the path it declined to create. `what` (337) so the two-live-stores refusal
-    // names the command a human actually typed rather than "this command".
+
+
+
     else db = openDb(dbPath, { what: `'ob ${command}'` });
   } catch (err) {
     process.stderr.write(`error: ${(err as Error).message}\n`);
     return 1;
   }
-  // stderr, never stdout: a `--json` consumer's stdout stays byte-identical, so the guarantee below
-  // holds for a replica-served read exactly as it does for a local one.
+
+
   if (replicaStale) process.stderr.write(`${replicaStale}\n`);
 
-  // ob 189: the DB half of a split command. Wrapped so the replica is marked dirty only when a
-  // sub-invocation actually ran: `daemon` and `web` are split members with an EMPTY database half, and
-  // marking dirty for them would cost the next read a whole refresh for a server that never moved.
+
+
+
   let dispatchedWrite = false;
   const writer =
     plan.mode === "split" && plan.host ? remoteWriter(plan.host, deps.exec ?? sshExec()) : null;
 
-  // 337: the store this invocation's ported handlers use. A servable command in postgres mode already
-  // has one (above). Everything else wraps the handle already open, rather than opening anything a
-  // second time, so a ported handler and an unported one share one connection and one transaction
-  // scope. Deliberately NOT commandStore here: that would hand an UNPORTED command a Postgres store
-  // whenever the handle came from a path openDb's guard does not cover (the `nodb` scratch handle), and
-  // a command reads its data through whichever store it is given.
+
+
+
+
+
+
   const activeStore = store ?? sqliteStoreFor(db);
 
   const ctx: Ctx = {
@@ -1011,8 +1011,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     haFetch: deps.haFetch,
     credsFetch: deps.credsFetch,
     notifyFetch: deps.notifyFetch,
-    // Only in split mode. Absent means there is no server, and the handler writes to `db` as it always
-    // has, which is both the pre-cutover behaviour and what the server itself does with this same code.
+
+
     ...(writer
       ? {
           remote: {
@@ -1025,10 +1025,10 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       : {}),
   };
 
-  // The good-night lock refuses the commands that start or land work, before the handler or its job row. Only a
-  // guarded command reads it, and a read that fails warns and lets the command run.
+
+
   try {
-    // A split command on a remote_host client was asked above, of the server.
+
     if (!(plan.mode === "split" && plan.host)) await refuseAtNight(command, ctx.args, async () => (await readNightLock(activeStore)).lock?.until ?? null, warn);
   } catch (err) {
     if (!(err instanceof AppError)) throw err;
@@ -1036,21 +1036,21 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     return 1;
   }
 
-  // ob 218, THE RECORDING SEAM. A helper each connector calls would be easy to write and easy to forget,
-  // and forgetting is exactly how four jobs failed silently for weeks. This layer cannot be bypassed:
-  // it already knows which command ran and whether it threw, so a connector added next year is covered
-  // by having been declared in daemonJobs(), not by its author remembering anything.
-  //
-  // Only in `local` mode. In `remote` mode the invocation is dispatched whole and the SERVER records it
-  // against the authoritative database; in `replica`/`split`/`nodb` the handle here is read-only or a
-  // scratch in-memory database, and a health row written there would be a fact nothing ever reads.
-  //
-  // 337: recorded through the STORE, not the raw handle. `spinoff drain` is both a declared job and a
-  // servable command, so in postgres mode this seam was handed the stand-in handle and threw before the
-  // handler ever ran -- the job-health row is part of the command's every path, so it moves engines with
-  // it. In sqlite mode the store wraps the handle already open and nothing changes.
-  // ob 1643: `ob cloudflare tunnels --floor <v>` is a human checking an advisory, not the daily tunnel-check
-  // job; recorded, a strict floor would raise JOB FAILING for a run nobody scheduled.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   const job = plan.mode === "local" && !(command === "cloudflare" && flags.floor)
     ? jobForInvocation(command, ctx.args, flags as unknown as Record<string, unknown>)
     : null;
@@ -1059,24 +1059,24 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   try {
     await handler(ctx);
     let code = ctx.exit ?? 0;
-    // The guarantee (149): a `--json` invocation either prints parseable JSON or exits non-zero with a
-    // reason on stderr, never both silent and successful. A command whose result set is empty must still
-    // emit `[]`/`{}`; reaching here with 0 bytes means a handler forgot to, and a scripted consumer would
-    // otherwise attribute the JSON.parse failure to itself. Settled BEFORE the job row is recorded
-    // (OB-1934), so the row says what the caller saw: a failed run, not an ok one that then exits 1.
+
+
+
+
+
     let jobError: string | null = code === 0 ? null : `exit ${code}`;
     if (mode === "json" && code === 0 && printedBytes() === 0) {
       process.stderr.write(`error: '${command}' produced no --json output (this is a bug in ob, not in the caller)\n`);
       code = 1;
       jobError = "no --json output";
     }
-    // Success is "the command exited 0", which is narrower than "the run did useful work": ob 177's
-    // gmail wedge exits NON-zero and is caught, but a run that quietly ingests nothing and exits 0 is
-    // recorded here as a success. Closing that gap needs a per-source did-it-move signal, which is a
-    // separate ticket; this seam deliberately claims only what it can see.
-    // Long-running supervisors (whatsapp bridge run) close the singleton after spawn so they
-    // do not hold pool slots for days (401). Re-open for the health row; sqlite still uses
-    // the handle this invocation already has.
+
+
+
+
+
+
+
     if (job) await recordJobResult(activeStore.kind === "postgres" ? await getStore() : activeStore, job, { ok: code === 0, error: jobError });
     return code;
   } catch (err) {
@@ -1093,11 +1093,11 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     return 1;
   } finally {
     db.close();
-    // The Postgres connection is this process's own (getStore's singleton), so it is closed here for the
-    // same reason the handle is: a CLI invocation must not leave a socket open behind it.
+
+
     if (activeStore.kind === "postgres") await resetStore();
-    // Whatever the exit code, for the same reason a whole-command dispatch marks it: a split command
-    // that failed partway may still have written on the server.
+
+
     if (dispatchedWrite) markReplicaDirty(dbPath);
   }
 }
