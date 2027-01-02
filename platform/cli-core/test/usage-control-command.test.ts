@@ -124,10 +124,10 @@ test("timeout discards even a valid report", () => {
     Bun.spawnSync = (cmd, options) => {
       if (cmd[0] !== "t3") return spawn(cmd, options);
       if (options.timeout !== 30000) process.exit(3);
-      return spawn(cmd, { ...options, timeout: 50 });
+      return { ...spawn(cmd, options), exitedDueToTimeout: true };
     };
   `);
-  fake(`${emit(snapshot)}; exec /bin/sleep 2`);
+  fake(valid);
   expect(run(...range)).toEqual(failure);
   expect(calls()).toContain("<usage><tokens>");
 });
