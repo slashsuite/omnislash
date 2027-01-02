@@ -6,13 +6,20 @@ Use the active ob Models profile. Score the work and pass `--complexity <score>`
 
 Decompose by behaviour and ownership under [Drill down](drill.md). Each independently reversible piece gets its own ticket, files, Done when checks and build row. Follow the one-builder and scoped admission rules.
 
-Use the supported score scale from `ob spinoff --help`. Pick the score by difficulty before looking at model costs. Document the reason in `--note` and tell the lead. Use these anchors along the scale, independent of configured range boundaries.
+Score what the builder must still find out or decide after they read the ticket. The subject area does not set the score. Code for locks, migrations, security or deployment gets a low score when the ticket states the approach, the rule to keep and the proof.
 
-- Straightforward work follows an existing pattern with all decisions made. Name the exact files, edits and gate command. Decide or split any open design choice first.
-- Familiar functionality needs some structure but has a foreseeable implementation and proof. Examples include a bug fix, component, test suite or bounded refactor.
-- Difficult work involves interacting constraints, concurrency, migrations, live infrastructure, security or recovery. Explain what makes it hard. Investigate unresolved choices before dispatch.
+- 1 to 3: the ticket names the files and the change. The change follows an existing pattern. One known check proves it.
+- 4 to 6: the outcome and the approach are decided. The builder finds the structure and writes the tests. All steps are foreseeable.
+- 7 to 8: one or two open questions stay, and only the build can answer them. Or the work changes live data or a live system and cannot be undone.
+- 9 to 10: the approach is not known. Do not dispatch. Run a spike first.
 
-Line counts, PR age, queue priority, usage targets and a desire for a different model never determine the score. Preserve existing recorded scores across priority changes.
+For a score of 7 or more, name the open question or the step that cannot be undone. If you cannot name it, the score is 6 or less.
+
+Document the reason in `--note` and tell the lead.
+
+Before you dispatch a 7 or more, try to lower it. Answer the question in the ticket, or move it to a spike. Put the hard part in its own ticket and score the other parts separately. Split only where each part can be verified and reverted alone.
+
+Line counts, PR age, queue priority, usage targets and a desire for a different model never determine the score. Preserve existing recorded scores across priority changes. A large number of files, many tests or a long review do not raise the score.
 
 ### Dispatch and verify
 
