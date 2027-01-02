@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { projectScope, withBuildScope } from "../src/build-scope.ts";
 import { freshDb, freshDbPath, omnislashTeamFor, psTable, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
@@ -181,6 +182,7 @@ function fakeT3(
       },
       launch: async (input): Promise<T3LaunchResult> => {
         calls.launch++;
+        if (input.message && input.message.length > 120_000) throw new Error(`Fake T3 refused ${input.message.length} characters`);
         launches.push(input);
         const n = threads.length + 1;
         const t: FakeThread = {
@@ -1248,6 +1250,75 @@ describe("spinoff tier → model (1480)", () => {
     const kept = await enqueueSpinoff(db, { ticketRef: "999", repo, branch: "999", mode: "interactive", brief: "b" });
     expect(kept.row.tier).toBe("complex");
     expect((await listSpinoffs(db))[0]!.tier).toBe("complex");
+  });
+
+  test("a large declared scope round-trips through one launch with literal combined writes", async () => {
+    const repo = trackedRepo();
+    const fake = fakeT3({ repoPath: repo });
+    const writes = Array.from({ length: 952 }, (_, i) => `packages/components/src/generated/views/item-${String(i).padStart(4, "0")}.tsx`);
+    const planner = {
+      version: 1, reads: ["schema.json"], writes, deletes: [], moves: [], generators: [],
+      consumes: ["core"], changes: ["api"], resources: ["db"], compatibility: "additive",
+    };
+    const checker = { ...planner, reads: ["guide.md"], writes: [...writes], resources: [] };
+    const scope = projectScope(planner, checker);
+    const base = "b".repeat(13_400);
+    const heading = base + "\n\n## Build scope — declared\n";
+    const full = heading + JSON.stringify({ planner: scope.planner, checker: scope.checker, writes });
+    expect(full.length).toBeGreaterThanOrEqual(163_064);
+    const brief = withBuildScope(base, scope);
+    await launchT3Spinoff(fake.seam, { id: 5, ticket_ref: "999", repo, branch: "999", worktree: trackedDir(`${repo}.999`), brief }, repo);
+    expect(fake.calls.launch).toBe(1);
+    expect(fake.sends).toHaveLength(0);
+    const message = fake.launches[0]!.message ?? "";
+    expect(message.length).toBeLessThan(120_000);
+    expect(message.startsWith(heading)).toBe(true);
+    const recovered = JSON.parse(message.slice(heading.length));
+    expect(recovered.writes).toEqual(writes);
+    for (const side of [recovered.planner, recovered.checker]) {
+      expect(side.writes).toEqual({ ref: "writes" });
+      side.writes = recovered.writes;
+    }
+    expect(recovered).toEqual({ planner, checker, writes });
+    expect(scope).toEqual(projectScope(planner, checker));
+  });
+
+  test("the exact limit keeps the ordinary JSON and an oversized conservative brief never reaches T3", async () => {
+    const repo = trackedRepo();
+    const fake = fakeT3({ repoPath: repo });
+    const side = { version: 1, reads: [], writes: ["a", "b", "c"], deletes: [], moves: [], generators: [],
+      consumes: [], changes: [], resources: [], compatibility: "additive" };
+    const scope = projectScope(side, side);
+    const json = JSON.stringify({ planner: scope.planner, checker: scope.checker, writes: side.writes });
+    const suffix = "\n\n## Build scope — declared\n" + json;
+    const base = "x".repeat(120_000 - suffix.length);
+    const brief = withBuildScope(base, scope);
+    expect(brief).toBe(base + suffix);
+    const row = { id: 5, ticket_ref: "999", repo, branch: "999", worktree: trackedDir(`${repo}.999`), brief };
+    const stale = withBuildScope(base, { ...scope, reason: "stale check" });
+    expect(stale).toBe(base + "\n\n## Build scope — conservative (stale check)\n" + json);
+    for (const message of [stale, withBuildScope("x".repeat(120_000), scope), "x".repeat(120_001)]) {
+      await expect(launchT3Spinoff(fake.seam, { ...row, brief: message }, repo))
+        .rejects.toThrow(`${message.length} characters (limit 120000)`);
+    }
+    expect(fake.calls.launch).toBe(0);
+    expect(fake.threads).toHaveLength(0);
+    await launchT3Spinoff(fake.seam, row, repo);
+    expect(fake.launches[0]!.message).toBe(brief);
+  });
+
+  test("only identical ordered writes can reference the union including deletes, moves and outputs", () => {
+    const writes = ["a", "b", "c", "d", "e"];
+    const side = { version: 1, reads: [], writes: ["a"], deletes: ["b"], moves: [{ from: "c", to: "d" }],
+      generators: [{ id: "gen", outputs: ["e"] }], consumes: [], changes: [], resources: [], compatibility: "additive" };
+    const base = "x".repeat(120_000);
+    for (const paths of [side.writes, writes, [...writes].reverse()]) {
+      const checker = { ...side, writes: paths };
+      const message = withBuildScope(base, projectScope(side, checker));
+      expect(JSON.parse(message.split("\n").at(-1)!)).toEqual({
+        planner: side, checker: { ...checker, writes: paths === writes ? { ref: "writes" } : paths }, writes,
+      });
+    }
   });
 
   test("a relaunch at a RAISED tier never adopts the stalled thread on the old model: it names the thread to settle", async () => {

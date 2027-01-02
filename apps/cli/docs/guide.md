@@ -907,6 +907,13 @@ deletes, both ends of moves and generated outputs. The launcher reads scope when
 the queued build. Only the latest check for the current ticket body can supply a passing
 declaration. Missing, stale, refused, incomplete or conflicting information and unknown
 compatibility keep scope conservative. File overlap warnings remain advisory.
+
+If a declared brief exceeds T3’s 120,000-character limit, either sheet’s rendered `writes`
+may be `{"ref":"writes"}`. This means the literal top-level `writes` array in the same JSON
+block, in exactly that order. The stored sheets stay unchanged. Copy the launch block verbatim
+at handoff, including any references. If the message still exceeds the limit, launch stops
+before creating a thread.
+
 Projects with scoped admission enabled decide by scope. `--parallel` cannot bypass admission.
 
 Run `ob spinoff overlap <ticket> --explain-scope` to compare current declarations alongside the file warnings. Shared reads and independent features can start. Conflicting writes, reads of changed files, exclusive resources, migrations in the same project, root workspace changes (including lockfiles) and breaking changes affecting consumers yield `wait`. Uncertain ownership, dependencies or declarations yield `needs_refinement` unless a known conflict already requires waiting. Add `--json` for sorted reasons and blocking row IDs. This preview never changes the queue.

@@ -28,6 +28,7 @@
 
 import { leaseLabel } from "./lease-icon.ts";
 import { defineSeam } from "../test-seams.ts";
+import { T3_MESSAGE_LIMIT } from "../../../../platform/cli-coord/src/build-scope.ts";
 import { builderIdOf, verdictInGit } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -1056,7 +1057,7 @@ export function spinoffLaunchPlan(input: {
   runtimeMode: string;
   /** The ticket's own ob title, read once at launch (1143). Absent/null falls back inside the title builder. */
   ticketTitle?: string | null | undefined;
-}): T3LaunchInput {
+}): T3LaunchInput & { message: string } {
   const { row } = input;
   return {
     projectId: input.projectId,
@@ -1169,6 +1170,9 @@ export async function launchT3Spinoff(
     runtimeMode: runtimeModeForTicket(repoPath, row.ticket_ref),
     ticketTitle: ticketTitle ?? null,
   });
+  if (plan.message.length > T3_MESSAGE_LIMIT) {
+    throw new UsageError(`T3 launch message has ${plan.message.length} characters (limit ${T3_MESSAGE_LIMIT}). No thread was created.`);
+  }
   let result: { threadId: string; runId?: string | null };
   try {
     result = await seam.launch(plan);
