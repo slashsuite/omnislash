@@ -3,6 +3,7 @@ import { homedir, hostname } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { Ctx } from "../ctx.ts";
 import { TEAM_HOME_DIR, teamFolders } from "../dev-folders.ts";
+import { T3_BIN_ENV } from "../t3/client.ts";
 import { parseUsageControl } from "../../../../platform/cli-coord/src/usage-control.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { print } from "../output.ts";
@@ -587,7 +588,7 @@ function controlDay(value: unknown): value is string {
 function readControl(sinceDay: string, untilDay: string) {
   try {
     const maxBuffer = 16 * 1024 * 1024;
-    const result = Bun.spawnSync(["t3", "usage", "tokens", "--since", sinceDay, "--until", untilDay], {
+    const result = Bun.spawnSync([process.env[T3_BIN_ENV] ?? "t3", "usage", "tokens", "--since", sinceDay, "--until", untilDay], {
       stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000, killSignal: "SIGKILL", maxBuffer,
     });
     if (!result.success || result.exitCode !== 0 || result.signalCode || result.exitedDueToTimeout ||

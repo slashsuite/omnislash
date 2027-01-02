@@ -32,8 +32,8 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
-function fake(body: string) {
-  writeFileSync(join(dir, "t3"), `#!/bin/sh
+function fake(body: string, name = "t3") {
+  writeFileSync(join(dir, name), `#!/bin/sh
 printf '<%s>' "$@" >> "$PATH/calls"
 ${body}
 `, { mode: 0o700 });
@@ -41,11 +41,13 @@ ${body}
 const emit = (data: unknown) => `printf '%s' '${JSON.stringify(data)}'`;
 const cli = join(import.meta.dir, "../../../apps/cli/src");
 function run(...args: string[]) {
+  const binary = join(dir, "custom t3");
   const preload = join(dir, "timeout.ts");
   const options = existsSync(preload) ? ["--preload", preload] : [];
   const result = Bun.spawnSync([process.execPath, ...options, "index.ts", "usage", "control", ...args], {
     cwd: cli,
     env: {
+      ...(existsSync(binary) ? { T3_BIN: binary } : {}),
       HOME: dir, PATH: dir, OMNISLASH_STORE: "sqlite", OMNISLASH_DB: ":memory:", OMNISLASH_DB_CREATE: "1",
       OMNISLASH_API_URL_FILE: join(dir, "none"), OMNISLASH_ROLE_API_URL_FILE: join(dir, "none"), OB_REMOTE: "0",
     },
@@ -77,38 +79,44 @@ test("text shows split pricing, escaped labels and coverage limits", () => {
   expect(out).not.toContain("source-canary");
 });
 
-test("an empty single day does not imply zero coverage or usage", () => {
-  fake(emit({ ...snapshot, untilDay: sinceDay, buckets: [], totals: counts(0), totalTokens: 0, sources: [] }));
+test("an empty single day from the configured T3 binary does not imply zero usage", () => {
+  fake(emit({ ...snapshot, untilDay: sinceDay, buckets: [], totals: counts(0), totalTokens: 0, sources: [] }), "custom t3");
   const result = run("--since", sinceDay, "--until", sinceDay);
   expect(result.code).toBe(0);
   expect(result.out).toContain("No groups reported");
   expect(result.out).toContain("never establish zero usage");
 });
 
-test("rejects invalid dates and day-only options before spawning", () => {
-  fake("exit 1");
-  for (const args of [
-    [], range.slice(0, 2), range.slice(2), [...range, "extra"], [...range, "--compare"], [...range, "--limit", "1"],
-    ...["2023-02-29", "2024-2-29", "2024-02-29T00:00:00Z", "2024-03-02"].map(day => ["--since", day, "--until", untilDay]),
-  ]) expect(run(...args).code).toBe(2);
-  expect(existsSync(join(dir, "calls"))).toBe(false);
-});
+for (const args of [
+  [], range.slice(0, 2), range.slice(2), [...range, "extra"], [...range, "--compare"], [...range, "--limit", "1"],
+  ...["2023-02-29", "2024-2-29", "2024-02-29T00:00:00Z", "2024-03-02"].map(day => ["--since", day, "--until", untilDay]),
+]) {
+  test(`rejects before spawning: ${args.join(" ") || "no dates"}`, () => {
+    fake("exit 1");
+    expect(run(...args).code).toBe(2);
+    expect(existsSync(join(dir, "calls"))).toBe(false);
+  });
+}
 
-test("process and snapshot failures have one fixed error and no partial output or retries", () => {
-  const failure = run(...range);
-  expect(failure).toEqual({ code: 1, out: "", err: "error: Could not read local T3 usage control.\n" });
-  const valid = emit(snapshot);
-  const cases = [
-    `${valid}; echo stderr-canary >&2`, `${valid}; exit 1`, `${valid}; kill -KILL $$`,
-    "echo source-canary", emit({ ...snapshot, contractVersion: 5 }), emit({ ...snapshot, sinceDay: untilDay }),
-    valid.replace("source-canary", "'$(printf '\\377')'"), `${valid}; printf '%16777216s' ' '`,
-  ];
-  for (const body of cases) {
-    fake(body);
+const failure = { code: 1, out: "", err: "error: Could not read local T3 usage control.\n" };
+const valid = emit(snapshot);
+for (const [name, body] of Object.entries({
+  missing: null,
+  stderr: `${valid}; echo stderr-canary >&2`,
+  nonzero: `${valid}; exit 1`,
+  signal: `${valid}; kill -KILL $$`,
+  malformed: "echo source-canary",
+  version: emit({ ...snapshot, contractVersion: 5 }),
+  dates: emit({ ...snapshot, sinceDay: untilDay }),
+  encoding: valid.replace("source-canary", "'$(printf '\\377')'"),
+  oversized: `${valid}; printf '%16777216s' ' '`,
+})) {
+  test(`one sanitized failure without retries: ${name}`, () => {
+    if (body) fake(body);
     expect(run(...range, "--json")).toEqual(failure);
-  }
-  expect(calls().match(/<usage>/g)).toHaveLength(cases.length);
-});
+    if (body) expect(calls().match(/<usage>/g)).toHaveLength(1);
+  });
+}
 
 test("timeout discards even a valid report", () => {
   writeFileSync(join(dir, "timeout.ts"), `
@@ -120,6 +128,6 @@ test("timeout discards even a valid report", () => {
     };
   `);
   fake(`${emit(snapshot)}; exec /bin/sleep 2`);
-  expect(run(...range)).toEqual({ code: 1, out: "", err: "error: Could not read local T3 usage control.\n" });
+  expect(run(...range)).toEqual(failure);
   expect(calls()).toContain("<usage><tokens>");
 });
