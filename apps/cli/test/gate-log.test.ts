@@ -371,6 +371,8 @@ finally:
             time.sleep(.01)
     reaped = reap()
     if drain and (not reaped or sys.exc_info()[0] is not None):
+        if not reaped:
+            reason = "descendant-running"
         record_exit()
         drain_failure()
         raise SystemExit(1) from None
