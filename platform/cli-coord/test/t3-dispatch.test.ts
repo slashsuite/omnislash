@@ -1312,7 +1312,7 @@ describe("spinoff tier → model (1480)", () => {
     const side = { version: 1, reads: [], writes: ["a"], deletes: ["b"], moves: [{ from: "c", to: "d" }],
       generators: [{ id: "gen", outputs: ["e"] }], consumes: [], changes: [], resources: [], compatibility: "additive" };
     const base = "x".repeat(120_000);
-    for (const paths of [writes, [...writes].reverse()]) {
+    for (const paths of [side.writes, writes, [...writes].reverse()]) {
       const checker = { ...side, writes: paths };
       const message = withBuildScope(base, projectScope(side, checker));
       expect(JSON.parse(message.split("\n").at(-1)!)).toEqual({

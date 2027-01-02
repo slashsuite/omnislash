@@ -97,7 +97,6 @@ export function withBuildScope(brief: string, scope: BuildScope): string {
   const full = heading + "\n" + JSON.stringify(details);
   if (reason || full.length <= T3_MESSAGE_LIMIT || !writes) return full;
 
-  // Only the launch representation may reference the literal union. Order is evidence too.
   const compact = (side: Scope | undefined) =>
     side?.writes?.length === writes.length && side.writes.every((path, i) => path === writes[i])
       ? { ...side, writes: { ref: "writes" } }
