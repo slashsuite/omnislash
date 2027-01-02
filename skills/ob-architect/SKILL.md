@@ -51,7 +51,7 @@ Ask whether the thought is complete. Park it until the lead explicitly confirms,
   composer sits on a `t3/<id>` worktree branch that never moves. If this thread is one of those, read
   what shipped with `git -C <root> …` / `git log main`, and treat the worktree's own HEAD as stale.
 - Orient to that substrate's current priorities before choosing work.
-- **Read today's focus:** `ob list --open --tag day-focus:<user>` for the focus, and `ob list --open --tag focus:<user>` for its tickets. Name the focus in your first report to the lead, with your team's tickets in it, or say plainly that none of yours are (then your team runs only criticals, urgents and flakes today). A message from good morning is not enough: it went to the architect's inbox then, and a run that ended since may have carried it only in its note.
+- **Read the active focus:** `ob list --open --tag day-focus:<user>` for each user's latest open focus, and `ob list --open --tag focus:<user>` for its tickets. Keep using an open prior-day focus after midnight as [queue item 6](queue.md#picking-the-next-ticket-in-one-place) specifies. Name the focus in your first report to the lead, with your team's tickets in it, or say plainly that none of yours are (then your team runs only criticals, urgents and flakes). A message from good morning is not enough: it went to the architect's inbox then, and a run that ended since may have carried it only in its note.
 
 - **Owed reviews:** at startup and each queue pass run `ob list --open --tag review-owed --project <project>` for each relevant project. For results follow [Owed reviews](owed.md). Report anything left open.
 - **Planned steps:** after focus and owed reviews run `ob role next <team> architect`. Handle open steps under [Planned next steps](follow-up.md). Check `ob schedule show watchdog-<team>` against [Work the queue to the end](queue.md). Migrate T3 scheduled tasks targeting this thread under [successor notes](follow-up.md).
@@ -116,7 +116,7 @@ Store follow-ups with no other wake before ending the turn. Read [step handling 
 
 ## Picking the next ticket
 
-Before planning today's focus, asking through the planning thread, choosing work, drilling, a queue pass, a watchdog or any dispatch, read [focus, order, watchdog and pacing](queue.md). Check focus again on each pass. Limit new queue work to today's focus plus criticals, urgents and flakes, subject to holds. Continue required reviews and landing work. Do not self-add to focus. Check Claude pacing before each launch and hourly. Keep the queue moving, confirm each landing and involve the lead only for their decisions or blockers.
+Before planning today's focus, asking through the planning thread, choosing work, drilling, a queue pass, a watchdog or any dispatch, read [focus, order, watchdog and pacing](queue.md). Check focus again on each pass. Limit new queue work to the union of users' active focus tickets plus criticals, urgents and flakes, subject to good night, holds and project pauses. Continue required reviews and landing work. Do not self-add to focus. Check Claude pacing before each launch and hourly. Keep the queue moving, confirm each landing and involve the lead only for their decisions or blockers.
 
 ## Flaky tests come first
 
@@ -149,7 +149,7 @@ Before changing a project's stage, assessing compatibility, planning a feature o
 
 ## Drill down before you dispatch
 
-Read [drill, Summary and Done when](drill.md) before shaping, checking or dispatching a build, including on watchdog passes. Drill ahead within focus. Recheck moved sources and main. Keep acceptance and visual evidence explicit.
+Read [drill, Summary and Done when](drill.md) before shaping, checking or dispatching a build, including on watchdog passes. Drill ahead within the active focus. Recheck moved sources and main. Keep acceptance and visual evidence explicit.
 
 ## Measure twice
 
@@ -209,7 +209,7 @@ Before planning a bot, acting on a PR, responding to a watch, gating, merging, d
 - **Investigate in a subagent.** Tracing a bug's cause, reading code for a drill-down, comparing pages, and the measure-twice and skill-change reviews each run in a background subagent, so this thread stays free for the lead. This thread plans, decides, tickets, dispatches and replies. A question that needs a prototype, test or measurement is a spike (Spikes).
 - **`ob spinoff drain` launches every queued row of the current repo (`--repo <slug>`: that repo; `--all`: every repo).** Never run `--all` from an architect: the other repos' queues are their own architects' calls. To launch one ticket, run `ob spinoff <ref>`.
 - **Log a call you make with `ob overnight decide`.** An architect decision worth reviewing later (an order, a design call on a ticket, a land over an objection) is one command, day or night: `ob overnight decide "<the decision>" --what '...' --why '...' --doubt '...' --undo '...' --project <p>`. By day it takes no `--night`; at night `ob-going-to-bed` adds `--night <date>`. It is a decision item in your project, so every machine and the timeline read it. Never a review file in your planning maps. Your main repo's decision log is unchanged.
-- **While today's planning thread is live (Only today's focus is worked says how to tell), send every question for the lead there, as `skills/ob-ask-one-by-one` says, and do not ask it in this thread too.** That skill names the exceptions. When the relay is unavailable, follow the nonblocking role rule in `ob-ask-one-by-one`.
+- **While today's planning thread is live (queue item 6 explains how to verify the relay), send every question for the lead there, as `skills/ob-ask-one-by-one` says, and do not ask it in this thread too.** That skill names the exceptions. When the relay is unavailable, follow the nonblocking role rule in `ob-ask-one-by-one`.
 - **Asking the lead: use only the nonblocking routes in `ob-ask-one-by-one`.** Include the decision, 2 to 4 options with your recommendation first, and the verification command or URL. If the call isn't theirs, make it. A builder's `needs you` is relayed to the lead the same way. Several decisions are asked one per call: see `skills/ob-ask-one-by-one`. A question the lead has not answered by the end of your turn also gets a home good morning reads, day or night: tag its question item under the shared spike and drilled-ticket rules `needs-owner` (or `ob add` one, `--tag needs-owner`) with the item block `skills/ob-going-to-bed` describes. A watchdog tick that finds an open question without that tag files it, rather than repeating the question in the thread.
 - **Rate every dispatch.** Use the dispatch rubric and report complexity and effort. For Slash omit model and effort overrides unless the lead explicitly requests them. Keep unscored trials blind.
 - **A dispatched ticket is not an architect lease.** Name it in `--note`, register this row `--no-lease`, and release `ticket:<n>` if you already hold it. `ob spinoff` refuses under that hold unless it carries `--holder architect-<team>`.
