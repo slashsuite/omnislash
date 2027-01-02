@@ -1,0 +1,15 @@
+[package]
+name = "comment-policy"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libc = "=0.2.192"
+oxc_allocator = "=0.164.0"
+oxc_ast = "=0.164.0"
+oxc_ast_visit = { version = "=0.164.0", features = ["serialize"] }
+oxc_parser = "=0.164.0"
+oxc_span = "=0.164.0"
+regex = "1"
+tempfile = "3"
