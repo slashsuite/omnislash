@@ -2257,9 +2257,22 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   usage: {
     section: "Reviews & Models",
-    summary: "Inspect local Claude token usage and weekly pacing",
-    usage: ["usage day [--since <iso>] [--until <iso>] [--compare] [--limit <n>]"],
+    summary: "Inspect local T3 usage controls or Claude usage and weekly pacing",
+    usage: ["usage day [--since <iso>] [--until <iso>] [--compare] [--limit <n>]", "usage control --since YYYY-MM-DD --until YYYY-MM-DD [--json]"],
     subcommands: {
+      control: {
+        summary: "Report local T3 tokens by UTC day, provider and model",
+        usage: ["usage control --since YYYY-MM-DD --until YYYY-MM-DD [--json]"],
+        flags: [
+          { flag: "--since YYYY-MM-DD", description: "First UTC day (required, inclusive)" },
+          { flag: "--until YYYY-MM-DD", description: "Last UTC day (required, inclusive, may equal the first)" },
+        ],
+        notes: [
+          "Output includes reasoning. USD figures are API equivalents. Subscription charges may differ.",
+          "Unpriced records leave totals unknown. Missing groups or incomplete sources never prove zero usage.",
+          "Completeness covers this snapshot only. No cross-machine totals or request attribution.",
+        ],
+      },
       day: {
         summary: "Summarize token usage by model, class, project, and session",
         usage: ["usage day [--since <iso>] [--until <iso>] [--compare] [--limit <n>]"],
@@ -2273,7 +2286,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
     },
     examples: ["usage day --compare"],
-    notes: ["Reads local transcripts (~/.claude/projects) and the active profile's T3 weekly cache."],
+    notes: ["Only usage day reads local transcripts (~/.claude/projects) and the active profile's T3 weekly cache."],
   },
 
   vision: {

@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at ee76237f on 2027-01-02.
+Checked against main at 139e9179 on 2027-01-02.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -8,6 +8,7 @@ It is in alpha, so anything may change or break.
 
 ## Today
 - `comment-policy`: The repository gate checks all tracked JavaScript and TypeScript sources with the Rust comment policy, including in affected mode. `bun run lint` checks comments and Moon lint. `bun run lint:fix` applies safe comment fixes and runs the same lint checks.
+- `usage-control`: `ob usage control` reports this machine’s T3 snapshot by inclusive UTC day, provider and model. Missing groups and incomplete sources cannot establish zero usage. Groups with unpriced records retain known API-equivalent subtotals and have an unknown total.
 - `jasper-cli`: The package and standalone client installer expose `jasper` and `ob` for the same CLI. The installer links `jasper` to the managed `ob` launcher and refuses an unrelated destination.
 - `t3-team-groups`: The CLI groups verified local role and build threads by stable team UUID on binding. `ob t3 team show <name> --preview-groups` previews without changes. `ob t3 team group-open <name>` rechecks ownership and reports placements and skips in text or JSON. All three require complete server-filtered results across projects for unsettled, unarchived threads, including idle ones. Existing groups are preserved and grouping failures leave launches intact.
 - `release-request`: Admins can use `ob project create <file.json> --by <email>` to create a stage 1 Intake request for an active staff member. The file must select test or live. The API records the person and that no session was used.
